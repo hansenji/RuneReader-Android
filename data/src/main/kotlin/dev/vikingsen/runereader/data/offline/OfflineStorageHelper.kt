@@ -2,13 +2,16 @@ package dev.vikingsen.runereader.data.offline
 
 import android.content.Context
 import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
+import dev.vikingsen.runereader.core.database.entity.OfflineChapterArchiveEntity
 import dev.vikingsen.runereader.core.database.entity.OfflinePageCacheEntity
 import dev.vikingsen.runereader.core.preferences.PreferencesManager
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okio.BufferedSink
 import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toPath
+import okio.buffer
 import java.util.concurrent.ConcurrentHashMap
 
 internal class OfflineStorageHelper(
@@ -44,6 +47,7 @@ internal class OfflineStorageHelper(
         get() = storageProvider.fileSystem
 
     private val pageLocks = ConcurrentHashMap<String, Mutex>()
+    private val chapterLocks = ConcurrentHashMap<Int, Mutex>()
     private val evictionMutex = Mutex()
 
     val offlineRootDir: Path
@@ -53,12 +57,23 @@ internal class OfflineStorageHelper(
 
     fun pagePath(chapterId: Int, pageNumber: Int): Path = chapterDir(chapterId) / pageNumber.toString()
 
+    fun chapterArchivePath(chapterId: Int): Path = chapterDir(chapterId) / CHAPTER_ARCHIVE_FILE_NAME
+
     fun exists(filePath: String): Boolean = runCatching {
         fileSystem.exists(filePath.toPath())
     }.getOrDefault(false)
 
+    fun deleteFile(path: Path) {
+        runCatching { fileSystem.delete(path) }
+    }
+
     suspend fun <T> withPageLock(chapterId: Int, pageNumber: Int, block: suspend () -> T): T {
         val mutex = pageLocks.computeIfAbsent("${chapterId}_$pageNumber") { Mutex() }
+        return mutex.withLock { block() }
+    }
+
+    suspend fun <T> withChapterLock(chapterId: Int, block: suspend () -> T): T {
+        val mutex = chapterLocks.computeIfAbsent(chapterId) { Mutex() }
         return mutex.withLock { block() }
     }
 
@@ -98,6 +113,64 @@ internal class OfflineStorageHelper(
         return target
     }
 
+    suspend fun writeChapterArchive(
+        chapterId: Int,
+        writer: suspend (BufferedSink) -> Unit,
+    ): Path {
+        val dir = chapterDir(chapterId)
+        fileSystem.createDirectories(dir)
+        val target = chapterArchivePath(chapterId)
+        val tmp = dir / "$CHAPTER_ARCHIVE_FILE_NAME.tmp"
+        try {
+            fileSystem.sink(tmp).buffer().use { sink ->
+                writer(sink)
+                sink.flush()
+            }
+        } catch (t: Throwable) {
+            runCatching { fileSystem.delete(tmp) }
+            throw t
+        }
+        try {
+            fileSystem.atomicMove(tmp, target)
+        } catch (_: Throwable) {
+            try {
+                if (fileSystem.exists(target)) {
+                    fileSystem.delete(target)
+                }
+                fileSystem.copy(tmp, target)
+            } catch (t: Throwable) {
+                runCatching { fileSystem.delete(target) }
+                throw t
+            } finally {
+                runCatching { fileSystem.delete(tmp) }
+            }
+        }
+        return target
+    }
+
+    suspend fun upsertChapterArchiveRecord(
+        chapterId: Int,
+        seriesId: Int,
+        volumeId: Int,
+        path: Path,
+        pageCount: Int,
+        isPinned: Boolean,
+    ) {
+        val sizeBytes = runCatching { fileSystem.metadata(path).size ?: 0L }.getOrDefault(0L)
+        offlineCacheDao.upsertChapterArchive(
+            OfflineChapterArchiveEntity(
+                chapterId = chapterId,
+                seriesId = seriesId,
+                volumeId = volumeId,
+                filePath = path.toString(),
+                sizeBytes = sizeBytes,
+                pageCount = pageCount,
+                lastAccessedAtEpochMs = clock(),
+                isPinned = isPinned,
+            ),
+        )
+    }
+
     suspend fun upsertPageRecord(
         chapterId: Int,
         pageNumber: Int,
@@ -127,18 +200,43 @@ internal class OfflineStorageHelper(
             val limitBytes = limitMb.toLong() * 1024L * 1024L
             var currentBytes = offlineCacheDao.sumUnpinnedCacheBytes()
             while (currentBytes > limitBytes || !hasSufficientFreeSpace()) {
-                val oldest = offlineCacheDao.getOldestUnpinnedPages(limit = 50)
-                if (oldest.isEmpty()) break
+                val oldestPages = offlineCacheDao.getOldestUnpinnedPages(limit = 50)
+                val oldestArchives = offlineCacheDao.getOldestUnpinnedArchives(limit = 20)
+                if (oldestPages.isEmpty() && oldestArchives.isEmpty()) break
+
+                val candidates = buildList {
+                    oldestPages.forEach { add(EvictionCandidate.Page(it)) }
+                    oldestArchives.forEach { add(EvictionCandidate.Archive(it)) }
+                }.sortedBy { it.lastAccessedAtEpochMs }
+
                 var deletedAny = false
-                for (entry in oldest) {
-                    val evictedBytes = withPageLock(entry.chapterId, entry.pageNumber) {
-                        val fresh = offlineCacheDao.getPage(entry.chapterId, entry.pageNumber)
-                        if (fresh != null && !fresh.isPinned) {
-                            runCatching { fileSystem.delete(fresh.filePath.toPath()) }
-                            offlineCacheDao.deletePage(fresh.chapterId, fresh.pageNumber)
-                            fresh.sizeBytes
-                        } else {
-                            null
+                for (candidate in candidates) {
+                    val evictedBytes = when (candidate) {
+                        is EvictionCandidate.Page -> {
+                            val entry = candidate.entity
+                            withPageLock(entry.chapterId, entry.pageNumber) {
+                                val fresh = offlineCacheDao.getPage(entry.chapterId, entry.pageNumber)
+                                if (fresh != null && !fresh.isPinned) {
+                                    runCatching { fileSystem.delete(fresh.filePath.toPath()) }
+                                    offlineCacheDao.deletePage(fresh.chapterId, fresh.pageNumber)
+                                    fresh.sizeBytes
+                                } else {
+                                    null
+                                }
+                            }
+                        }
+                        is EvictionCandidate.Archive -> {
+                            val entry = candidate.entity
+                            withChapterLock(entry.chapterId) {
+                                val fresh = offlineCacheDao.getChapterArchive(entry.chapterId)
+                                if (fresh != null && !fresh.isPinned) {
+                                    runCatching { fileSystem.delete(fresh.filePath.toPath()) }
+                                    offlineCacheDao.deleteChapterArchive(fresh.chapterId)
+                                    fresh.sizeBytes
+                                } else {
+                                    null
+                                }
+                            }
                         }
                     }
                     if (evictedBytes != null) {
@@ -150,6 +248,7 @@ internal class OfflineStorageHelper(
                 if (!deletedAny) break
                 currentBytes = offlineCacheDao.sumUnpinnedCacheBytes()
             }
+            cleanEmptyChapterDirs()
         }
     }
 
@@ -162,6 +261,16 @@ internal class OfflineStorageHelper(
                     if (fresh != null && !fresh.isPinned) {
                         runCatching { fileSystem.delete(fresh.filePath.toPath()) }
                         offlineCacheDao.deletePage(fresh.chapterId, fresh.pageNumber)
+                    }
+                }
+            }
+            val unpinnedArchives = offlineCacheDao.getAllUnpinnedArchives()
+            for (entry in unpinnedArchives) {
+                withChapterLock(entry.chapterId) {
+                    val fresh = offlineCacheDao.getChapterArchive(entry.chapterId)
+                    if (fresh != null && !fresh.isPinned) {
+                        runCatching { fileSystem.delete(fresh.filePath.toPath()) }
+                        offlineCacheDao.deleteChapterArchive(fresh.chapterId)
                     }
                 }
             }
@@ -190,8 +299,21 @@ internal class OfflineStorageHelper(
         }
     }
 
+    private sealed interface EvictionCandidate {
+        val lastAccessedAtEpochMs: Long
+
+        data class Page(val entity: OfflinePageCacheEntity) : EvictionCandidate {
+            override val lastAccessedAtEpochMs: Long get() = entity.lastAccessedAtEpochMs
+        }
+
+        data class Archive(val entity: OfflineChapterArchiveEntity) : EvictionCandidate {
+            override val lastAccessedAtEpochMs: Long get() = entity.lastAccessedAtEpochMs
+        }
+    }
+
     companion object {
         const val OFFLINE_PAGES_DIR = "offline_pages"
+        const val CHAPTER_ARCHIVE_FILE_NAME = "chapter.cbz"
         const val DEFAULT_MIN_FREE_DISK_SPACE_BYTES: Long = 64L * 1024L * 1024L
     }
 }

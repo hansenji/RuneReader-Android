@@ -3,6 +3,7 @@ package dev.vikingsen.runereader.data.di
 import dev.vikingsen.runereader.data.network.ConnectivityNetworkMonitor
 import dev.vikingsen.runereader.data.offline.AndroidAppStorageProvider
 import dev.vikingsen.runereader.data.offline.AppStorageProvider
+import dev.vikingsen.runereader.data.offline.ChapterArchiveDownloader
 import dev.vikingsen.runereader.data.offline.OfflineStorageHelper
 import dev.vikingsen.runereader.data.offline.PinnedDownloadManager
 import dev.vikingsen.runereader.data.offline.TwoTierPrefetchEngine
@@ -64,6 +65,15 @@ val dataModule = module {
     }
 
     single {
+        ChapterArchiveDownloader(
+            offlineCacheDao = get(),
+            remoteDataSource = get(),
+            archiveExtractor = get(),
+            storageHelper = get(),
+        )
+    }
+
+    single {
         TwoTierPrefetchEngine(
             offlineCacheDao = get(),
             chapterDao = get(),
@@ -71,6 +81,7 @@ val dataModule = module {
             preferencesManager = get(),
             networkMonitor = get(),
             storageHelper = get(),
+            archiveDownloader = get(),
         )
     }
 
@@ -81,6 +92,7 @@ val dataModule = module {
             seriesDao = get(),
             remoteDataSource = get(),
             storageHelper = get(),
+            archiveDownloader = get(),
         )
     }
 

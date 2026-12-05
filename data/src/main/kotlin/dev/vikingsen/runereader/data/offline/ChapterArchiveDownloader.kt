@@ -1,0 +1,139 @@
+package dev.vikingsen.runereader.data.offline
+
+import dev.vikingsen.runereader.core.archive.ArchivePageExtractor
+import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
+import dev.vikingsen.runereader.core.network.KavitaHttpException
+import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
+import kotlinx.coroutines.CancellationException
+
+internal enum class ChapterArchiveDownloadOutcome {
+    DOWNLOADED,
+    FALLBACK_TO_PAGES,
+    STOPPED,
+}
+
+internal class ChapterArchiveDownloader(
+    private val offlineCacheDao: OfflineCacheDao,
+    private val remoteDataSource: KavitaRemoteDataSource,
+    private val archiveExtractor: ArchivePageExtractor,
+    private val storageHelper: OfflineStorageHelper,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    suspend fun downloadChapterCbz(
+        chapterId: Int,
+        seriesId: Int,
+        volumeId: Int,
+        isPinned: Boolean,
+        canContinue: () -> Boolean = { true },
+    ): ChapterArchiveDownloadOutcome {
+        return try {
+            storageHelper.withChapterLock(chapterId) {
+                val existing = offlineCacheDao.getChapterArchive(chapterId)
+                if (existing != null && storageHelper.exists(existing.filePath)) {
+                    if (isPinned && !existing.isPinned) {
+                        offlineCacheDao.promoteChapterArchiveToPinned(chapterId)
+                    } else if (!existing.isPinned) {
+                        offlineCacheDao.touchChapterArchive(chapterId, clock())
+                    }
+                    return@withChapterLock ChapterArchiveDownloadOutcome.DOWNLOADED
+                }
+
+                if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
+                    storageHelper.evictUnpinnedToLimit()
+                    if (!storageHelper.hasSufficientFreeSpace()) {
+                        return@withChapterLock ChapterArchiveDownloadOutcome.STOPPED
+                    }
+                }
+
+                val headerBytes = ByteArray(2)
+                var headerCount = 0
+                var bytesSinceSpaceCheck = 0L
+
+                val archivePath = storageHelper.writeChapterArchive(chapterId) { sink ->
+                    remoteDataSource.downloadChapterArchive(chapterId) { chunk, length ->
+                        if (!canContinue()) {
+                            throw StreamInterruptedException()
+                        }
+                        if (headerCount < 2) {
+                            val toCopy = minOf(2 - headerCount, length)
+                            System.arraycopy(chunk, 0, headerBytes, headerCount, toCopy)
+                            headerCount += toCopy
+                            if (headerCount == 2 && !isZipHeader(headerBytes)) {
+                                throw NotCbzArchiveException()
+                            }
+                        }
+                        if (!isPinned) {
+                            bytesSinceSpaceCheck += length
+                            if (bytesSinceSpaceCheck >= SPACE_CHECK_INTERVAL_BYTES) {
+                                bytesSinceSpaceCheck = 0L
+                                if (!storageHelper.hasSufficientFreeSpace(length.toLong())) {
+                                    throw InsufficientDiskSpaceException()
+                                }
+                            }
+                        }
+                        sink.write(chunk, 0, length)
+                    }
+                }
+
+                if (headerCount < 2 || !isZipHeader(headerBytes)) {
+                    storageHelper.deleteFile(archivePath)
+                    return@withChapterLock ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+                }
+
+                val entries = archiveExtractor.listPages(archivePath.toString()).getOrNull()
+                if (entries.isNullOrEmpty()) {
+                    storageHelper.deleteFile(archivePath)
+                    return@withChapterLock ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+                }
+
+                storageHelper.upsertChapterArchiveRecord(
+                    chapterId = chapterId,
+                    seriesId = seriesId,
+                    volumeId = volumeId,
+                    path = archivePath,
+                    pageCount = entries.size,
+                    isPinned = isPinned,
+                )
+                if (!isPinned) {
+                    storageHelper.evictUnpinnedToLimit()
+                }
+                ChapterArchiveDownloadOutcome.DOWNLOADED
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: StreamInterruptedException) {
+            ChapterArchiveDownloadOutcome.STOPPED
+        } catch (_: NotCbzArchiveException) {
+            ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+        } catch (_: InsufficientDiskSpaceException) {
+            storageHelper.evictUnpinnedToLimit()
+            ChapterArchiveDownloadOutcome.STOPPED
+        } catch (e: KavitaHttpException) {
+            if (e.statusCode in FALLBACK_HTTP_STATUSES) {
+                ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+            } else if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
+                ChapterArchiveDownloadOutcome.STOPPED
+            } else {
+                ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+            }
+        } catch (_: Throwable) {
+            if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
+                ChapterArchiveDownloadOutcome.STOPPED
+            } else {
+                ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+            }
+        }
+    }
+
+    private class NotCbzArchiveException : Exception()
+    private class InsufficientDiskSpaceException : Exception()
+    private class StreamInterruptedException : Exception()
+
+    companion object {
+        private const val SPACE_CHECK_INTERVAL_BYTES = 1024L * 1024L
+        private val FALLBACK_HTTP_STATUSES = setOf(401, 403, 404, 405, 501)
+
+        internal fun isZipHeader(bytes: ByteArray): Boolean =
+            bytes.size >= 2 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()
+    }
+}

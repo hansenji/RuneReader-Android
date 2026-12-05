@@ -11,7 +11,9 @@ val coreDatabaseModule = module {
             androidContext(),
             RuneReaderDatabase::class.java,
             RuneReaderDatabase.DATABASE_NAME,
-        ).build()
+        )
+            .addMigrations(RuneReaderDatabase.MIGRATION_1_2)
+            .build()
     }
     single { get<RuneReaderDatabase>().libraryDao() }
     single { get<RuneReaderDatabase>().seriesDao() }

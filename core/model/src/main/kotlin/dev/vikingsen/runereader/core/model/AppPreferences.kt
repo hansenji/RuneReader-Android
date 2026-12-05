@@ -12,7 +12,7 @@ data class AppPreferences(
     val volumeKeysEnabled: Boolean = false,
     val readerBackground: ReaderBackground = ReaderBackground.PURE_BLACK,
     val showPageCounterWhenHudHidden: Boolean = true,
-    val prefetchScope: PrefetchScope = PrefetchScope.ACTIVE_CHAPTER,
+    val prefetchScope: PrefetchScope = PrefetchScope.NEXT_CHAPTER,
     val prefetchWifiOnly: Boolean = true,
     val prefetchCacheLimitMb: Int = 512,
 )

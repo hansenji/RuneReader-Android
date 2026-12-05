@@ -339,13 +339,16 @@ internal class ReaderViewModel(
     fun ensurePageResolved(pageIndex: Int) {
         val info = internalState.value.chapterInfo ?: return
         if (pageIndex !in 0 until info.pageCount) return
-        if (resolvedPages.value.containsKey(pageIndex)) return
+        val existing = resolvedPages.value[pageIndex]
+        if (existing != null && existing !is PageSource.KavitaStream) return
         if (!inFlightPages.add(pageIndex)) return
 
         viewModelScope.launch {
             try {
                 val source = readerRepository.resolvePage(info, pageIndex)
-                resolvedPages.update { current -> current + (pageIndex to source) }
+                if (source != existing) {
+                    resolvedPages.update { current -> current + (pageIndex to source) }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {

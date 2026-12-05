@@ -26,11 +26,15 @@ import dev.vikingsen.runereader.core.preferences.PreferencesManager
 import dev.vikingsen.runereader.core.preferences.TokenStorage
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
@@ -38,7 +42,10 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.readAvailable
 import java.net.URI
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 
 class KavitaRemoteDataSource(
@@ -360,6 +367,37 @@ class KavitaRemoteDataSource(
         return response.readRawBytes()
     }
 
+    suspend fun downloadChapterArchive(
+        chapterId: Int,
+        onChunk: suspend (bytes: ByteArray, length: Int) -> Unit,
+    ): Long {
+        val base = requireAuthenticatedBaseUrl()
+        var totalBytes = 0L
+        httpClient.prepareGet("$base/api/Download/chapter") {
+            parameter("chapterId", chapterId)
+            headers.remove(HttpHeaders.Accept)
+            header(HttpHeaders.Accept, "*/*")
+            timeout {
+                requestTimeoutMillis = ARCHIVE_DOWNLOAD_REQUEST_TIMEOUT_MS
+                socketTimeoutMillis = ARCHIVE_DOWNLOAD_SOCKET_TIMEOUT_MS
+            }
+        }.execute { response ->
+            ensureSuccess(response)
+            val channel = response.bodyAsChannel()
+            val buffer = ByteArray(ARCHIVE_STREAM_BUFFER_BYTES)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val read = channel.readAvailable(buffer, 0, buffer.size)
+                if (read < 0) break
+                if (read > 0) {
+                    onChunk(buffer, read)
+                    totalBytes += read
+                }
+            }
+        }
+        return totalBytes
+    }
+
     suspend fun getNextChapter(
         seriesId: Int,
         volumeId: Int,
@@ -498,5 +536,8 @@ class KavitaRemoteDataSource(
     companion object {
         private const val MAX_LOGIN_REDIRECTS = 5
         private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
+        private const val ARCHIVE_STREAM_BUFFER_BYTES = 32 * 1024
+        private const val ARCHIVE_DOWNLOAD_REQUEST_TIMEOUT_MS = 300_000L
+        private const val ARCHIVE_DOWNLOAD_SOCKET_TIMEOUT_MS = 60_000L
     }
 }

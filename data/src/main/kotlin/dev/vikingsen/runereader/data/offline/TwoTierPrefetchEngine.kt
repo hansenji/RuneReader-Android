@@ -23,6 +23,7 @@ internal class TwoTierPrefetchEngine(
     private val preferencesManager: PreferencesManager,
     private val networkMonitor: NetworkMonitor,
     private val storageHelper: OfflineStorageHelper,
+    private val archiveDownloader: ChapterArchiveDownloader,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -43,12 +44,18 @@ internal class TwoTierPrefetchEngine(
         val startPage = currentPage.coerceIn(0, chapterInfo.pageCount - 1)
         val endPage = (startPage + IMMEDIATE_WINDOW_AHEAD).coerceAtMost(chapterInfo.pageCount - 1)
 
-        // Tier 1 (High Priority): currentPage and currentPage + 1..3
+        // Tier 1 (High Priority): currentPage and currentPage + 1..3 for speedy startup
         tier1Job?.cancel()
         tier1Job = scope.launch {
             try {
+                if (hasCachedChapterArchive(chapterId)) {
+                    return@launch
+                }
                 for (page in startPage..endPage) {
                     currentCoroutineContext().ensureActive()
+                    if (hasCachedChapterArchive(chapterId)) {
+                        return@launch
+                    }
                     val ok = prefetchSinglePage(
                         chapterId = chapterId,
                         pageNumber = page,
@@ -113,7 +120,7 @@ internal class TwoTierPrefetchEngine(
         if (!networkMonitor.isOnline.value) return
         if (prefs.prefetchWifiOnly && !networkMonitor.isUnmetered) return
 
-        prefetchChapterPages(
+        prefetchChapterCbzOrFallback(
             chapterId = chapterInfo.chapterId,
             seriesId = chapterInfo.seriesId,
             volumeId = chapterInfo.volumeId,
@@ -161,7 +168,7 @@ internal class TwoTierPrefetchEngine(
                             }.getOrDefault(0)
                         }
                         if (pageCount > 0) {
-                            prefetchChapterPages(
+                            prefetchChapterCbzOrFallback(
                                 chapterId = chapId,
                                 seriesId = chapterInfo.seriesId,
                                 volumeId = chapterInfo.volumeId,
@@ -191,15 +198,53 @@ internal class TwoTierPrefetchEngine(
             val info = runCatching {
                 remoteDataSource.getChapterInfo(nextChapterId, includeDimensions = false)
             }.getOrNull()
-            if (info != null && info.pages > 0) {
-                prefetchChapterPages(
-                    chapterId = nextChapterId,
-                    seriesId = info.seriesId.takeIf { it > 0 } ?: chapterInfo.seriesId,
-                    volumeId = info.volumeId.takeIf { it > 0 } ?: chapterInfo.volumeId,
-                    pageCount = info.pages,
-                    prefsWifiOnly = prefsWifiOnly,
-                )
-            }
+            val resolvedSeriesId = info?.seriesId?.takeIf { it > 0 } ?: chapterInfo.seriesId
+            val resolvedVolumeId = info?.volumeId?.takeIf { it > 0 } ?: chapterInfo.volumeId
+            val resolvedPages = info?.pages ?: 0
+            prefetchChapterCbzOrFallback(
+                chapterId = nextChapterId,
+                seriesId = resolvedSeriesId,
+                volumeId = resolvedVolumeId,
+                pageCount = resolvedPages,
+                prefsWifiOnly = prefsWifiOnly,
+            )
+        }
+    }
+
+    private suspend fun hasCachedChapterArchive(chapterId: Int): Boolean {
+        val archive = offlineCacheDao.getChapterArchive(chapterId) ?: return false
+        if (!storageHelper.exists(archive.filePath)) return false
+        if (!archive.isPinned) {
+            offlineCacheDao.touchChapterArchive(chapterId, clock())
+        }
+        return true
+    }
+
+    private suspend fun prefetchChapterCbzOrFallback(
+        chapterId: Int,
+        seriesId: Int,
+        volumeId: Int,
+        pageCount: Int,
+        prefsWifiOnly: Boolean,
+    ) {
+        if (!networkMonitor.isOnline.value) return
+        if (prefsWifiOnly && !networkMonitor.isUnmetered) return
+
+        val outcome = archiveDownloader.downloadChapterCbz(
+            chapterId = chapterId,
+            seriesId = seriesId,
+            volumeId = volumeId,
+            isPinned = false,
+            canContinue = { networkMonitor.isOnline.value && (!prefsWifiOnly || networkMonitor.isUnmetered) },
+        )
+        if (outcome == ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES && pageCount > 0) {
+            prefetchChapterPages(
+                chapterId = chapterId,
+                seriesId = seriesId,
+                volumeId = volumeId,
+                pageCount = pageCount,
+                prefsWifiOnly = prefsWifiOnly,
+            )
         }
     }
 

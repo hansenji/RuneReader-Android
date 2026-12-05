@@ -23,6 +23,7 @@ internal class PinnedDownloadManager(
     private val seriesDao: SeriesDao,
     private val remoteDataSource: KavitaRemoteDataSource,
     private val storageHelper: OfflineStorageHelper,
+    private val archiveDownloader: ChapterArchiveDownloader,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val activeJobs = ConcurrentHashMap<Int, Job>()
@@ -77,32 +78,41 @@ internal class PinnedDownloadManager(
             )
             offlineCacheDao.upsertChapterDownload(downloadEntity)
 
-            for (page in 0 until totalPages) {
-                currentCoroutineContext().ensureActive()
-                storageHelper.withPageLock(chapterId, page) {
-                    val existing = offlineCacheDao.getPage(chapterId, page)
-                    if (existing != null && storageHelper.exists(existing.filePath)) {
-                        if (!existing.isPinned) {
-                            offlineCacheDao.promotePageToPinned(chapterId, page)
+            val archiveOutcome = archiveDownloader.downloadChapterCbz(
+                chapterId = chapterId,
+                seriesId = resolvedSeriesId,
+                volumeId = resolvedVolumeId,
+                isPinned = true,
+            )
+
+            if (archiveOutcome != ChapterArchiveDownloadOutcome.DOWNLOADED) {
+                for (page in 0 until totalPages) {
+                    currentCoroutineContext().ensureActive()
+                    storageHelper.withPageLock(chapterId, page) {
+                        val existing = offlineCacheDao.getPage(chapterId, page)
+                        if (existing != null && storageHelper.exists(existing.filePath)) {
+                            if (!existing.isPinned) {
+                                offlineCacheDao.promotePageToPinned(chapterId, page)
+                            }
+                        } else {
+                            val bytes = remoteDataSource.getReaderImage(chapterId, page)
+                            val path = storageHelper.writePageBytes(chapterId, page, bytes)
+                            storageHelper.upsertPageRecord(
+                                chapterId = chapterId,
+                                pageNumber = page,
+                                seriesId = resolvedSeriesId,
+                                volumeId = resolvedVolumeId,
+                                path = path,
+                                isPinned = true,
+                            )
                         }
-                    } else {
-                        val bytes = remoteDataSource.getReaderImage(chapterId, page)
-                        val path = storageHelper.writePageBytes(chapterId, page, bytes)
-                        storageHelper.upsertPageRecord(
-                            chapterId = chapterId,
-                            pageNumber = page,
-                            seriesId = resolvedSeriesId,
-                            volumeId = resolvedVolumeId,
-                            path = path,
-                            isPinned = true,
-                        )
                     }
+                    downloadEntity = downloadEntity.copy(
+                        downloadedPages = page + 1,
+                        updatedAtEpochMs = clock(),
+                    )
+                    offlineCacheDao.upsertChapterDownload(downloadEntity)
                 }
-                downloadEntity = downloadEntity.copy(
-                    downloadedPages = page + 1,
-                    updatedAtEpochMs = clock(),
-                )
-                offlineCacheDao.upsertChapterDownload(downloadEntity)
             }
 
             offlineCacheDao.upsertChapterDownload(
@@ -178,6 +188,7 @@ internal class PinnedDownloadManager(
         activeJobs.remove(chapterId)?.cancel()
         storageHelper.deleteChapterDirectory(chapterId)
         offlineCacheDao.deleteByChapterId(chapterId)
+        offlineCacheDao.deleteChapterArchive(chapterId)
         offlineCacheDao.deleteChapterDownload(chapterId)
     }
 
@@ -190,6 +201,7 @@ internal class PinnedDownloadManager(
             storageHelper.deleteChapterDirectory(chapterId)
         }
         offlineCacheDao.deleteByVolumeId(volumeId)
+        offlineCacheDao.deleteChapterArchivesByVolumeId(volumeId)
         offlineCacheDao.deleteChapterDownloadsByVolumeId(volumeId)
     }
 
@@ -202,6 +214,7 @@ internal class PinnedDownloadManager(
             storageHelper.deleteChapterDirectory(chapterId)
         }
         offlineCacheDao.deleteBySeriesId(seriesId)
+        offlineCacheDao.deleteChapterArchivesBySeriesId(seriesId)
         offlineCacheDao.deleteChapterDownloadsBySeriesId(seriesId)
     }
 

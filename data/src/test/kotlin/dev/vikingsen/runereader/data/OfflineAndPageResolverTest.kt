@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import dev.vikingsen.runereader.core.archive.ArchivePageExtractor
+import dev.vikingsen.runereader.core.archive.CbzArchiveExtractor
 import dev.vikingsen.runereader.core.database.RuneReaderDatabase
+import dev.vikingsen.runereader.core.database.entity.OfflineChapterArchiveEntity
 import dev.vikingsen.runereader.core.database.entity.OfflinePageCacheEntity
 import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.ContentFormat
@@ -12,9 +14,11 @@ import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.PageSource
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
+import dev.vikingsen.runereader.core.network.KavitaHttpException
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.network.dto.ChapterInfoDto
 import dev.vikingsen.runereader.data.offline.AppStorageProvider
+import dev.vikingsen.runereader.data.offline.ChapterArchiveDownloader
 import dev.vikingsen.runereader.data.offline.OfflineStorageHelper
 import dev.vikingsen.runereader.data.offline.PinnedDownloadManager
 import dev.vikingsen.runereader.data.offline.TwoTierPrefetchEngine
@@ -48,7 +52,10 @@ import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 @RunWith(OfflineRobolectricRunner::class)
 @Config(sdk = [34])
@@ -60,6 +67,8 @@ class OfflineAndPageResolverTest {
     private lateinit var prefs: FakePreferencesManager
     private lateinit var networkMonitor: FakeNetworkMonitor
     private lateinit var storageHelper: OfflineStorageHelper
+    private lateinit var archiveExtractor: ArchivePageExtractor
+    private lateinit var archiveDownloader: ChapterArchiveDownloader
     private lateinit var offlineRepo: OfflineRepositoryImpl
     private lateinit var readerRepo: ReaderRepositoryImpl
     private lateinit var testScope: CoroutineScope
@@ -82,6 +91,14 @@ class OfflineAndPageResolverTest {
             preferencesManager = prefs,
             clock = { currentTime },
         )
+        archiveExtractor = CbzArchiveExtractor(context)
+        archiveDownloader = ChapterArchiveDownloader(
+            offlineCacheDao = db.offlineCacheDao(),
+            remoteDataSource = remoteDataSource,
+            archiveExtractor = archiveExtractor,
+            storageHelper = storageHelper,
+            clock = { currentTime },
+        )
         val prefetchEngine = TwoTierPrefetchEngine(
             offlineCacheDao = db.offlineCacheDao(),
             chapterDao = db.chapterDao(),
@@ -89,6 +106,7 @@ class OfflineAndPageResolverTest {
             preferencesManager = prefs,
             networkMonitor = networkMonitor,
             storageHelper = storageHelper,
+            archiveDownloader = archiveDownloader,
             scope = testScope,
             clock = { currentTime },
         )
@@ -98,6 +116,7 @@ class OfflineAndPageResolverTest {
             seriesDao = db.seriesDao(),
             remoteDataSource = remoteDataSource,
             storageHelper = storageHelper,
+            archiveDownloader = archiveDownloader,
             clock = { currentTime },
         )
         offlineRepo = OfflineRepositoryImpl(
@@ -123,7 +142,7 @@ class OfflineAndPageResolverTest {
             offlineCacheDao = db.offlineCacheDao(),
             readingProgressDao = db.readingProgressDao(),
             localComicDao = db.localComicDao(),
-            archiveExtractor = mockk<ArchivePageExtractor>(relaxed = true),
+            archiveExtractor = archiveExtractor,
             progressSyncEngine = syncEngine,
             clock = { currentTime },
         )
@@ -445,6 +464,13 @@ class OfflineAndPageResolverTest {
             clock = { currentTime },
             usableSpaceProvider = { 10L * 1024L * 1024L }, // 10 MB < 64 MB headroom
         )
+        val lowSpaceArchiveDownloader = ChapterArchiveDownloader(
+            offlineCacheDao = db.offlineCacheDao(),
+            remoteDataSource = remoteDataSource,
+            archiveExtractor = archiveExtractor,
+            storageHelper = lowSpaceHelper,
+            clock = { currentTime },
+        )
         val lowSpacePrefetch = TwoTierPrefetchEngine(
             offlineCacheDao = db.offlineCacheDao(),
             chapterDao = db.chapterDao(),
@@ -452,6 +478,7 @@ class OfflineAndPageResolverTest {
             preferencesManager = prefs,
             networkMonitor = networkMonitor,
             storageHelper = lowSpaceHelper,
+            archiveDownloader = lowSpaceArchiveDownloader,
             scope = testScope,
             clock = { currentTime },
         )
@@ -579,5 +606,272 @@ class OfflineAndPageResolverTest {
         helper.clearUnpinnedPrefetchCache()
         assertFalse(fakeFs.exists(written))
         assertNull(db.offlineCacheDao().getPage(300, 0))
+    }
+
+    @Test
+    fun `cbz prefetcher fetches startup pages then active chapter CBZ then next chapter CBZ near end`() = runTest {
+        prefs.updatePreferences {
+            it.copy(
+                prefetchScope = PrefetchScope.NEXT_CHAPTER,
+                prefetchCacheLimitMb = 50,
+            )
+        }
+        val ch1Cbz = createTestCbz(pageCount = 20)
+        val ch2Cbz = createTestCbz(pageCount = 12)
+        coEvery { remoteDataSource.getReaderImage(any(), any()) } returns ByteArray(64) { 3 }
+        coEvery { remoteDataSource.downloadChapterArchive(601, any()) } coAnswers {
+            val onChunk = secondArg<suspend (ByteArray, Int) -> Unit>()
+            onChunk(ch1Cbz, ch1Cbz.size)
+            ch1Cbz.size.toLong()
+        }
+        coEvery { remoteDataSource.downloadChapterArchive(602, any()) } coAnswers {
+            val onChunk = secondArg<suspend (ByteArray, Int) -> Unit>()
+            onChunk(ch2Cbz, ch2Cbz.size)
+            ch2Cbz.size.toLong()
+        }
+        coEvery { remoteDataSource.getChapterInfo(602, includeDimensions = false) } returns ChapterInfoDto(
+            seriesId = 60,
+            volumeId = 600,
+            seriesName = "Chapter Series",
+            chapterTitle = "Ch 2",
+            pages = 12,
+        )
+
+        val chapter = ReaderChapterInfo(
+            chapterId = 601,
+            seriesId = 60,
+            volumeId = 600,
+            libraryId = 1,
+            seriesName = "Chapter Series",
+            chapterTitle = "Ch 1",
+            pageCount = 20,
+            pageDimensions = emptyList(),
+            nextChapterId = 602,
+            prevChapterId = null,
+            isLocal = false,
+            format = ContentFormat.ARCHIVE,
+        )
+
+        // Page 0: downloads startup window + active chapter CBZ, does NOT download next chapter yet
+        offlineRepo.startPrefetch(chapter, currentPage = 0)
+        val ch1Archive = awaitNotNull { db.offlineCacheDao().getChapterArchive(601) }
+        assertNotNull("Active chapter CBZ should be cached", ch1Archive)
+        assertEquals(20, ch1Archive!!.pageCount)
+        assertTrue(File(ch1Archive.filePath).exists())
+        assertNull("Next chapter CBZ should not download at page 0", db.offlineCacheDao().getChapterArchive(602))
+        coVerify(exactly = 0) { remoteDataSource.downloadChapterArchive(602, any()) }
+
+        // Resolve page 10 from the cached CBZ archive
+        currentTime = 5_000L
+        val resolvedPage10 = readerRepo.resolvePage(chapter, 10)
+        assertTrue("Expected LocalCbzArchive, got $resolvedPage10", resolvedPage10 is PageSource.LocalCbzArchive)
+        val cbzSource = resolvedPage10 as PageSource.LocalCbzArchive
+        assertEquals(ch1Archive.filePath, cbzSource.uri)
+        assertEquals("page_011.jpg", cbzSource.entryName)
+        assertEquals(5_000L, db.offlineCacheDao().getChapterArchive(601)?.lastAccessedAtEpochMs)
+
+        // Near end (page 16 of 20): skips individual pages for 601 (CBZ cached) and downloads next chapter 602 CBZ
+        offlineRepo.startPrefetch(chapter, currentPage = 16)
+        val ch2Archive = awaitNotNull { db.offlineCacheDao().getChapterArchive(602) }
+        assertNotNull("Next chapter CBZ should be cached near end", ch2Archive)
+        assertEquals(12, ch2Archive!!.pageCount)
+        assertTrue(File(ch2Archive.filePath).exists())
+        coVerify(exactly = 0) { remoteDataSource.getReaderImage(601, 16) }
+        coVerify(exactly = 0) { remoteDataSource.getReaderImage(602, any()) }
+    }
+
+    @Test
+    fun `cbz prefetcher falls back to page-by-page when server returns CBR or HTTP 403`() = runTest {
+        prefs.updatePreferences {
+            it.copy(
+                prefetchScope = PrefetchScope.ACTIVE_CHAPTER,
+                prefetchCacheLimitMb = 50,
+            )
+        }
+        val rarBytes = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00) // Rar! header
+        coEvery { remoteDataSource.downloadChapterArchive(611, any()) } coAnswers {
+            val onChunk = secondArg<suspend (ByteArray, Int) -> Unit>()
+            onChunk(rarBytes, rarBytes.size)
+            rarBytes.size.toLong()
+        }
+        coEvery { remoteDataSource.downloadChapterArchive(612, any()) } throws
+            KavitaHttpException(statusCode = 403, message = "Forbidden")
+        coEvery { remoteDataSource.getReaderImage(any(), any()) } returns ByteArray(32) { 9 }
+
+        val cbrChapter = ReaderChapterInfo(
+            chapterId = 611,
+            seriesId = 61,
+            volumeId = 610,
+            libraryId = 1,
+            seriesName = "CBR Series",
+            chapterTitle = "Ch 1",
+            pageCount = 5,
+            pageDimensions = emptyList(),
+            nextChapterId = null,
+            prevChapterId = null,
+            isLocal = false,
+            format = ContentFormat.ARCHIVE,
+        )
+        offlineRepo.startPrefetch(cbrChapter, currentPage = 0)
+        awaitCondition { db.offlineCacheDao().getPagesForChapter(611).size == 5 }
+        assertNull("Non-CBZ archive must not be stored", db.offlineCacheDao().getChapterArchive(611))
+        assertEquals(5, db.offlineCacheDao().getPagesForChapter(611).size)
+
+        val forbiddenChapter = cbrChapter.copy(chapterId = 612, pageCount = 4)
+        offlineRepo.startPrefetch(forbiddenChapter, currentPage = 0)
+        awaitCondition { db.offlineCacheDao().getPagesForChapter(612).size == 4 }
+        assertNull(db.offlineCacheDao().getChapterArchive(612))
+        assertEquals(4, db.offlineCacheDao().getPagesForChapter(612).size)
+    }
+
+    @Test
+    fun `pinChapter promotes already-prefetched CBZ without re-downloading and tracks storage stats`() = runTest {
+        prefs.updatePreferences { it.copy(prefetchCacheLimitMb = 50) }
+        val cbzBytes = createTestCbz(pageCount = 6)
+        coEvery { remoteDataSource.getReaderImage(any(), any()) } returns ByteArray(32) { 1 }
+        coEvery { remoteDataSource.downloadChapterArchive(620, any()) } coAnswers {
+            val onChunk = secondArg<suspend (ByteArray, Int) -> Unit>()
+            onChunk(cbzBytes, cbzBytes.size)
+            cbzBytes.size.toLong()
+        }
+        coEvery { remoteDataSource.getChapterInfo(620, includeDimensions = false) } returns ChapterInfoDto(
+            seriesId = 62,
+            volumeId = 620,
+            seriesName = "Pin Series",
+            chapterTitle = "Ch 1",
+            pages = 6,
+        )
+
+        val chapter = ReaderChapterInfo(
+            chapterId = 620,
+            seriesId = 62,
+            volumeId = 620,
+            libraryId = 1,
+            seriesName = "Pin Series",
+            chapterTitle = "Ch 1",
+            pageCount = 6,
+            pageDimensions = emptyList(),
+            nextChapterId = null,
+            prevChapterId = null,
+            isLocal = false,
+            format = ContentFormat.ARCHIVE,
+        )
+
+        // Prefetch caches CBZ as unpinned
+        offlineRepo.startPrefetch(chapter, currentPage = 0)
+        val prefetchedArchive = awaitNotNull { db.offlineCacheDao().getChapterArchive(620) }
+        assertNotNull(prefetchedArchive)
+        assertFalse(prefetchedArchive!!.isPinned)
+        coVerify(exactly = 1) { remoteDataSource.downloadChapterArchive(620, any()) }
+
+        // Pin promotes existing CBZ without a second archive download
+        val pinResult = offlineRepo.pinChapter(chapterId = 620, seriesId = 62, volumeId = 620)
+        assertTrue(pinResult.isSuccess)
+        coVerify(exactly = 1) { remoteDataSource.downloadChapterArchive(620, any()) }
+        assertTrue(db.offlineCacheDao().getChapterArchive(620)!!.isPinned)
+
+        val stats = offlineRepo.observeStorageStats().first()
+        assertTrue("Pinned bytes should include CBZ archive size", stats.pinnedBytes >= cbzBytes.size.toLong())
+        assertEquals(1, stats.pinnedChapterCount)
+
+        val pinnedList = offlineRepo.observePinnedChapters().first()
+        assertEquals(1, pinnedList.size)
+        assertEquals(DownloadStatus.DOWNLOADED, pinnedList.first().status)
+        assertTrue(pinnedList.first().totalBytes >= cbzBytes.size.toLong())
+    }
+
+    @Test
+    fun `offline chapter open works from cached CBZ and LRU eviction removes oldest unpinned CBZ`() = runTest {
+        prefs.updatePreferences { it.copy(prefetchCacheLimitMb = 1) }
+
+        val pinnedCbz = createTestCbz(pageCount = 3, payloadSizePerPage = 300 * 1024)
+        val pinnedPath = storageHelper.writeChapterArchive(701) { it.write(pinnedCbz) }
+        db.offlineCacheDao().upsertChapterArchive(
+            OfflineChapterArchiveEntity(
+                chapterId = 701,
+                seriesId = 70,
+                volumeId = 700,
+                filePath = pinnedPath.toString(),
+                sizeBytes = pinnedCbz.size.toLong(),
+                pageCount = 3,
+                lastAccessedAtEpochMs = 10L,
+                isPinned = true,
+            ),
+        )
+
+        val oldUnpinnedCbz = createTestCbz(pageCount = 3, payloadSizePerPage = 250 * 1024)
+        val oldPath = storageHelper.writeChapterArchive(702) { it.write(oldUnpinnedCbz) }
+        db.offlineCacheDao().upsertChapterArchive(
+            OfflineChapterArchiveEntity(
+                chapterId = 702,
+                seriesId = 70,
+                volumeId = 700,
+                filePath = oldPath.toString(),
+                sizeBytes = oldUnpinnedCbz.size.toLong(),
+                pageCount = 3,
+                lastAccessedAtEpochMs = 100L,
+                isPinned = false,
+            ),
+        )
+
+        val newUnpinnedCbz = createTestCbz(pageCount = 3, payloadSizePerPage = 250 * 1024)
+        val newPath = storageHelper.writeChapterArchive(703) { it.write(newUnpinnedCbz) }
+        db.offlineCacheDao().upsertChapterArchive(
+            OfflineChapterArchiveEntity(
+                chapterId = 703,
+                seriesId = 70,
+                volumeId = 700,
+                filePath = newPath.toString(),
+                sizeBytes = newUnpinnedCbz.size.toLong(),
+                pageCount = 3,
+                lastAccessedAtEpochMs = 200L,
+                isPinned = false,
+            ),
+        )
+
+        // Evict unpinned CBZ over 1 MB limit: 702 (oldest) evicted, 703 (newer) and 701 (pinned) survive
+        offlineRepo.evictUnpinnedToLimit()
+        assertNull(db.offlineCacheDao().getChapterArchive(702))
+        assertFalse(FileSystem.SYSTEM.exists(oldPath))
+        assertNotNull(db.offlineCacheDao().getChapterArchive(703))
+        assertTrue(FileSystem.SYSTEM.exists(newPath))
+        assertNotNull(db.offlineCacheDao().getChapterArchive(701))
+        assertTrue(FileSystem.SYSTEM.exists(pinnedPath))
+
+        // Offline chapter load succeeds from cached CBZ when network fails
+        coEvery { remoteDataSource.getChapterInfo(703, includeDimensions = true) } throws RuntimeException("Offline")
+        val loaded = readerRepo.loadKavitaChapter(chapterId = 703, seriesId = 70, volumeId = 700, libraryId = 1)
+        assertTrue(loaded.isSuccess)
+        assertEquals(3, loaded.getOrThrow().pageCount)
+    }
+
+    private fun createTestCbz(pageCount: Int, payloadSizePerPage: Int = 64): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zos ->
+            zos.setLevel(java.util.zip.Deflater.NO_COMPRESSION)
+            for (i in 1..pageCount) {
+                val entryName = "page_%03d.jpg".format(i)
+                zos.putNextEntry(ZipEntry(entryName))
+                zos.write(ByteArray(payloadSizePerPage) { (i % 127).toByte() })
+                zos.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private suspend fun <T> awaitNotNull(block: suspend () -> T?): T? {
+        repeat(100) {
+            val value = block()
+            if (value != null) return value
+            Thread.sleep(20)
+        }
+        return block()
+    }
+
+    private suspend fun awaitCondition(predicate: suspend () -> Boolean) {
+        repeat(100) {
+            if (predicate()) return
+            Thread.sleep(20)
+        }
     }
 }

@@ -106,7 +106,7 @@ class CoreModelTest {
         assertFalse(prefs.volumeKeysEnabled)
         assertEquals(ReaderBackground.PURE_BLACK, prefs.readerBackground)
         assertTrue(prefs.showPageCounterWhenHudHidden)
-        assertEquals(PrefetchScope.ACTIVE_CHAPTER, prefs.prefetchScope)
+        assertEquals(PrefetchScope.NEXT_CHAPTER, prefs.prefetchScope)
         assertTrue(prefs.prefetchWifiOnly)
         assertEquals(512, prefs.prefetchCacheLimitMb)
     }

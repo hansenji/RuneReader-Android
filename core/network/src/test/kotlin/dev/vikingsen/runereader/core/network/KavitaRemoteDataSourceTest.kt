@@ -457,4 +457,44 @@ class KavitaRemoteDataSourceTest {
         assertEquals(1, series.format)
         assertEquals("2026-12-01T10:00:00Z", series.created)
     }
+
+    @Test
+    fun `downloadChapterArchive streams bytes from Download chapter endpoint with auth`() = runTest {
+        val prefs = FakePreferencesManager(AppPreferences(serverUrl = "https://kavita.example"))
+        val tokenStorage = FakeTokenStorage(
+            SecureTokens(accessToken = validJwt, refreshToken = "ref", apiKey = "api-key"),
+        )
+        val authBus = AuthEventBus()
+        val expectedPayload = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 1, 2, 3, 4, 5, 6)
+
+        val engine = MockEngine { request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/Download/chapter", request.url.encodedPath)
+            assertEquals("123", request.url.parameters["chapterId"])
+            assertEquals("Bearer $validJwt", request.headers[HttpHeaders.Authorization])
+            assertEquals("*/*", request.headers[HttpHeaders.Accept])
+            respond(
+                content = expectedPayload,
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/zip"),
+            )
+        }
+
+        val client = HttpClientFactory(
+            json = json,
+            tokenStorage = tokenStorage,
+            preferencesManager = prefs,
+            authEventBus = authBus,
+            nowEpochSeconds = { 1_500L },
+        ).create(engine = engine, logLevel = LogLevel.NONE)
+
+        val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
+        val received = java.io.ByteArrayOutputStream()
+        val total = remote.downloadChapterArchive(123) { chunk, length ->
+            received.write(chunk, 0, length)
+        }
+
+        assertEquals(expectedPayload.size.toLong(), total)
+        assertArrayEquals(expectedPayload, received.toByteArray())
+    }
 }

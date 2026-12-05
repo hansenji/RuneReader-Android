@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
@@ -43,6 +44,7 @@ class ReaderRepositoryImpl(
 ) : ReaderRepository {
 
     private val localEntriesCache = ConcurrentHashMap<Long, List<ArchivePageEntry>>()
+    private val chapterArchiveEntriesCache = ConcurrentHashMap<Int, Pair<String, List<ArchivePageEntry>>>()
 
     override suspend fun loadKavitaChapter(
         chapterId: Int,
@@ -190,6 +192,24 @@ class ReaderRepositoryImpl(
             )
         }
 
+        val cachedArchive = offlineCacheDao.getChapterArchive(chapterInfo.chapterId)
+        if (cachedArchive != null && fileSystem.exists(cachedArchive.filePath.toPath())) {
+            val entries = getChapterArchiveEntries(chapterInfo.chapterId, cachedArchive.filePath)
+            val entry = entries?.getOrNull(pageIndex)
+                ?: entries?.firstOrNull { it.index == pageIndex }
+            if (entry != null) {
+                if (!cachedArchive.isPinned) {
+                    offlineCacheDao.touchChapterArchive(chapterInfo.chapterId, clock())
+                }
+                return@withContext PageSource.LocalCbzArchive(
+                    pageNumber = pageIndex,
+                    localComicId = -chapterInfo.chapterId.toLong(),
+                    uri = cachedArchive.filePath,
+                    entryName = entry.entryName,
+                )
+            }
+        }
+
         val cached = offlineCacheDao.getPage(chapterInfo.chapterId, pageIndex)
         if (cached != null && fileSystem.exists(cached.filePath.toPath())) {
             if (!cached.isPinned) {
@@ -234,19 +254,27 @@ class ReaderRepositoryImpl(
     ): ReaderChapterInfo? {
         val cachedChapter = chapterDao.getById(chapterId)
         val cachedDownload = offlineCacheDao.getChapterDownload(chapterId)
+        val cachedArchive = offlineCacheDao.getChapterArchive(chapterId)
+            ?.takeIf { fileSystem.exists(it.filePath.toPath()) }
         val cachedPages = offlineCacheDao.getPagesForChapter(chapterId)
             .filter { fileSystem.exists(it.filePath.toPath()) }
 
+        val archiveEntries = cachedArchive?.let { getChapterArchiveEntries(chapterId, it.filePath) }
+
         val pageCount = listOfNotNull(
+            archiveEntries?.size?.takeIf { it > 0 },
+            cachedArchive?.pageCount?.takeIf { it > 0 },
             cachedChapter?.pages?.takeIf { it > 0 },
             cachedDownload?.totalPages?.takeIf { it > 0 },
             cachedPages.maxOfOrNull { it.pageNumber + 1 }?.takeIf { it > 0 },
         ).firstOrNull() ?: return null
 
         val resolvedSeriesId = cachedChapter?.seriesId?.takeIf { it > 0 }
+            ?: cachedArchive?.seriesId?.takeIf { it > 0 }
             ?: cachedDownload?.seriesId?.takeIf { it > 0 }
             ?: seriesId
         val resolvedVolumeId = cachedChapter?.volumeId?.takeIf { it > 0 }
+            ?: cachedArchive?.volumeId?.takeIf { it > 0 }
             ?: cachedDownload?.volumeId?.takeIf { it > 0 }
             ?: volumeId
         val cachedSeries = seriesDao.getById(resolvedSeriesId)
@@ -256,14 +284,33 @@ class ReaderRepositoryImpl(
         val prevId = if (idx > 0) seriesChapters[idx - 1].id else null
         val nextId = if (idx >= 0 && idx + 1 < seriesChapters.size) seriesChapters[idx + 1].id else null
 
-        val dimensions = cachedPages.mapNotNull { pageEntity ->
-            decodeFileBounds(pageEntity.filePath)?.let { (w, h) ->
-                PageDimension(
-                    pageNumber = pageEntity.pageNumber,
-                    width = w,
-                    height = h,
-                    isWide = w > 0 && h > 0 && w > h,
-                )
+        val dimensions = if (cachedArchive != null && !archiveEntries.isNullOrEmpty()) {
+            coroutineScope {
+                archiveEntries.map { entry ->
+                    async {
+                        archiveExtractor.decodePageBounds(cachedArchive.filePath, entry.entryName)
+                            .getOrNull()
+                            ?.let { (w, h) ->
+                                PageDimension(
+                                    pageNumber = entry.index,
+                                    width = w,
+                                    height = h,
+                                    isWide = w > 0 && h > 0 && w > h,
+                                )
+                            }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+        } else {
+            cachedPages.mapNotNull { pageEntity ->
+                decodeFileBounds(pageEntity.filePath)?.let { (w, h) ->
+                    PageDimension(
+                        pageNumber = pageEntity.pageNumber,
+                        width = w,
+                        height = h,
+                        isWide = w > 0 && h > 0 && w > h,
+                    )
+                }
             }
         }
 
@@ -282,6 +329,19 @@ class ReaderRepositoryImpl(
             prevChapterId = prevId,
             isLocal = false,
         )
+    }
+
+    private fun getChapterArchiveEntries(
+        chapterId: Int,
+        filePath: String,
+    ): List<ArchivePageEntry>? {
+        val cached = chapterArchiveEntriesCache[chapterId]
+        if (cached != null && cached.first == filePath) {
+            return cached.second
+        }
+        val listed = archiveExtractor.listPages(filePath).getOrNull() ?: return null
+        chapterArchiveEntriesCache[chapterId] = filePath to listed
+        return listed
     }
 
     private fun decodeFileBounds(path: String): Pair<Int, Int>? = runCatching {
