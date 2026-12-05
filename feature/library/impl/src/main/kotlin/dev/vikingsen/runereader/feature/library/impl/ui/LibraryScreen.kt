@@ -99,7 +99,7 @@ import dev.vikingsen.runereader.feature.library.impl.ui.components.CoverArtwork
 import dev.vikingsen.runereader.feature.library.impl.ui.components.ItemActionBottomSheet
 import dev.vikingsen.runereader.feature.library.impl.ui.components.LibraryColors
 import dev.vikingsen.runereader.feature.library.impl.ui.components.SheetActionItem
-import java.io.File
+import okio.Path.Companion.toPath
 
 private val CBZ_MIME_TYPES = arrayOf(
     "application/vnd.comicbook+zip",
@@ -857,7 +857,7 @@ private fun LocalAndDownloadsView(
                     } else {
                         pluralStringResource(R.plurals.library_pages_count, comic.pageCount, comic.pageCount)
                     },
-                    coverModel = comic.coverCachePath?.let { File(it) },
+                    coverModel = comic.coverCachePath?.toPath(),
                     pages = comic.pageCount,
                     pagesRead = pagesRead,
                     downloadStatus = DownloadStatus.DOWNLOADED,

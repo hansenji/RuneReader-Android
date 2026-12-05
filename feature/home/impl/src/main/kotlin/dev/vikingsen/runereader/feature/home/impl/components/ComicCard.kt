@@ -50,7 +50,7 @@ import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.feature.home.impl.R
-import java.io.File
+import okio.Path.Companion.toPath
 
 private val OfflinePinGreen = Color(0xFF4ADE80)
 private val BadgeScrim = Color(0x99000000)
@@ -125,7 +125,7 @@ internal fun LocalComicCard(
     ComicCard(
         title = comic.title,
         subtitle = subtitle,
-        imageModel = comic.coverCachePath?.let(::File),
+        imageModel = comic.coverCachePath?.toPath(),
         isCompleted = isCompleted,
         badgeCount = null,
         isDownloaded = true,

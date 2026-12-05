@@ -48,7 +48,7 @@ import org.junit.runner.Description
 import org.koin.core.parameter.parametersOf
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
-import java.io.File
+import okio.Path.Companion.toPath
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainDispatcherRule(
@@ -446,7 +446,7 @@ class ReaderViewModelTest {
     @Test
     fun `coil model mapping follows SPEC 4_1 contract`() {
         val localFile = PageSource.LocalFile(pageNumber = 0, filePath = "/tmp/page0.jpg")
-        assertEquals(File("/tmp/page0.jpg"), localFile.toCoilModel())
+        assertEquals("/tmp/page0.jpg".toPath(), localFile.toCoilModel())
 
         val kavitaStream = PageSource.KavitaStream(pageNumber = 4, chapterId = 99)
         assertEquals(KavitaImage.ReaderPage(chapterId = 99, page = 4), kavitaStream.toCoilModel())
