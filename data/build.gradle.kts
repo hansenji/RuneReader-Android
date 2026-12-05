@@ -30,6 +30,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okio)
     implementation(libs.koin.core)
     implementation(libs.koin.android)
 
@@ -38,5 +39,6 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.work.testing)
+    testImplementation(libs.okio.fakefilesystem)
     testImplementation(libs.kotlinx.coroutines.test)
 }

@@ -1,6 +1,8 @@
 package dev.vikingsen.runereader.data.di
 
 import dev.vikingsen.runereader.data.network.ConnectivityNetworkMonitor
+import dev.vikingsen.runereader.data.offline.AndroidAppStorageProvider
+import dev.vikingsen.runereader.data.offline.AppStorageProvider
 import dev.vikingsen.runereader.data.offline.OfflineStorageHelper
 import dev.vikingsen.runereader.data.offline.PinnedDownloadManager
 import dev.vikingsen.runereader.data.offline.TwoTierPrefetchEngine
@@ -47,6 +49,10 @@ val dataModule = module {
             networkMonitor = get(),
             progressSyncEngine = get(),
         ).apply { start() }
+    }
+
+    single<AppStorageProvider> {
+        AndroidAppStorageProvider(context = androidContext())
     }
 
     single {

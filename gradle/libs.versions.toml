@@ -20,6 +20,7 @@ datastore = "1.3.0"
 tink = "1.20.0"
 ktor = "3.6.1"
 coil = "3.6.3"
+okio = "3.10.2"
 coroutines = "1.11.0"
 serializationJson = "1.11.0"
 junit = "4.13.2"
@@ -75,6 +76,7 @@ androidx-paging-compose = { module = "androidx.paging:paging-compose", version.r
 
 # DataStore & Tink (Note: datastore-preferences is NOT cached; use datastore-core + kotlinx.serialization)
 androidx-datastore-core = { module = "androidx.datastore:datastore-core", version.ref = "datastore" }
+androidx-datastore-core-okio = { module = "androidx.datastore:datastore-core-okio", version.ref = "datastore" }
 androidx-datastore-tink = { module = "androidx.datastore:datastore-tink", version.ref = "datastore" }
 google-tink-android = { module = "com.google.crypto.tink:tink-android", version.ref = "tink" }
 
@@ -86,9 +88,11 @@ ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx
 ktor-client-logging = { module = "io.ktor:ktor-client-logging", version.ref = "ktor" }
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 
-# Image Loading (Coil 3)
+# Image Loading (Coil 3) & File I/O (Okio)
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-ktor3 = { module = "io.coil-kt.coil3:coil-network-ktor3", version.ref = "coil" }
+okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
+okio-fakefilesystem = { module = "com.squareup.okio:okio-fakefilesystem", version.ref = "okio" }
 
 # KotlinX
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm", version.ref = "coroutines" }
