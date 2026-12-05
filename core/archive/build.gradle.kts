@@ -20,6 +20,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.coil.compose)
+    implementation(libs.okio)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.koin.core)
     implementation(libs.koin.android)
