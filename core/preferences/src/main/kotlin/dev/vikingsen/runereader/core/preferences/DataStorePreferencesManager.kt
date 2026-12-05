@@ -4,32 +4,37 @@ import android.content.Context
 import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
-import androidx.datastore.core.Serializer
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.core.okio.OkioSerializer
+import androidx.datastore.core.okio.OkioStorage
 import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
-import java.io.File
-import java.io.InputStream
-import java.io.OutputStream
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import okio.BufferedSink
+import okio.BufferedSource
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
 
 class DataStorePreferencesManager(context: Context) : PreferencesManager {
 
     private val appContext = context.applicationContext ?: context
 
     private val dataStore: DataStore<AppPreferencesDto> = DataStoreFactory.create(
-        serializer = AppPreferencesSerializer,
+        storage = OkioStorage(
+            fileSystem = FileSystem.SYSTEM,
+            serializer = AppPreferencesSerializer,
+            producePath = { appContext.filesDir.toOkioPath() / PREFS_FILE_NAME },
+        ),
         corruptionHandler = ReplaceFileCorruptionHandler { AppPreferencesDto() },
-        produceFile = { File(appContext.filesDir, PREFS_FILE_NAME) },
     )
 
     override val preferencesFlow: Flow<AppPreferences> =
@@ -94,7 +99,7 @@ class DataStorePreferencesManager(context: Context) : PreferencesManager {
         )
     }
 
-    private object AppPreferencesSerializer : Serializer<AppPreferencesDto> {
+    private object AppPreferencesSerializer : OkioSerializer<AppPreferencesDto> {
         private val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
@@ -102,8 +107,8 @@ class DataStorePreferencesManager(context: Context) : PreferencesManager {
 
         override val defaultValue: AppPreferencesDto = AppPreferencesDto()
 
-        override suspend fun readFrom(input: InputStream): AppPreferencesDto {
-            val content = input.readBytes().decodeToString()
+        override suspend fun readFrom(source: BufferedSource): AppPreferencesDto {
+            val content = source.readUtf8()
             if (content.isBlank()) return defaultValue
             return try {
                 json.decodeFromString(AppPreferencesDto.serializer(), content)
@@ -112,9 +117,9 @@ class DataStorePreferencesManager(context: Context) : PreferencesManager {
             }
         }
 
-        override suspend fun writeTo(t: AppPreferencesDto, output: OutputStream) {
+        override suspend fun writeTo(t: AppPreferencesDto, sink: BufferedSink) {
             val encoded = json.encodeToString(AppPreferencesDto.serializer(), t)
-            output.write(encoded.encodeToByteArray())
+            sink.writeUtf8(encoded)
         }
     }
 
