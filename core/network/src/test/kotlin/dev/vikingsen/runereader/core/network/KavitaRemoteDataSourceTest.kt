@@ -286,6 +286,9 @@ class KavitaRemoteDataSourceTest {
                 request.url.encodedPath.endsWith("/api/Reader/next-chapter") -> respond("102", HttpStatusCode.OK)
                 request.url.encodedPath.endsWith("/api/Reader/prev-chapter") -> respond("-1", HttpStatusCode.OK)
                 request.url.encodedPath.endsWith("/api/Reader/progress") && request.method == HttpMethod.Post -> {
+                    val bodyText = (request.body as io.ktor.http.content.TextContent).text
+                    assertFalse("Must omit null lastModifiedUtc for ASP.NET DateTime binding: $bodyText", bodyText.contains("lastModifiedUtc"))
+                    assertFalse("Must omit null bookScrollId: $bodyText", bodyText.contains("bookScrollId"))
                     respond("", HttpStatusCode.OK)
                 }
                 request.url.encodedPath.endsWith("/api/Reader/mark-multiple-read") -> {
