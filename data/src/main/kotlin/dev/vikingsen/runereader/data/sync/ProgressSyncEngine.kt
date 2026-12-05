@@ -5,6 +5,7 @@ import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
 import dev.vikingsen.runereader.core.database.entity.ReadingProgressEntity
 import dev.vikingsen.runereader.core.model.ReadingProgress
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
+import dev.vikingsen.runereader.core.network.UnauthenticatedException
 import dev.vikingsen.runereader.core.network.dto.ProgressDto
 import dev.vikingsen.runereader.data.mapper.parseKavitaIsoEpochMs
 import dev.vikingsen.runereader.data.mapper.toEntity
@@ -27,6 +28,7 @@ class ProgressSyncEngine(
     private val clock: () -> Long = System::currentTimeMillis,
     private val localDebounceMs: Long = 300L,
     private val remoteDebounceMs: Long = 1000L,
+    private val syncScheduler: ProgressSyncScheduler = NoOpProgressSyncScheduler,
 ) {
     private val localJobs = ConcurrentHashMap<String, Job>()
     private val remoteJobs = ConcurrentHashMap<String, Job>()
@@ -219,8 +221,11 @@ class ProgressSyncEngine(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Throwable) {
-            // Keep isDirty = true in Room so dirty queue flushes on reconnect/resume
+        } catch (t: Throwable) {
+            // Keep isDirty = true in Room and schedule WorkManager retry when network returns
+            if (t !is UnauthenticatedException) {
+                syncScheduler.scheduleSync()
+            }
         }
     }
 

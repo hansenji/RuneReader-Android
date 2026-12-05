@@ -12,6 +12,8 @@ import dev.vikingsen.runereader.data.repository.ReaderRepositoryImpl
 import dev.vikingsen.runereader.data.repository.SettingsRepositoryImpl
 import dev.vikingsen.runereader.data.sync.AppSyncCoordinator
 import dev.vikingsen.runereader.data.sync.ProgressSyncEngine
+import dev.vikingsen.runereader.data.sync.ProgressSyncScheduler
+import dev.vikingsen.runereader.data.sync.WorkManagerProgressSyncScheduler
 import dev.vikingsen.runereader.domain.network.NetworkMonitor
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
@@ -27,11 +29,16 @@ import org.koin.plugin.module.dsl.single
 val dataModule = module {
     single<ConnectivityNetworkMonitor>() bind NetworkMonitor::class
 
+    single<ProgressSyncScheduler> {
+        WorkManagerProgressSyncScheduler(context = androidContext())
+    }
+
     single {
         ProgressSyncEngine(
             readingProgressDao = get(),
             chapterDao = get(),
             remoteDataSource = get(),
+            syncScheduler = get(),
         )
     }
 
