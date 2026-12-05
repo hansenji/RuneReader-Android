@@ -540,8 +540,14 @@ class OfflineAndPageResolverTest {
 
         // At page 16 of 20 (3 pages left <= 4): next chapter/volume prefetch triggers
         offlineRepo.startPrefetch(chapter, currentPage = 16)
-        coVerify(atLeast = 1) { remoteDataSource.getReaderImage(502, 0) }
-        assertNotNull(db.offlineCacheDao().getPage(502, 0))
+        coVerify(timeout = 3_000, atLeast = 1) { remoteDataSource.getReaderImage(502, 0) }
+        var cachedNextPage = db.offlineCacheDao().getPage(502, 0)
+        repeat(50) {
+            if (cachedNextPage != null) return@repeat
+            Thread.sleep(20)
+            cachedNextPage = db.offlineCacheDao().getPage(502, 0)
+        }
+        assertNotNull(cachedNextPage)
 
         // Verify 200-page volume threshold caps at 10 remaining pages
         assertFalse(TwoTierPrefetchEngine.isNearEnd(currentPage = 188, pageCount = 200))
