@@ -1,0 +1,11 @@
+## This file serves as a template for your local.properties configuration.
+# Copy this file to local.properties and configure values as needed.
+# local.properties is excluded from git.
+
+# Location of the Android SDK.
+# sdk.dir=/path/to/Android/Sdk
+
+# Test Kavita server credentials for local integration/smoke testing.
+# kavita.test.url=http://your-kavita-server
+# kavita.test.username=your-username
+# kavita.test.password=your-password
