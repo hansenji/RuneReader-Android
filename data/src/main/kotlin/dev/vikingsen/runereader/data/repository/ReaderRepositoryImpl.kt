@@ -1,8 +1,9 @@
 package dev.vikingsen.runereader.data.repository
 
-import android.graphics.BitmapFactory
+import dev.vikingsen.runereader.core.archive.AndroidImageBoundsDecoder
 import dev.vikingsen.runereader.core.archive.ArchivePageEntry
 import dev.vikingsen.runereader.core.archive.ArchivePageExtractor
+import dev.vikingsen.runereader.core.archive.ImageBoundsDecoder
 import dev.vikingsen.runereader.core.database.dao.ChapterDao
 import dev.vikingsen.runereader.core.database.dao.LocalComicDao
 import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
@@ -25,10 +26,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okio.FileSystem
 import okio.Path.Companion.toPath
-import java.util.concurrent.ConcurrentHashMap
+import okio.buffer
 import kotlin.time.Clock
 
 class ReaderRepositoryImpl(
@@ -42,10 +45,12 @@ class ReaderRepositoryImpl(
     private val progressSyncEngine: ProgressSyncEngine,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val fileSystem: FileSystem = FileSystem.SYSTEM,
+    private val imageBoundsDecoder: ImageBoundsDecoder = AndroidImageBoundsDecoder(),
 ) : ReaderRepository {
 
-    private val localEntriesCache = ConcurrentHashMap<Long, List<ArchivePageEntry>>()
-    private val chapterArchiveEntriesCache = ConcurrentHashMap<Int, Pair<String, List<ArchivePageEntry>>>()
+    private val cacheMutex = Mutex()
+    private val localEntriesCache = mutableMapOf<Long, List<ArchivePageEntry>>()
+    private val chapterArchiveEntriesCache = mutableMapOf<Int, Pair<String, List<ArchivePageEntry>>>()
 
     override suspend fun loadKavitaChapter(
         chapterId: Int,
@@ -127,7 +132,7 @@ class ReaderRepositoryImpl(
                 localComicDao.updateLastOpened(localComicId, clock())
 
                 val entries = archiveExtractor.listPages(entity.uri).getOrThrow()
-                localEntriesCache[localComicId] = entries
+                cacheMutex.withLock { localEntriesCache[localComicId] = entries }
 
                 val dimensions = entries.map { entry ->
                     async {
@@ -178,9 +183,9 @@ class ReaderRepositoryImpl(
                 ?: error("Local ReaderChapterInfo missing localComicId")
             val uri = chapterInfo.localUri
                 ?: error("Local ReaderChapterInfo missing localUri")
-            val entries = localEntriesCache[comicId]
+            val entries = cacheMutex.withLock { localEntriesCache[comicId] }
                 ?: archiveExtractor.listPages(uri).getOrThrow().also {
-                    localEntriesCache[comicId] = it
+                    cacheMutex.withLock { localEntriesCache[comicId] = it }
                 }
             val entry = entries.getOrNull(pageIndex)
                 ?: entries.firstOrNull { it.index == pageIndex }
@@ -332,28 +337,22 @@ class ReaderRepositoryImpl(
         )
     }
 
-    private fun getChapterArchiveEntries(
+    private suspend fun getChapterArchiveEntries(
         chapterId: Int,
         filePath: String,
     ): List<ArchivePageEntry>? {
-        val cached = chapterArchiveEntriesCache[chapterId]
+        val cached = cacheMutex.withLock { chapterArchiveEntriesCache[chapterId] }
         if (cached != null && cached.first == filePath) {
             return cached.second
         }
         val listed = archiveExtractor.listPages(filePath).getOrNull() ?: return null
-        chapterArchiveEntriesCache[chapterId] = filePath to listed
+        cacheMutex.withLock { chapterArchiveEntriesCache[chapterId] = filePath to listed }
         return listed
     }
 
     private fun decodeFileBounds(path: String): Pair<Int, Int>? = runCatching {
-        val options = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-        }
-        BitmapFactory.decodeFile(path, options)
-        if (options.outWidth > 0 && options.outHeight > 0) {
-            options.outWidth to options.outHeight
-        } else {
-            null
+        fileSystem.source(path.toPath()).buffer().use { source ->
+            imageBoundsDecoder.decodeBounds(source)
         }
     }.getOrNull()
 }

@@ -18,7 +18,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 
 class ProgressSyncEngine(
@@ -31,8 +30,9 @@ class ProgressSyncEngine(
     private val remoteDebounceMs: Long = 1000L,
     private val syncScheduler: ProgressSyncScheduler = NoOpProgressSyncScheduler,
 ) {
-    private val localJobs = ConcurrentHashMap<String, Job>()
-    private val remoteJobs = ConcurrentHashMap<String, Job>()
+    private val jobsMutex = Mutex()
+    private val localJobs = mutableMapOf<String, Job>()
+    private val remoteJobs = mutableMapOf<String, Job>()
     private val flushMutex = Mutex()
 
     suspend fun saveProgress(
@@ -50,14 +50,15 @@ class ProgressSyncEngine(
                 isCompleted = isCompleted,
             ).toEntity(isDirtyOverride = false, updatedAtOverride = now)
 
-            localJobs.remove(key)?.cancel()
+            jobsMutex.withLock { localJobs.remove(key) }?.cancel()
             if (immediate || isCompleted || localDebounceMs <= 0L) {
                 readingProgressDao.upsert(entity)
             } else {
-                localJobs[key] = scope.launch {
+                val job = scope.launch {
                     delay(localDebounceMs)
                     readingProgressDao.upsert(entity)
                 }
+                jobsMutex.withLock { localJobs[key] = job }
             }
             return
         }
@@ -69,8 +70,10 @@ class ProgressSyncEngine(
             isCompleted = isCompleted,
         ).toEntity(isDirtyOverride = true, updatedAtOverride = now)
 
-        localJobs.remove(key)?.cancel()
-        remoteJobs.remove(key)?.cancel()
+        jobsMutex.withLock {
+            localJobs.remove(key)?.cancel()
+            remoteJobs.remove(key)?.cancel()
+        }
 
         if (immediate || isCompleted) {
             persistLocalKavitaProgress(entity)
@@ -79,19 +82,21 @@ class ProgressSyncEngine(
             if (localDebounceMs <= 0L) {
                 persistLocalKavitaProgress(entity)
             } else {
-                localJobs[key] = scope.launch {
+                val job = scope.launch {
                     delay(localDebounceMs)
                     persistLocalKavitaProgress(entity)
                 }
+                jobsMutex.withLock { localJobs[key] = job }
             }
 
             if (remoteDebounceMs <= 0L) {
                 syncSingleToRemote(entity)
             } else {
-                remoteJobs[key] = scope.launch {
+                val job = scope.launch {
                     delay(remoteDebounceMs)
                     syncSingleToRemote(entity)
                 }
+                jobsMutex.withLock { remoteJobs[key] = job }
             }
         }
     }

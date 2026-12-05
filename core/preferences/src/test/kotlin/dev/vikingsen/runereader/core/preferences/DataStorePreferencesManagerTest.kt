@@ -12,6 +12,7 @@ import dev.vikingsen.runereader.core.preferences.di.corePreferencesModule
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import okio.Path.Companion.toOkioPath
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,9 +43,14 @@ class DataStorePreferencesManagerTest {
         stopKoin()
     }
 
+    private fun createManager(): DataStorePreferencesManager =
+        DataStorePreferencesManager(
+            producePath = { context.filesDir.toOkioPath() / DataStorePreferencesManager.PREFS_FILE_NAME },
+        )
+
     @Test
     fun `initial preferences match defaults`() = runTest {
-        val manager = DataStorePreferencesManager(context)
+        val manager = createManager()
         val prefs = manager.getPreferences()
 
         assertEquals(AppPreferences(), prefs)
@@ -53,7 +59,7 @@ class DataStorePreferencesManagerTest {
 
     @Test
     fun `setSessionMetadata updates serverUrl username and localOnlyMode`() = runTest {
-        val manager = DataStorePreferencesManager(context)
+        val manager = createManager()
 
         manager.setSessionMetadata(
             serverUrl = "https://reader.example.invalid",
@@ -77,7 +83,7 @@ class DataStorePreferencesManagerTest {
 
     @Test
     fun `updatePreferences persists reader and prefetch settings`() = runTest {
-        val manager = DataStorePreferencesManager(context)
+        val manager = createManager()
 
         manager.updatePreferences { current ->
             current.copy(
@@ -112,7 +118,7 @@ class DataStorePreferencesManagerTest {
     @Test
     fun `corrupted preferences file recovers to defaults`() = runTest {
         File(context.filesDir, "app_preferences.json").writeText("{corrupted-json")
-        val manager = DataStorePreferencesManager(context)
+        val manager = createManager()
 
         assertEquals(AppPreferences(), manager.getPreferences())
     }

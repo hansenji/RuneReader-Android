@@ -14,8 +14,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 
 internal class PinnedDownloadManager(
@@ -27,7 +28,8 @@ internal class PinnedDownloadManager(
     private val archiveDownloader: ChapterArchiveDownloader,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
-    private val activeJobs = ConcurrentHashMap<Int, Job>()
+    private val jobsMutex = Mutex()
+    private val activeJobs = mutableMapOf<Int, Job>()
 
     suspend fun pinChapter(
         chapterId: Int,
@@ -35,7 +37,8 @@ internal class PinnedDownloadManager(
         volumeId: Int,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val currentJob = currentCoroutineContext().job
-        activeJobs.put(chapterId, currentJob)?.cancel()
+        val previousJob = jobsMutex.withLock { activeJobs.put(chapterId, currentJob) }
+        previousJob?.cancel()
 
         try {
             val remoteInfo = runCatching {
@@ -146,7 +149,13 @@ internal class PinnedDownloadManager(
             }
             Result.failure(t)
         } finally {
-            activeJobs.remove(chapterId, currentJob)
+            withContext(NonCancellable) {
+                jobsMutex.withLock {
+                    if (activeJobs[chapterId] === currentJob) {
+                        activeJobs.remove(chapterId)
+                    }
+                }
+            }
         }
     }
 
@@ -178,7 +187,7 @@ internal class PinnedDownloadManager(
     }
 
     suspend fun cancelDownload(chapterId: Int) {
-        activeJobs.remove(chapterId)?.cancel()
+        jobsMutex.withLock { activeJobs.remove(chapterId) }?.cancel()
         val current = offlineCacheDao.getChapterDownload(chapterId)
         if (current != null && current.statusValue != DownloadStatus.DOWNLOADED.name) {
             offlineCacheDao.deleteChapterDownload(chapterId)
@@ -186,7 +195,7 @@ internal class PinnedDownloadManager(
     }
 
     suspend fun removeChapterDownload(chapterId: Int) {
-        activeJobs.remove(chapterId)?.cancel()
+        jobsMutex.withLock { activeJobs.remove(chapterId) }?.cancel()
         storageHelper.deleteChapterDirectory(chapterId)
         offlineCacheDao.deleteByChapterId(chapterId)
         offlineCacheDao.deleteChapterArchive(chapterId)
@@ -198,7 +207,7 @@ internal class PinnedDownloadManager(
         val chapters = chapterDao.getByVolumeId(volumeId)
         val chapterIds = (downloads.map { it.chapterId } + chapters.map { it.id }).distinct()
         for (chapterId in chapterIds) {
-            activeJobs.remove(chapterId)?.cancel()
+            jobsMutex.withLock { activeJobs.remove(chapterId) }?.cancel()
             storageHelper.deleteChapterDirectory(chapterId)
         }
         offlineCacheDao.deleteByVolumeId(volumeId)
@@ -211,7 +220,7 @@ internal class PinnedDownloadManager(
         val chapters = chapterDao.getBySeriesId(seriesId)
         val chapterIds = (downloads.map { it.chapterId } + chapters.map { it.id }).distinct()
         for (chapterId in chapterIds) {
-            activeJobs.remove(chapterId)?.cancel()
+            jobsMutex.withLock { activeJobs.remove(chapterId) }?.cancel()
             storageHelper.deleteChapterDirectory(chapterId)
         }
         offlineCacheDao.deleteBySeriesId(seriesId)

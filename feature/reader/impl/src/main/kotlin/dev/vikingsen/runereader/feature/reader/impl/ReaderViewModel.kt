@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 
 internal class ReaderViewModel(
@@ -57,7 +56,7 @@ internal class ReaderViewModel(
 
     private val internalState = MutableStateFlow(InternalState())
     private val resolvedPages = MutableStateFlow<Map<Int, PageSource>>(emptyMap())
-    private val inFlightPages = ConcurrentHashMap.newKeySet<Int>()
+    private val inFlightPages = mutableSetOf<Int>()
     private var loadJob: Job? = null
 
     private val effectChannel = Channel<ReaderEffect>(Channel.BUFFERED)

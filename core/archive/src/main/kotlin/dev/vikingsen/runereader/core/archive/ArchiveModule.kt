@@ -5,6 +5,7 @@ import org.koin.dsl.module
 import org.koin.plugin.module.dsl.single
 
 val coreArchiveModule = module {
+    single<AndroidImageBoundsDecoder>() bind ImageBoundsDecoder::class
     single<CbzArchiveExtractor>() bind ArchivePageExtractor::class
     single<LocalCbzPageFetcherFactory>()
 }

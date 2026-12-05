@@ -12,7 +12,6 @@ import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toPath
 import okio.buffer
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 
 internal class OfflineStorageHelper(
@@ -47,8 +46,9 @@ internal class OfflineStorageHelper(
     private val fileSystem: FileSystem
         get() = storageProvider.fileSystem
 
-    private val pageLocks = ConcurrentHashMap<String, Mutex>()
-    private val chapterLocks = ConcurrentHashMap<Int, Mutex>()
+    private val locksMutex = Mutex()
+    private val pageLocks = mutableMapOf<String, Mutex>()
+    private val chapterLocks = mutableMapOf<Int, Mutex>()
     private val evictionMutex = Mutex()
 
     val offlineRootDir: Path
@@ -69,12 +69,16 @@ internal class OfflineStorageHelper(
     }
 
     suspend fun <T> withPageLock(chapterId: Int, pageNumber: Int, block: suspend () -> T): T {
-        val mutex = pageLocks.computeIfAbsent("${chapterId}_$pageNumber") { Mutex() }
+        val mutex = locksMutex.withLock {
+            pageLocks.getOrPut("${chapterId}_$pageNumber") { Mutex() }
+        }
         return mutex.withLock { block() }
     }
 
     suspend fun <T> withChapterLock(chapterId: Int, block: suspend () -> T): T {
-        val mutex = chapterLocks.computeIfAbsent(chapterId) { Mutex() }
+        val mutex = locksMutex.withLock {
+            chapterLocks.getOrPut(chapterId) { Mutex() }
+        }
         return mutex.withLock { block() }
     }
 

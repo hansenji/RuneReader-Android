@@ -1,7 +1,6 @@
 package dev.vikingsen.runereader.core.archive
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.net.Uri
 import okio.BufferedSource
 import okio.ByteString.Companion.encodeUtf8
@@ -14,14 +13,14 @@ import okio.Path.Companion.toPath
 import okio.buffer
 import okio.openZip
 import okio.source
-import java.util.concurrent.ConcurrentHashMap
 
 class CbzArchiveExtractor(
     private val context: Context,
     private val fileSystem: FileSystem = FileSystem.SYSTEM,
+    private val imageBoundsDecoder: ImageBoundsDecoder = AndroidImageBoundsDecoder(),
 ) : ArchivePageExtractor {
 
-    private val uriCopyLocks = ConcurrentHashMap<String, Any>()
+    private val uriCopyLocks = mutableMapOf<String, Any>()
     private val zipCacheLock = Any()
     private val zipCache = LinkedHashMap<String, CachedZipFs>(MAX_OPEN_ZIPS, 0.75f, true)
 
@@ -65,14 +64,8 @@ class CbzArchiveExtractor(
 
     override fun decodePageBounds(uriOrPath: String, entryName: String): Result<Pair<Int, Int>> = runCatching {
         openPageSource(uriOrPath, entryName).getOrThrow().use { source ->
-            val options = BitmapFactory.Options().apply {
-                inJustDecodeBounds = true
-            }
-            BitmapFactory.decodeStream(source.inputStream(), null, options)
-            if (options.outWidth <= 0 || options.outHeight <= 0) {
-                throw IllegalArgumentException("Unable to decode image bounds for entry: $entryName")
-            }
-            options.outWidth to options.outHeight
+            imageBoundsDecoder.decodeBounds(source)
+                ?: throw IllegalArgumentException("Unable to decode image bounds for entry: $entryName")
         }
     }
 
@@ -102,7 +95,7 @@ class CbzArchiveExtractor(
     }
 
     private fun copyContentUriOnce(uriString: String): Path {
-        val lock = uriCopyLocks.computeIfAbsent(uriString) { Any() }
+        val lock = synchronized(uriCopyLocks) { uriCopyLocks.getOrPut(uriString) { Any() } }
         synchronized(lock) {
             val cacheDir = context.cacheDir.toOkioPath() / CBZ_CACHE_DIR
             val hash = sha256Hex(uriString)

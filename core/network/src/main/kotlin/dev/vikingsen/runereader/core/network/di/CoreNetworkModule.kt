@@ -1,5 +1,6 @@
 package dev.vikingsen.runereader.core.network.di
 
+import android.util.Log
 import dev.vikingsen.runereader.core.network.AuthEventBus
 import dev.vikingsen.runereader.core.network.HttpClientFactory
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
@@ -14,7 +15,15 @@ import org.koin.plugin.module.dsl.single
 val coreNetworkModule = module {
     single { createKavitaJson() }
     single<AuthEventBus>()
-    single { SanitizedKtorLogger() }
+    single {
+        SanitizedKtorLogger { message ->
+            try {
+                Log.d(SanitizedKtorLogger.TAG, message)
+            } catch (_: RuntimeException) {
+                println("${SanitizedKtorLogger.TAG}: $message")
+            }
+        }
+    }
     single {
         HttpClientFactory(
             json = get(),

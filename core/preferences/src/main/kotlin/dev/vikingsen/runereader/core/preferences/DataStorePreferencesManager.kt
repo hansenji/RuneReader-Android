@@ -1,6 +1,5 @@
 package dev.vikingsen.runereader.core.preferences
 
-import android.content.Context
 import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
@@ -22,17 +21,18 @@ import kotlinx.serialization.json.Json
 import okio.BufferedSink
 import okio.BufferedSource
 import okio.FileSystem
-import okio.Path.Companion.toOkioPath
+import okio.Path
 
-class DataStorePreferencesManager(context: Context) : PreferencesManager {
-
-    private val appContext = context.applicationContext ?: context
+class DataStorePreferencesManager(
+    producePath: () -> Path,
+    fileSystem: FileSystem = FileSystem.SYSTEM,
+) : PreferencesManager {
 
     private val dataStore: DataStore<AppPreferencesDto> = DataStoreFactory.create(
         storage = OkioStorage(
-            fileSystem = FileSystem.SYSTEM,
+            fileSystem = fileSystem,
             serializer = AppPreferencesSerializer,
-            producePath = { appContext.filesDir.toOkioPath() / PREFS_FILE_NAME },
+            producePath = producePath,
         ),
         corruptionHandler = ReplaceFileCorruptionHandler { AppPreferencesDto() },
     )
@@ -123,10 +123,10 @@ class DataStorePreferencesManager(context: Context) : PreferencesManager {
         }
     }
 
-    private companion object {
+    companion object {
         const val PREFS_FILE_NAME = "app_preferences.json"
 
-        fun AppPreferences.toDto(): AppPreferencesDto = AppPreferencesDto(
+        private fun AppPreferences.toDto(): AppPreferencesDto = AppPreferencesDto(
             serverUrl = serverUrl,
             username = username,
             isLocalOnlyMode = isLocalOnlyMode,

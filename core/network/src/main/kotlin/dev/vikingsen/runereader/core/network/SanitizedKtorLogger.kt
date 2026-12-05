@@ -1,16 +1,9 @@
 package dev.vikingsen.runereader.core.network
 
-import android.util.Log
 import io.ktor.client.plugins.logging.Logger
 
 class SanitizedKtorLogger(
-    private val delegate: (String) -> Unit = { message ->
-        try {
-            Log.d(TAG, message)
-        } catch (_: RuntimeException) {
-            println("$TAG: $message")
-        }
-    },
+    private val delegate: (String) -> Unit = { message -> println("$TAG: $message") },
 ) : Logger {
 
     override fun log(message: String) {
@@ -18,7 +11,7 @@ class SanitizedKtorLogger(
     }
 
     companion object {
-        private const val TAG = "KavitaHttp"
+        const val TAG = "KavitaHttp"
 
         private val AUTH_HEADER_REGEX = Regex("""(?i)(Authorization:\s*(?:Bearer\s+)?)[^\r\n]+""")
         private val API_KEY_QUERY_REGEX = Regex("""(?i)(apiKey=)[^&\s\r\n]+""")
