@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="obsidian_bg">#0B0F19</color>
+
+    <style name="Theme.RuneReader" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/obsidian_bg</item>
+        <item name="android:colorBackground">@color/obsidian_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

@@ -1,0 +1,22 @@
+package dev.vikingsen.runereader.feature.reader.impl
+
+import dev.vikingsen.runereader.core.model.KavitaImage
+import dev.vikingsen.runereader.core.model.PageSource
+import dev.vikingsen.runereader.core.model.ReaderChapterInfo
+import java.io.File
+
+internal fun PageSource.toCoilModel(): Any = when (this) {
+    is PageSource.LocalFile -> File(filePath)
+    is PageSource.KavitaStream -> KavitaImage.ReaderPage(chapterId = chapterId, page = pageNumber)
+    is PageSource.LocalCbzArchive -> this
+}
+
+internal fun resolveScrubberPreviewModel(
+    chapterInfo: ReaderChapterInfo,
+    pageIndex: Int,
+    resolvedPages: Map<Int, PageSource>,
+): Any? = if (chapterInfo.isLocal) {
+    resolvedPages[pageIndex]?.toCoilModel()
+} else {
+    KavitaImage.ReaderThumbnail(chapterId = chapterInfo.chapterId, page = pageIndex)
+}

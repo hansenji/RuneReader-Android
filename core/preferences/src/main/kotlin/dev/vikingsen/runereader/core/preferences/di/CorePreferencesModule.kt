@@ -1,0 +1,14 @@
+package dev.vikingsen.runereader.core.preferences.di
+
+import dev.vikingsen.runereader.core.preferences.DataStorePreferencesManager
+import dev.vikingsen.runereader.core.preferences.PreferencesManager
+import dev.vikingsen.runereader.core.preferences.TinkTokenStorage
+import dev.vikingsen.runereader.core.preferences.TokenStorage
+import org.koin.dsl.bind
+import org.koin.dsl.module
+import org.koin.plugin.module.dsl.single
+
+val corePreferencesModule = module {
+    single<TinkTokenStorage>() bind TokenStorage::class
+    single<DataStorePreferencesManager>() bind PreferencesManager::class
+}

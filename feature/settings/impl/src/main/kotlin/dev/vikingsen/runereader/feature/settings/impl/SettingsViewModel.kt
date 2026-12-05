@@ -1,0 +1,217 @@
+package dev.vikingsen.runereader.feature.settings.impl
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.vikingsen.runereader.core.model.DoublePageMode
+import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.PrefetchScope
+import dev.vikingsen.runereader.core.model.ReaderBackground
+import dev.vikingsen.runereader.core.model.ReaderMode
+import dev.vikingsen.runereader.domain.repository.AuthRepository
+import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.domain.repository.ReaderRepository
+import dev.vikingsen.runereader.domain.repository.SettingsRepository
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class SettingsViewModel(
+    private val authRepository: AuthRepository,
+    private val settingsRepository: SettingsRepository,
+    private val offlineRepository: OfflineRepository,
+    private val readerRepository: ReaderRepository,
+) : ViewModel() {
+
+    private data class LocalUiState(
+        val isSyncing: Boolean = false,
+        val isClearingCache: Boolean = false,
+        val showDisconnectConfirmDialog: Boolean = false,
+        val statusMessage: SettingsStatusMessage? = null,
+    )
+
+    private val localUiState = MutableStateFlow(LocalUiState())
+
+    private val _navigationEvents = Channel<SettingsNavigationEvent>(Channel.BUFFERED)
+    val navigationEvents: Flow<SettingsNavigationEvent> = _navigationEvents.receiveAsFlow()
+
+    val uiState: StateFlow<SettingsUiState> = combine(
+        authRepository.authState,
+        settingsRepository.observePreferences(),
+        offlineRepository.observeStorageStats(),
+        offlineRepository.observePinnedChapters(),
+        localUiState,
+    ) { authState, preferences, storageStats, pinnedChapters, local ->
+        SettingsUiState(
+            authState = authState,
+            preferences = preferences,
+            storageStats = storageStats,
+            pinnedChapters = pinnedChapters,
+            isSyncing = local.isSyncing,
+            isClearingCache = local.isClearingCache,
+            showDisconnectConfirmDialog = local.showDisconnectConfirmDialog,
+            statusMessage = local.statusMessage,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = SettingsUiState(),
+    )
+
+    fun onSyncProgressNow() {
+        if (localUiState.value.isSyncing) return
+        viewModelScope.launch {
+            localUiState.update { it.copy(isSyncing = true) }
+            val message = try {
+                val result = readerRepository.flushDirtyProgress()
+                result.fold(
+                    onSuccess = { count ->
+                        if (count > 0) {
+                            SettingsStatusMessage.SyncSuccess(count)
+                        } else {
+                            SettingsStatusMessage.SyncUpToDate
+                        }
+                    },
+                    onFailure = { SettingsStatusMessage.SyncFailed },
+                )
+            } finally {
+                localUiState.update { it.copy(isSyncing = false) }
+            }
+            localUiState.update { it.copy(statusMessage = message) }
+        }
+    }
+
+    fun onReauthenticateClick() {
+        _navigationEvents.trySend(SettingsNavigationEvent.OpenLogin(isReauth = true))
+    }
+
+    fun onSwitchServerClick() {
+        _navigationEvents.trySend(SettingsNavigationEvent.OpenLogin(isReauth = false))
+    }
+
+    fun onConnectServerClick() {
+        _navigationEvents.trySend(SettingsNavigationEvent.OpenLogin(isReauth = false))
+    }
+
+    fun onRequestDisconnect() {
+        localUiState.update { it.copy(showDisconnectConfirmDialog = true) }
+    }
+
+    fun onDismissDisconnectDialog() {
+        localUiState.update { it.copy(showDisconnectConfirmDialog = false) }
+    }
+
+    fun onConfirmDisconnect() {
+        viewModelScope.launch {
+            localUiState.update { it.copy(showDisconnectConfirmDialog = false) }
+            authRepository.logout(clearLocalServerSessionOnly = false)
+            localUiState.update { it.copy(statusMessage = SettingsStatusMessage.Disconnected) }
+        }
+    }
+
+    fun onReaderModeSelected(mode: ReaderMode) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(defaultReaderMode = mode) }
+        }
+    }
+
+    fun onFitModeSelected(fitMode: FitMode) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(defaultFitMode = fitMode) }
+        }
+    }
+
+    fun onDoublePageModeSelected(mode: DoublePageMode) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(defaultDoublePageMode = mode) }
+        }
+    }
+
+    fun onCoverOffsetChanged(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(coverOffsetEnabled = enabled) }
+        }
+    }
+
+    fun onVolumeKeysChanged(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(volumeKeysEnabled = enabled) }
+        }
+    }
+
+    fun onReaderBackgroundSelected(background: ReaderBackground) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(readerBackground = background) }
+        }
+    }
+
+    fun onShowPageCounterChanged(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(showPageCounterWhenHudHidden = enabled) }
+        }
+    }
+
+    fun onPrefetchScopeSelected(scope: PrefetchScope) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(prefetchScope = scope) }
+        }
+    }
+
+    fun onPrefetchWifiOnlyChanged(wifiOnly: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(prefetchWifiOnly = wifiOnly) }
+        }
+    }
+
+    fun onPrefetchCacheLimitSelected(limitMb: Int) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(prefetchCacheLimitMb = limitMb) }
+            offlineRepository.evictUnpinnedToLimit()
+        }
+    }
+
+    fun onClearPrefetchCache() {
+        if (localUiState.value.isClearingCache) return
+        viewModelScope.launch {
+            localUiState.update { it.copy(isClearingCache = true) }
+            try {
+                offlineRepository.clearUnpinnedPrefetchCache()
+            } finally {
+                localUiState.update {
+                    it.copy(
+                        isClearingCache = false,
+                        statusMessage = SettingsStatusMessage.PrefetchCacheCleared,
+                    )
+                }
+            }
+        }
+    }
+
+    fun onRemovePinnedChapter(chapterId: Int) {
+        viewModelScope.launch {
+            offlineRepository.removeChapterDownload(chapterId)
+            localUiState.update { it.copy(statusMessage = SettingsStatusMessage.PinnedDownloadRemoved) }
+        }
+    }
+
+    fun onCancelChapterDownload(chapterId: Int) {
+        viewModelScope.launch {
+            offlineRepository.cancelDownload(chapterId)
+            localUiState.update { it.copy(statusMessage = SettingsStatusMessage.DownloadCancelled) }
+        }
+    }
+
+    fun onStatusMessageConsumed() {
+        localUiState.update { it.copy(statusMessage = null) }
+    }
+
+    companion object {
+        val PREFETCH_CACHE_LIMIT_OPTIONS_MB = listOf(256, 512, 1024, 2048)
+    }
+}

@@ -1,0 +1,390 @@
+package dev.vikingsen.runereader.feature.library.impl.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
+import androidx.paging.map
+import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.DownloadStatus
+import dev.vikingsen.runereader.core.model.PinnedChapterSummary
+import dev.vikingsen.runereader.core.model.ReadStatusFilter
+import dev.vikingsen.runereader.core.model.Series
+import dev.vikingsen.runereader.core.model.SeriesSortField
+import dev.vikingsen.runereader.domain.network.NetworkMonitor
+import dev.vikingsen.runereader.domain.repository.AuthRepository
+import dev.vikingsen.runereader.domain.repository.LibraryRepository
+import dev.vikingsen.runereader.domain.repository.LocalComicRepository
+import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.domain.repository.SettingsRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+class LibraryViewModel(
+    private val initialShowLocalTab: Boolean = false,
+    private val authRepository: AuthRepository,
+    private val libraryRepository: LibraryRepository,
+    private val localComicRepository: LocalComicRepository,
+    private val offlineRepository: OfflineRepository,
+    private val settingsRepository: SettingsRepository,
+    private val networkMonitor: NetworkMonitor,
+) : ViewModel() {
+
+    private val userSelectedSegment = MutableStateFlow<LibrarySegment?>(
+        if (initialShowLocalTab) LibrarySegment.LOCAL_DOWNLOADS else null,
+    )
+    private val searchQueryFlow = MutableStateFlow("")
+    private val sortFieldFlow = MutableStateFlow(SeriesSortField.SORT_NAME)
+    private val sortAscendingFlow = MutableStateFlow(true)
+    private val readFilterFlow = MutableStateFlow(ReadStatusFilter.ALL)
+    private val isRefreshingFlow = MutableStateFlow(false)
+    private val isImportingFlow = MutableStateFlow(false)
+
+    private val _events = MutableSharedFlow<LibraryEvent>(extraBufferCapacity = 8)
+    val events: SharedFlow<LibraryEvent> = _events.asSharedFlow()
+
+    private val selectedLibraryIdFlow: Flow<Int?> = settingsRepository.observePreferences()
+        .map { it.selectedLibraryId }
+        .distinctUntilChanged()
+
+    private val downloadedSeriesGroupsFlow: Flow<List<DownloadedSeriesGroup>> =
+        offlineRepository.observePinnedChapters().map { chapters ->
+            chapters.groupBy { it.seriesId }
+                .map { (seriesId, list) ->
+                    DownloadedSeriesGroup(
+                        seriesId = seriesId,
+                        seriesName = list.firstOrNull()?.seriesName.orEmpty(),
+                        totalChapters = list.size,
+                        downloadedChapters = list.count { it.status == DownloadStatus.DOWNLOADED },
+                        totalBytes = list.sumOf { it.totalBytes },
+                        status = aggregateChapterStatuses(list.map { it.status }),
+                    )
+                }
+                .sortedBy { it.seriesName.lowercase() }
+        }
+
+    private val seriesDownloadStatusMapFlow: Flow<Map<Int, DownloadStatus>> =
+        downloadedSeriesGroupsFlow.map { groups ->
+            groups.associate { it.seriesId to it.status }
+        }
+
+    private val filterControlsFlow = combine(
+        searchQueryFlow,
+        sortFieldFlow,
+        sortAscendingFlow,
+        readFilterFlow,
+    ) { query, sortField, ascending, readFilter ->
+        FilterParams(
+            query = query,
+            sortField = sortField,
+            ascending = ascending,
+            readFilter = readFilter,
+        )
+    }
+
+    private val localAndDownloadContentFlow = combine(
+        localComicRepository.observeLocalComics(),
+        downloadedSeriesGroupsFlow,
+        searchQueryFlow,
+    ) { localComics, downloadedGroups, query ->
+        val trimmed = query.trim()
+        val filteredLocal = if (trimmed.isEmpty()) {
+            localComics
+        } else {
+            localComics.filter { it.title.contains(trimmed, ignoreCase = true) }
+        }
+        val filteredDownloads = if (trimmed.isEmpty()) {
+            downloadedGroups
+        } else {
+            downloadedGroups.filter { it.seriesName.contains(trimmed, ignoreCase = true) }
+        }
+        filteredLocal to filteredDownloads
+    }
+
+    private val sessionAndSelectionFlow = combine(
+        authRepository.authState,
+        userSelectedSegment,
+        libraryRepository.observeLibraries(),
+        selectedLibraryIdFlow,
+        networkMonitor.isOnline,
+    ) { authState, manualSegment, libraries, selectedLibraryId, isOnline ->
+        SessionSelection(
+            authState = authState,
+            manualSegment = manualSegment,
+            libraries = libraries,
+            selectedLibraryId = selectedLibraryId,
+            isOnline = isOnline,
+        )
+    }
+
+    val uiState: StateFlow<LibraryUiState> = combine(
+        sessionAndSelectionFlow,
+        filterControlsFlow,
+        localAndDownloadContentFlow,
+        isRefreshingFlow,
+        isImportingFlow,
+    ) { session, filters, (localComics, downloadedSeries), isRefreshing, isImporting ->
+        val effectiveSegment = resolveSegment(
+            authState = session.authState,
+            manualSegment = session.manualSegment,
+        )
+        LibraryUiState(
+            authState = session.authState,
+            selectedSegment = effectiveSegment,
+            libraries = session.libraries,
+            selectedLibraryId = session.selectedLibraryId,
+            searchQuery = filters.query,
+            sortField = filters.sortField,
+            sortAscending = filters.ascending,
+            readFilter = filters.readFilter,
+            localComics = localComics,
+            downloadedSeries = downloadedSeries,
+            isOnline = session.isOnline,
+            isRefreshing = isRefreshing,
+            isImporting = isImporting,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = LibraryUiState(
+            selectedSegment = if (initialShowLocalTab) {
+                LibrarySegment.LOCAL_DOWNLOADS
+            } else {
+                LibrarySegment.KAVITA
+            },
+        ),
+    )
+
+    private val debouncedQueryFlow: Flow<String> = searchQueryFlow
+        .debounce { query -> if (query.isBlank()) 0L else SEARCH_DEBOUNCE_MS }
+        .distinctUntilChanged()
+
+    private val pagingRequestFlow: Flow<PagingRequest?> = combine(
+        authRepository.authState,
+        selectedLibraryIdFlow,
+        debouncedQueryFlow,
+        sortFieldFlow,
+        sortAscendingFlow,
+    ) { authState, libraryId, query, sortField, ascending ->
+        if (authState is AuthState.LocalOnly || authState is AuthState.Unauthenticated) {
+            null
+        } else {
+            PagingRequest(
+                libraryId = libraryId,
+                query = query.trim(),
+                sortField = sortField,
+                ascending = ascending,
+                readFilter = ReadStatusFilter.ALL,
+            )
+        }
+    }.combine(readFilterFlow) { req, readFilter ->
+        req?.copy(readFilter = readFilter)
+    }.distinctUntilChanged()
+
+    private val basePagedSeries: Flow<PagingData<Series>> = pagingRequestFlow
+        .flatMapLatest { request ->
+            if (request == null) {
+                flowOf(PagingData.empty())
+            } else {
+                libraryRepository.observePagedSeries(
+                    libraryId = request.libraryId,
+                    query = request.query,
+                    sortField = request.sortField,
+                    ascending = request.ascending,
+                    readFilter = request.readFilter,
+                )
+            }
+        }
+        .cachedIn(viewModelScope)
+
+    val pagedSeries: Flow<PagingData<Series>> = combine(
+        basePagedSeries,
+        seriesDownloadStatusMapFlow,
+    ) { pagingData, statusMap ->
+        if (statusMap.isEmpty()) {
+            pagingData
+        } else {
+            pagingData.map { series ->
+                val status = statusMap[series.id] ?: series.downloadStatus
+                if (status == series.downloadStatus) series else series.copy(downloadStatus = status)
+            }
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            authRepository.authState.collect { authState ->
+                if (authState is AuthState.Authenticated) {
+                    libraryRepository.refreshLibraries()
+                }
+            }
+        }
+    }
+
+    fun selectLibrary(libraryId: Int?) {
+        userSelectedSegment.value = LibrarySegment.KAVITA
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { prefs ->
+                prefs.copy(selectedLibraryId = libraryId)
+            }
+        }
+    }
+
+    fun selectLocalDownloadsSegment() {
+        userSelectedSegment.value = LibrarySegment.LOCAL_DOWNLOADS
+    }
+
+    fun updateSearchQuery(query: String) {
+        searchQueryFlow.value = query
+    }
+
+    fun updateSortField(sortField: SeriesSortField) {
+        sortFieldFlow.value = sortField
+    }
+
+    fun toggleSortAscending() {
+        sortAscendingFlow.value = !sortAscendingFlow.value
+    }
+
+    fun updateReadFilter(filter: ReadStatusFilter) {
+        readFilterFlow.value = filter
+    }
+
+    fun refreshLibraries() {
+        if (isRefreshingFlow.value) return
+        viewModelScope.launch {
+            isRefreshingFlow.value = true
+            try {
+                if (authRepository.authState.value is AuthState.Authenticated) {
+                    libraryRepository.refreshLibraries()
+                }
+            } finally {
+                isRefreshingFlow.value = false
+            }
+        }
+    }
+
+    fun importLocalComic(uri: String) {
+        if (uri.isBlank() || isImportingFlow.value) return
+        viewModelScope.launch {
+            isImportingFlow.value = true
+            try {
+                localComicRepository.importFromUri(uri, isActionView = false)
+                    .onSuccess { comic ->
+                        _events.emit(LibraryEvent.ImportSuccess(comic.title))
+                    }
+                    .onFailure {
+                        _events.emit(LibraryEvent.ImportFailed)
+                    }
+            } finally {
+                isImportingFlow.value = false
+            }
+        }
+    }
+
+    fun deleteLocalComic(id: Long) {
+        viewModelScope.launch {
+            localComicRepository.deleteLocalComic(id)
+        }
+    }
+
+    fun toggleWantToRead(series: Series) {
+        viewModelScope.launch {
+            libraryRepository.setWantToRead(series.id, !series.isWantToRead)
+                .onFailure { _events.emit(LibraryEvent.ActionFailed) }
+        }
+    }
+
+    fun markSeriesRead(seriesId: Int, read: Boolean) {
+        viewModelScope.launch {
+            libraryRepository.markSeriesRead(seriesId, read)
+                .onFailure { _events.emit(LibraryEvent.ActionFailed) }
+        }
+    }
+
+    fun downloadSeries(seriesId: Int) {
+        viewModelScope.launch {
+            offlineRepository.pinSeries(seriesId)
+                .onFailure { _events.emit(LibraryEvent.ActionFailed) }
+        }
+    }
+
+    fun removeSeriesDownload(seriesId: Int) {
+        viewModelScope.launch {
+            offlineRepository.removeSeriesDownload(seriesId)
+        }
+    }
+
+    fun resetSeriesProgress(seriesId: Int) {
+        viewModelScope.launch {
+            libraryRepository.resetProgress(seriesId = seriesId)
+                .onFailure { _events.emit(LibraryEvent.ActionFailed) }
+        }
+    }
+
+    private fun resolveSegment(
+        authState: AuthState,
+        manualSegment: LibrarySegment?,
+    ): LibrarySegment = when {
+        authState is AuthState.LocalOnly || authState is AuthState.Unauthenticated -> {
+            LibrarySegment.LOCAL_DOWNLOADS
+        }
+        manualSegment != null -> manualSegment
+        else -> LibrarySegment.KAVITA
+    }
+
+    private fun aggregateChapterStatuses(statuses: List<DownloadStatus>): DownloadStatus {
+        if (statuses.isEmpty()) return DownloadStatus.NOT_DOWNLOADED
+        return when {
+            statuses.any { it == DownloadStatus.DOWNLOADING } -> DownloadStatus.DOWNLOADING
+            statuses.any { it == DownloadStatus.QUEUED } -> DownloadStatus.QUEUED
+            statuses.all { it == DownloadStatus.DOWNLOADED } -> DownloadStatus.DOWNLOADED
+            statuses.any { it == DownloadStatus.DOWNLOADED } -> DownloadStatus.DOWNLOADED
+            statuses.any { it == DownloadStatus.FAILED } -> DownloadStatus.FAILED
+            else -> DownloadStatus.NOT_DOWNLOADED
+        }
+    }
+
+    private data class FilterParams(
+        val query: String,
+        val sortField: SeriesSortField,
+        val ascending: Boolean,
+        val readFilter: ReadStatusFilter,
+    )
+
+    private data class SessionSelection(
+        val authState: AuthState,
+        val manualSegment: LibrarySegment?,
+        val libraries: List<dev.vikingsen.runereader.core.model.Library>,
+        val selectedLibraryId: Int?,
+        val isOnline: Boolean,
+    )
+
+    private data class PagingRequest(
+        val libraryId: Int?,
+        val query: String,
+        val sortField: SeriesSortField,
+        val ascending: Boolean,
+        val readFilter: ReadStatusFilter,
+    )
+
+    companion object {
+        private const val SEARCH_DEBOUNCE_MS = 250L
+    }
+}

@@ -1,0 +1,366 @@
+package dev.vikingsen.runereader.feature.home.impl
+
+import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.Collection
+import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.DownloadStatus
+import dev.vikingsen.runereader.core.model.LocalComic
+import dev.vikingsen.runereader.core.model.PinnedChapterSummary
+import dev.vikingsen.runereader.core.model.ReadingList
+import dev.vikingsen.runereader.core.model.Series
+import dev.vikingsen.runereader.domain.network.NetworkMonitor
+import dev.vikingsen.runereader.domain.repository.AuthRepository
+import dev.vikingsen.runereader.domain.repository.LibraryRepository
+import dev.vikingsen.runereader.domain.repository.LocalComicRepository
+import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.feature.home.impl.di.featureHomeModule
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    private val authStateFlow = MutableStateFlow<AuthState>(AuthState.Loading)
+    private val isOnlineFlow = MutableStateFlow(true)
+    private val localComicsFlow = MutableStateFlow<List<LocalComic>>(emptyList())
+    private val pinnedChaptersFlow = MutableStateFlow<List<PinnedChapterSummary>>(emptyList())
+
+    private val authRepository = mockk<AuthRepository>(relaxed = true) {
+        every { authState } returns authStateFlow
+    }
+    private val libraryRepository = mockk<LibraryRepository>(relaxed = true)
+    private val localComicRepository = mockk<LocalComicRepository> {
+        every { observeLocalComics() } returns localComicsFlow
+    }
+    private val offlineRepository = mockk<OfflineRepository> {
+        every { observePinnedChapters() } returns pinnedChaptersFlow
+    }
+    private val networkMonitor = mockk<NetworkMonitor> {
+        every { isOnline } returns isOnlineFlow
+        every { isUnmetered } returns true
+    }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        stopKoin()
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `connected mode loads all kavita sections local comics and downloaded ids`() = runTest(testDispatcher) {
+        val onDeckSeries = listOf(sampleSeries(id = 1, name = "Saga"))
+        val updatedSeries = listOf(sampleSeries(id = 2, name = "Berserk"))
+        val addedSeries = listOf(sampleSeries(id = 3, name = "Dune", format = ContentFormat.EPUB))
+        val wantToReadSeries = listOf(sampleSeries(id = 4, name = "Monstress"))
+        val readingLists = listOf(ReadingList(id = 10, title = "Must Read", itemCount = 5, promoted = false))
+        val collections = listOf(Collection(id = 20, title = "Sci-Fi", seriesCount = 8, promoted = true))
+        val localComics = listOf(sampleLocalComic(id = 100L, title = "Indie Issue 1"))
+
+        coEvery { libraryRepository.getOnDeck() } returns Result.success(onDeckSeries)
+        coEvery { libraryRepository.getRecentlyUpdated() } returns Result.success(updatedSeries)
+        coEvery { libraryRepository.getRecentlyAdded() } returns Result.success(addedSeries)
+        coEvery { libraryRepository.getWantToRead() } returns Result.success(wantToReadSeries)
+        coEvery { libraryRepository.getReadingLists() } returns Result.success(readingLists)
+        coEvery { libraryRepository.getCollections() } returns Result.success(collections)
+
+        localComicsFlow.value = localComics
+        pinnedChaptersFlow.value = listOf(
+            PinnedChapterSummary(
+                chapterId = 50,
+                seriesId = 1,
+                volumeId = 10,
+                seriesName = "Saga",
+                chapterTitle = "Ch. 1",
+                totalPages = 30,
+                downloadedPages = 30,
+                totalBytes = 1024L,
+                status = DownloadStatus.DOWNLOADED,
+            ),
+            PinnedChapterSummary(
+                chapterId = 51,
+                seriesId = 2,
+                volumeId = 11,
+                seriesName = "Berserk",
+                chapterTitle = "Ch. 1",
+                totalPages = 40,
+                downloadedPages = 10,
+                totalBytes = 512L,
+                status = DownloadStatus.DOWNLOADING,
+            ),
+        )
+        authStateFlow.value = AuthState.Authenticated(
+            serverUrl = "https://kavita.example.com",
+            username = "reader",
+        )
+
+        val viewModel = createViewModel()
+        val collector = startCollecting(viewModel)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.isConnectedMode)
+        assertFalse(state.isLocalOnly)
+        assertFalse(state.isLoading)
+        assertFalse(state.isRefreshing)
+        assertFalse(state.hasError)
+        assertEquals(onDeckSeries, state.onDeck)
+        assertEquals(updatedSeries, state.recentlyUpdated)
+        assertEquals(addedSeries, state.recentlyAdded)
+        assertEquals(wantToReadSeries, state.wantToRead)
+        assertEquals(readingLists, state.readingLists)
+        assertEquals(collections, state.collections)
+        assertEquals(localComics, state.localComics)
+        assertEquals(setOf(1), state.downloadedSeriesIds)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun `local only mode displays local comics without calling any kavita endpoints`() = runTest(testDispatcher) {
+        val localComics = listOf(
+            sampleLocalComic(id = 1L, title = "Local Comic A"),
+            sampleLocalComic(id = 2L, title = "Local Comic B"),
+        )
+        localComicsFlow.value = localComics
+        authStateFlow.value = AuthState.LocalOnly
+
+        val viewModel = createViewModel()
+        val collector = startCollecting(viewModel)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.isLocalOnly)
+        assertFalse(state.isConnectedMode)
+        assertEquals(localComics, state.localComics)
+        assertTrue(state.onDeck.isEmpty())
+        assertTrue(state.recentlyUpdated.isEmpty())
+        assertTrue(state.recentlyAdded.isEmpty())
+        assertTrue(state.wantToRead.isEmpty())
+        assertTrue(state.readingLists.isEmpty())
+        assertTrue(state.collections.isEmpty())
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { libraryRepository.getOnDeck(any()) }
+        coVerify(exactly = 0) { libraryRepository.getRecentlyUpdated() }
+        coVerify(exactly = 0) { libraryRepository.getRecentlyAdded(any()) }
+        coVerify(exactly = 0) { libraryRepository.getWantToRead() }
+        coVerify(exactly = 0) { libraryRepository.getReadingLists() }
+        coVerify(exactly = 0) { libraryRepository.getCollections() }
+
+        collector.cancel()
+    }
+
+    @Test
+    fun `offline state updates banner flag and preserves cached sections on failed refresh`() = runTest(testDispatcher) {
+        val initialOnDeck = listOf(sampleSeries(id = 1, name = "Saga"))
+        coEvery { libraryRepository.getOnDeck() } returns Result.success(initialOnDeck)
+        coEvery { libraryRepository.getRecentlyUpdated() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getRecentlyAdded() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getWantToRead() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getReadingLists() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getCollections() } returns Result.success(emptyList())
+
+        authStateFlow.value = AuthState.Authenticated("https://kavita.example.com", "reader")
+
+        val viewModel = createViewModel()
+        val collector = startCollecting(viewModel)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isOnline)
+        assertEquals(initialOnDeck, viewModel.uiState.value.onDeck)
+
+        // Go offline and attempt refresh -> all calls fail, cached On Deck remains
+        isOnlineFlow.value = false
+        val failure = Result.failure<Nothing>(IllegalStateException("Offline"))
+        coEvery { libraryRepository.getOnDeck() } returns failure
+        coEvery { libraryRepository.getRecentlyUpdated() } returns failure
+        coEvery { libraryRepository.getRecentlyAdded() } returns failure
+        coEvery { libraryRepository.getWantToRead() } returns failure
+        coEvery { libraryRepository.getReadingLists() } returns failure
+        coEvery { libraryRepository.getCollections() } returns failure
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        val offlineState = viewModel.uiState.value
+        assertFalse(offlineState.isOnline)
+        assertTrue(offlineState.hasError)
+        assertFalse(offlineState.isRefreshing)
+        assertEquals(initialOnDeck, offlineState.onDeck)
+
+        // Coming back online automatically retries failed load
+        val refreshedOnDeck = listOf(sampleSeries(id = 2, name = "Paper Girls"))
+        coEvery { libraryRepository.getOnDeck() } returns Result.success(refreshedOnDeck)
+        coEvery { libraryRepository.getRecentlyUpdated() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getRecentlyAdded() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getWantToRead() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getReadingLists() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getCollections() } returns Result.success(emptyList())
+
+        isOnlineFlow.value = true
+        advanceUntilIdle()
+
+        val recoveredState = viewModel.uiState.value
+        assertTrue(recoveredState.isOnline)
+        assertFalse(recoveredState.hasError)
+        assertEquals(refreshedOnDeck, recoveredState.onDeck)
+
+        collector.cancel()
+    }
+
+    @Test
+    fun `refresh updates sections and toggles isRefreshing in connected mode`() = runTest(testDispatcher) {
+        val firstBatch = listOf(sampleSeries(id = 1, name = "First"))
+        val secondBatch = listOf(sampleSeries(id = 2, name = "Second"))
+
+        coEvery { libraryRepository.getOnDeck() } returns Result.success(firstBatch)
+        coEvery { libraryRepository.getRecentlyUpdated() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getRecentlyAdded() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getWantToRead() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getReadingLists() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getCollections() } returns Result.success(emptyList())
+
+        authStateFlow.value = AuthState.Authenticated("https://kavita.example.com", "reader")
+
+        val viewModel = createViewModel()
+        val collector = startCollecting(viewModel)
+        advanceUntilIdle()
+
+        assertEquals(firstBatch, viewModel.uiState.value.onDeck)
+
+        val gate = CompletableDeferred<List<Series>>()
+        coEvery { libraryRepository.getOnDeck() } coAnswers { Result.success(gate.await()) }
+
+        viewModel.refresh()
+        testScheduler.runCurrent()
+
+        assertTrue(viewModel.uiState.value.isRefreshing)
+
+        gate.complete(secondBatch)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isRefreshing)
+        assertEquals(secondBatch, viewModel.uiState.value.onDeck)
+
+        coVerify(exactly = 2) { libraryRepository.getOnDeck(0) }
+        collector.cancel()
+    }
+
+    @Test
+    fun `switching from authenticated to local only clears kavita sections`() = runTest(testDispatcher) {
+        coEvery { libraryRepository.getOnDeck() } returns Result.success(listOf(sampleSeries(id = 1, name = "Saga")))
+        coEvery { libraryRepository.getRecentlyUpdated() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getRecentlyAdded() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getWantToRead() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getReadingLists() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getCollections() } returns Result.success(emptyList())
+
+        authStateFlow.value = AuthState.Authenticated("https://kavita.example.com", "reader")
+
+        val viewModel = createViewModel()
+        val collector = startCollecting(viewModel)
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.onDeck.size)
+
+        authStateFlow.value = AuthState.LocalOnly
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isLocalOnly)
+        assertTrue(viewModel.uiState.value.onDeck.isEmpty())
+
+        collector.cancel()
+    }
+
+    @Test
+    fun `featureHomeModule provides HomeViewModel`() {
+        val depsModule = module {
+            single { authRepository }
+            single { libraryRepository }
+            single { localComicRepository }
+            single { offlineRepository }
+            single { networkMonitor }
+        }
+        val koin = startKoin {
+            modules(depsModule, featureHomeModule)
+        }.koin
+
+        val vm = koin.get<HomeViewModel>()
+        assertNotNull(vm)
+    }
+
+    private fun createViewModel(): HomeViewModel = HomeViewModel(
+        authRepository = authRepository,
+        libraryRepository = libraryRepository,
+        localComicRepository = localComicRepository,
+        offlineRepository = offlineRepository,
+        networkMonitor = networkMonitor,
+    )
+
+    private fun TestScope.startCollecting(viewModel: HomeViewModel) =
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+    private fun sampleSeries(
+        id: Int,
+        name: String,
+        format: ContentFormat = ContentFormat.ARCHIVE,
+    ) = Series(
+        id = id,
+        libraryId = 1,
+        libraryName = "Comics",
+        name = name,
+        format = format,
+        pages = 100,
+        pagesRead = 25,
+    )
+
+    private fun sampleLocalComic(
+        id: Long,
+        title: String,
+    ) = LocalComic(
+        id = id,
+        uri = "file:///local/$id.cbz",
+        title = title,
+        pageCount = 24,
+        coverCachePath = null,
+        lastOpenedAtEpochMs = 1_000L,
+        createdAtEpochMs = 500L,
+        currentPage = 4,
+    )
+}

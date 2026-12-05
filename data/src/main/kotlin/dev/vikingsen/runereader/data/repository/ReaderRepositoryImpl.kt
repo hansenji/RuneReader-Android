@@ -1,0 +1,296 @@
+package dev.vikingsen.runereader.data.repository
+
+import android.graphics.BitmapFactory
+import dev.vikingsen.runereader.core.archive.ArchivePageEntry
+import dev.vikingsen.runereader.core.archive.ArchivePageExtractor
+import dev.vikingsen.runereader.core.database.dao.ChapterDao
+import dev.vikingsen.runereader.core.database.dao.LocalComicDao
+import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
+import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
+import dev.vikingsen.runereader.core.database.dao.SeriesDao
+import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.PageDimension
+import dev.vikingsen.runereader.core.model.PageSource
+import dev.vikingsen.runereader.core.model.ReaderChapterInfo
+import dev.vikingsen.runereader.core.model.ReadingProgress
+import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
+import dev.vikingsen.runereader.data.mapper.toDomain
+import dev.vikingsen.runereader.data.sync.ProgressSyncEngine
+import dev.vikingsen.runereader.domain.repository.ReaderRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+class ReaderRepositoryImpl(
+    private val remoteDataSource: KavitaRemoteDataSource,
+    private val chapterDao: ChapterDao,
+    private val seriesDao: SeriesDao,
+    private val offlineCacheDao: OfflineCacheDao,
+    private val readingProgressDao: ReadingProgressDao,
+    private val localComicDao: LocalComicDao,
+    private val archiveExtractor: ArchivePageExtractor,
+    private val progressSyncEngine: ProgressSyncEngine,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : ReaderRepository {
+
+    private val localEntriesCache = ConcurrentHashMap<Long, List<ArchivePageEntry>>()
+
+    override suspend fun loadKavitaChapter(
+        chapterId: Int,
+        seriesId: Int,
+        volumeId: Int,
+        libraryId: Int,
+    ): Result<ReaderChapterInfo> = withContext(Dispatchers.IO) {
+        try {
+            val remoteResult = runCatching {
+                remoteDataSource.getChapterInfo(chapterId, includeDimensions = true)
+            }
+
+            val chapterInfo = if (remoteResult.isSuccess) {
+                val dto = remoteResult.getOrThrow()
+                val resolvedSeriesId = dto.seriesId.takeIf { it > 0 } ?: seriesId
+                val resolvedVolumeId = dto.volumeId.takeIf { it > 0 } ?: volumeId
+                val resolvedLibraryId = dto.libraryId.takeIf { it > 0 } ?: libraryId
+
+                val nextId = runCatching {
+                    remoteDataSource.getNextChapter(
+                        seriesId = resolvedSeriesId,
+                        volumeId = resolvedVolumeId,
+                        currentChapterId = chapterId,
+                    ).takeIf { it > 0 }
+                }.getOrNull()
+
+                val prevId = runCatching {
+                    remoteDataSource.getPrevChapter(
+                        seriesId = resolvedSeriesId,
+                        volumeId = resolvedVolumeId,
+                        currentChapterId = chapterId,
+                    ).takeIf { it > 0 }
+                }.getOrNull()
+
+                dto.toDomain(
+                    chapterId = chapterId,
+                    fallbackSeriesId = resolvedSeriesId,
+                    fallbackVolumeId = resolvedVolumeId,
+                    fallbackLibraryId = resolvedLibraryId,
+                    nextChapterId = nextId,
+                    prevChapterId = prevId,
+                )
+            } else {
+                loadOfflineChapterInfo(
+                    chapterId = chapterId,
+                    seriesId = seriesId,
+                    volumeId = volumeId,
+                    libraryId = libraryId,
+                ) ?: return@withContext Result.failure(
+                    remoteResult.exceptionOrNull()
+                        ?: IllegalStateException("Unable to load chapter $chapterId"),
+                )
+            }
+
+            progressSyncEngine.resolveProgressOnChapterOpen(
+                chapterId = chapterInfo.chapterId,
+                seriesId = chapterInfo.seriesId,
+                volumeId = chapterInfo.volumeId,
+                libraryId = chapterInfo.libraryId,
+                totalPages = chapterInfo.pageCount,
+            )
+
+            Result.success(chapterInfo)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    override suspend fun loadLocalComic(localComicId: Long): Result<ReaderChapterInfo> =
+        withContext(Dispatchers.IO) {
+            try {
+                val entity = localComicDao.getById(localComicId)
+                    ?: return@withContext Result.failure(
+                        NoSuchElementException("Local comic not found: $localComicId"),
+                    )
+
+                localComicDao.updateLastOpened(localComicId, clock())
+
+                val entries = archiveExtractor.listPages(entity.uri).getOrThrow()
+                localEntriesCache[localComicId] = entries
+
+                val dimensions = entries.map { entry ->
+                    async {
+                        archiveExtractor.decodePageBounds(entity.uri, entry.entryName)
+                            .getOrNull()
+                            ?.let { (width, height) ->
+                                PageDimension(
+                                    pageNumber = entry.index,
+                                    width = width,
+                                    height = height,
+                                    isWide = width > 0 && height > 0 && width > height,
+                                )
+                            }
+                    }
+                }.awaitAll().filterNotNull()
+
+                Result.success(
+                    ReaderChapterInfo(
+                        chapterId = 0,
+                        seriesId = 0,
+                        volumeId = 0,
+                        libraryId = 0,
+                        seriesName = entity.title,
+                        chapterTitle = entity.title,
+                        format = ContentFormat.ARCHIVE,
+                        pageCount = entries.size,
+                        pageDimensions = dimensions,
+                        nextChapterId = null,
+                        prevChapterId = null,
+                        isLocal = true,
+                        localComicId = entity.id,
+                        localUri = entity.uri,
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+        }
+
+    override suspend fun resolvePage(
+        chapterInfo: ReaderChapterInfo,
+        pageIndex: Int,
+    ): PageSource = withContext(Dispatchers.IO) {
+        if (chapterInfo.isLocal) {
+            val comicId = chapterInfo.localComicId
+                ?: error("Local ReaderChapterInfo missing localComicId")
+            val uri = chapterInfo.localUri
+                ?: error("Local ReaderChapterInfo missing localUri")
+            val entries = localEntriesCache[comicId]
+                ?: archiveExtractor.listPages(uri).getOrThrow().also {
+                    localEntriesCache[comicId] = it
+                }
+            val entry = entries.getOrNull(pageIndex)
+                ?: entries.firstOrNull { it.index == pageIndex }
+                ?: error("Page index $pageIndex out of bounds for local comic $comicId")
+            return@withContext PageSource.LocalCbzArchive(
+                pageNumber = pageIndex,
+                localComicId = comicId,
+                uri = uri,
+                entryName = entry.entryName,
+            )
+        }
+
+        val cached = offlineCacheDao.getPage(chapterInfo.chapterId, pageIndex)
+        if (cached != null && File(cached.filePath).exists()) {
+            if (!cached.isPinned) {
+                offlineCacheDao.touchPage(chapterInfo.chapterId, pageIndex, clock())
+            }
+            return@withContext PageSource.LocalFile(
+                pageNumber = pageIndex,
+                filePath = cached.filePath,
+            )
+        }
+
+        PageSource.KavitaStream(
+            pageNumber = pageIndex,
+            chapterId = chapterInfo.chapterId,
+        )
+    }
+
+    override fun observeProgress(
+        chapterId: Int?,
+        localComicId: Long?,
+    ): Flow<ReadingProgress?> = when {
+        chapterId != null -> readingProgressDao.observeByChapterId(chapterId).map { it?.toDomain() }
+        localComicId != null -> readingProgressDao.observeByLocalComicId(localComicId).map { it?.toDomain() }
+        else -> emptyFlow()
+    }
+
+    override suspend fun saveProgress(
+        progress: ReadingProgress,
+        immediate: Boolean,
+    ) {
+        progressSyncEngine.saveProgress(progress, immediate = immediate)
+    }
+
+    override suspend fun flushDirtyProgress(): Result<Int> =
+        progressSyncEngine.flushDirtyProgress()
+
+    private suspend fun loadOfflineChapterInfo(
+        chapterId: Int,
+        seriesId: Int,
+        volumeId: Int,
+        libraryId: Int,
+    ): ReaderChapterInfo? {
+        val cachedChapter = chapterDao.getById(chapterId)
+        val cachedDownload = offlineCacheDao.getChapterDownload(chapterId)
+        val cachedPages = offlineCacheDao.getPagesForChapter(chapterId)
+            .filter { File(it.filePath).exists() }
+
+        val pageCount = listOfNotNull(
+            cachedChapter?.pages?.takeIf { it > 0 },
+            cachedDownload?.totalPages?.takeIf { it > 0 },
+            cachedPages.maxOfOrNull { it.pageNumber + 1 }?.takeIf { it > 0 },
+        ).firstOrNull() ?: return null
+
+        val resolvedSeriesId = cachedChapter?.seriesId?.takeIf { it > 0 }
+            ?: cachedDownload?.seriesId?.takeIf { it > 0 }
+            ?: seriesId
+        val resolvedVolumeId = cachedChapter?.volumeId?.takeIf { it > 0 }
+            ?: cachedDownload?.volumeId?.takeIf { it > 0 }
+            ?: volumeId
+        val cachedSeries = seriesDao.getById(resolvedSeriesId)
+
+        val seriesChapters = chapterDao.getBySeriesId(resolvedSeriesId)
+        val idx = seriesChapters.indexOfFirst { it.id == chapterId }
+        val prevId = if (idx > 0) seriesChapters[idx - 1].id else null
+        val nextId = if (idx >= 0 && idx + 1 < seriesChapters.size) seriesChapters[idx + 1].id else null
+
+        val dimensions = cachedPages.mapNotNull { pageEntity ->
+            decodeFileBounds(pageEntity.filePath)?.let { (w, h) ->
+                PageDimension(
+                    pageNumber = pageEntity.pageNumber,
+                    width = w,
+                    height = h,
+                    isWide = w > 0 && h > 0 && w > h,
+                )
+            }
+        }
+
+        return ReaderChapterInfo(
+            chapterId = chapterId,
+            seriesId = resolvedSeriesId,
+            volumeId = resolvedVolumeId,
+            libraryId = cachedSeries?.libraryId ?: libraryId,
+            seriesName = cachedSeries?.name ?: cachedDownload?.seriesName.orEmpty(),
+            chapterTitle = cachedChapter?.title ?: cachedDownload?.chapterTitle ?: "Chapter $chapterId",
+            format = cachedSeries?.formatValue?.let { ContentFormat.fromKavitaInt(it) }
+                ?: ContentFormat.ARCHIVE,
+            pageCount = pageCount,
+            pageDimensions = dimensions,
+            nextChapterId = nextId,
+            prevChapterId = prevId,
+            isLocal = false,
+        )
+    }
+
+    private fun decodeFileBounds(path: String): Pair<Int, Int>? = runCatching {
+        val options = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+        }
+        BitmapFactory.decodeFile(path, options)
+        if (options.outWidth > 0 && options.outHeight > 0) {
+            options.outWidth to options.outHeight
+        } else {
+            null
+        }
+    }.getOrNull()
+}

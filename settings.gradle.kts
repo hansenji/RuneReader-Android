@@ -1,0 +1,43 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "org.jetbrains.kotlin.jvm") {
+                useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}")
+            }
+        }
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "RuneReader"
+
+include(":app")
+include(":core:model")
+include(":core:preferences")
+include(":core:network")
+include(":core:database")
+include(":core:archive")
+include(":domain")
+include(":data")
+include(":feature:login:api")
+include(":feature:login:impl")
+include(":feature:home:api")
+include(":feature:home:impl")
+include(":feature:library:api")
+include(":feature:library:impl")
+include(":feature:reader:api")
+include(":feature:reader:impl")
+include(":feature:settings:api")
+include(":feature:settings:impl")

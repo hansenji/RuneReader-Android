@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_back">Back</string>
+    <string name="reader_retry">Retry</string>
+    <string name="reader_loading">Loading chapter…</string>
+    <string name="reader_error_title">Unable to open chapter</string>
+    <string name="reader_error_fallback">Could not load this chapter. Please try again.</string>
+    <string name="reader_empty_title">No pages found</string>
+    <string name="reader_empty_message">This chapter contains no readable comic pages.</string>
+
+    <string name="reader_coming_soon_badge">Coming Soon</string>
+    <string name="reader_coming_soon_title">%1$s Reader Coming Soon</string>
+    <string name="reader_coming_soon_message">Rune Reader v1 focuses on CBZ and CBR comic archives. Support for %1$s reading is planned for a future update.</string>
+    <string name="reader_format_epub">EPUB</string>
+    <string name="reader_format_pdf">PDF</string>
+    <string name="reader_format_unknown">This format</string>
+
+    <string name="reader_page_counter">%1$d / %2$d</string>
+    <string name="reader_preview_page">Page %1$d</string>
+    <string name="reader_toggle_mode_cd">Switch reading mode</string>
+    <string name="reader_settings_cd">Reader settings</string>
+    <string name="reader_page_image_cd">Comic page %1$d</string>
+    <string name="reader_thumbnail_preview_cd">Preview of page %1$d</string>
+
+    <string name="reader_prev_chapter">Previous Chapter</string>
+    <string name="reader_next_chapter">Next Chapter</string>
+    <string name="reader_chapter_start_hint">Beginning of chapter</string>
+    <string name="reader_chapter_end_hint">End of chapter</string>
+    <string name="reader_continue_next_chapter">Continue to Next Chapter</string>
+    <string name="reader_go_prev_chapter">Go to Previous Chapter</string>
+    <string name="reader_no_more_chapters">You have reached the end of this series.</string>
+
+    <string name="reader_settings_title">Reader Settings</string>
+    <string name="reader_setting_mode">Reading Mode</string>
+    <string name="reader_mode_ltr">Left to Right</string>
+    <string name="reader_mode_rtl">Right to Left</string>
+    <string name="reader_mode_vertical">Vertical</string>
+    <string name="reader_setting_double_page">Double-Page Spread</string>
+    <string name="reader_double_page_auto">Auto</string>
+    <string name="reader_double_page_always">Always</string>
+    <string name="reader_double_page_off">Off</string>
+    <string name="reader_double_page_vertical_hint">Disabled in vertical continuous mode</string>
+    <string name="reader_setting_cover_offset">Cover Offset</string>
+    <string name="reader_setting_cover_offset_desc">Display page 1 solo so interior spreads align</string>
+    <string name="reader_setting_fit_mode">Fit Mode</string>
+    <string name="reader_fit_screen">Fit Screen</string>
+    <string name="reader_fit_width">Fit Width</string>
+    <string name="reader_fit_height">Fit Height</string>
+    <string name="reader_setting_background">Canvas Background</string>
+    <string name="reader_bg_pure_black">Pure Black</string>
+    <string name="reader_bg_obsidian">Obsidian</string>
+    <string name="reader_setting_volume_keys">Volume Keys Navigation</string>
+    <string name="reader_setting_volume_keys_desc">Turn pages with volume buttons</string>
+    <string name="reader_setting_page_counter">Show Page Counter</string>
+    <string name="reader_setting_page_counter_desc">Display subtle page indicator when HUD is hidden</string>
+</resources>

@@ -1,0 +1,158 @@
+package dev.vikingsen.runereader.feature.library.impl.ui
+
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.vikingsen.runereader.core.model.DownloadStatus
+import dev.vikingsen.runereader.core.model.Series
+import dev.vikingsen.runereader.domain.network.NetworkMonitor
+import dev.vikingsen.runereader.domain.repository.LibraryRepository
+import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+@Immutable
+data class CollectionDetailUiState(
+    val title: String = "",
+    val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
+    val series: List<Series> = emptyList(),
+    val isOnline: Boolean = true,
+    val hasError: Boolean = false,
+)
+
+sealed interface CollectionDetailEvent {
+    data object ActionFailed : CollectionDetailEvent
+}
+
+class CollectionDetailViewModel(
+    private val collectionId: Int,
+    private val title: String,
+    private val libraryRepository: LibraryRepository,
+    private val offlineRepository: OfflineRepository,
+    private val networkMonitor: NetworkMonitor,
+) : ViewModel() {
+
+    private val rawSeriesFlow = MutableStateFlow<List<Series>>(emptyList())
+    private val isLoadingFlow = MutableStateFlow(true)
+    private val isRefreshingFlow = MutableStateFlow(false)
+    private val hasErrorFlow = MutableStateFlow(false)
+
+    private val _events = MutableSharedFlow<CollectionDetailEvent>(extraBufferCapacity = 8)
+    val events: SharedFlow<CollectionDetailEvent> = _events.asSharedFlow()
+
+    private val seriesDownloadStatusFlow = offlineRepository.observePinnedChapters().map { list ->
+        list.groupBy { it.seriesId }.mapValues { (_, chapters) ->
+            val statuses = chapters.map { it.status }
+            when {
+                statuses.any { it == DownloadStatus.DOWNLOADING } -> DownloadStatus.DOWNLOADING
+                statuses.any { it == DownloadStatus.QUEUED } -> DownloadStatus.QUEUED
+                statuses.any { it == DownloadStatus.DOWNLOADED } -> DownloadStatus.DOWNLOADED
+                statuses.any { it == DownloadStatus.FAILED } -> DownloadStatus.FAILED
+                else -> DownloadStatus.NOT_DOWNLOADED
+            }
+        }
+    }
+
+    val uiState: StateFlow<CollectionDetailUiState> = combine(
+        rawSeriesFlow,
+        seriesDownloadStatusFlow,
+        isLoadingFlow,
+        isRefreshingFlow,
+        combine(hasErrorFlow, networkMonitor.isOnline) { err, online -> err to online },
+    ) { seriesList, statusMap, isLoading, isRefreshing, (hasError, isOnline) ->
+        val merged = seriesList.map { series ->
+            val status = statusMap[series.id] ?: series.downloadStatus
+            if (status == series.downloadStatus) series else series.copy(downloadStatus = status)
+        }
+        CollectionDetailUiState(
+            title = title,
+            isLoading = isLoading,
+            isRefreshing = isRefreshing,
+            series = merged,
+            isOnline = isOnline,
+            hasError = hasError && merged.isEmpty(),
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = CollectionDetailUiState(title = title),
+    )
+
+    init {
+        load(isRefresh = false)
+    }
+
+    fun refresh() {
+        load(isRefresh = true)
+    }
+
+    fun toggleWantToRead(series: Series) {
+        viewModelScope.launch {
+            libraryRepository.setWantToRead(series.id, !series.isWantToRead)
+                .onSuccess { load(isRefresh = true) }
+                .onFailure { _events.emit(CollectionDetailEvent.ActionFailed) }
+        }
+    }
+
+    fun markSeriesRead(seriesId: Int, read: Boolean) {
+        viewModelScope.launch {
+            libraryRepository.markSeriesRead(seriesId, read)
+                .onSuccess { load(isRefresh = true) }
+                .onFailure { _events.emit(CollectionDetailEvent.ActionFailed) }
+        }
+    }
+
+    fun downloadSeries(seriesId: Int) {
+        viewModelScope.launch {
+            offlineRepository.pinSeries(seriesId)
+                .onFailure { _events.emit(CollectionDetailEvent.ActionFailed) }
+        }
+    }
+
+    fun removeSeriesDownload(seriesId: Int) {
+        viewModelScope.launch {
+            offlineRepository.removeSeriesDownload(seriesId)
+        }
+    }
+
+    fun resetSeriesProgress(seriesId: Int) {
+        viewModelScope.launch {
+            libraryRepository.resetProgress(seriesId = seriesId)
+                .onSuccess { load(isRefresh = true) }
+                .onFailure { _events.emit(CollectionDetailEvent.ActionFailed) }
+        }
+    }
+
+    private fun load(isRefresh: Boolean) {
+        viewModelScope.launch {
+            if (isRefresh) {
+                isRefreshingFlow.value = true
+            } else {
+                isLoadingFlow.value = true
+            }
+            hasErrorFlow.value = false
+            try {
+                libraryRepository.getSeriesInCollection(collectionId)
+                    .onSuccess { list ->
+                        rawSeriesFlow.value = list
+                        hasErrorFlow.value = false
+                    }
+                    .onFailure {
+                        hasErrorFlow.value = true
+                    }
+            } finally {
+                isLoadingFlow.value = false
+                isRefreshingFlow.value = false
+            }
+        }
+    }
+}

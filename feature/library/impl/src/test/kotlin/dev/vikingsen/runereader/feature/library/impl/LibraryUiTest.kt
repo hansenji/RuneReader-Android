@@ -1,0 +1,234 @@
+package dev.vikingsen.runereader.feature.library.impl
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.Chapter
+import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.DownloadStatus
+import dev.vikingsen.runereader.core.model.LocalComic
+import dev.vikingsen.runereader.core.model.Series
+import dev.vikingsen.runereader.core.model.Volume
+import dev.vikingsen.runereader.domain.model.SeriesDetail
+import dev.vikingsen.runereader.feature.library.impl.ui.LibraryContent
+import dev.vikingsen.runereader.feature.library.impl.ui.LibrarySegment
+import dev.vikingsen.runereader.feature.library.impl.ui.LibraryUiState
+import dev.vikingsen.runereader.feature.library.impl.ui.SeriesDetailContent
+import dev.vikingsen.runereader.feature.library.impl.ui.SeriesDetailTab
+import dev.vikingsen.runereader.feature.library.impl.ui.SeriesDetailUiState
+import dev.vikingsen.runereader.feature.library.impl.ui.components.ComicCard
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class LibraryUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun sampleSeriesDetailState(): Pair<Chapter, SeriesDetailUiState> {
+        val chapter = Chapter(
+            id = 10,
+            volumeId = 2,
+            seriesId = 1,
+            number = "1",
+            minNumber = 1f,
+            maxNumber = 1f,
+            range = "1",
+            title = "Chapter 1",
+            pages = 25,
+            pagesRead = 5,
+            isSpecial = false,
+        )
+        val detail = SeriesDetail(
+            series = Series(
+                id = 1,
+                libraryId = 4,
+                libraryName = "Manga",
+                name = "Dune",
+                summary = "Desert planet story",
+                format = ContentFormat.ARCHIVE,
+                pages = 25,
+                pagesRead = 5,
+            ),
+            volumes = listOf(
+                Volume(
+                    id = 2,
+                    seriesId = 1,
+                    number = 1,
+                    minNumber = 1f,
+                    maxNumber = 1f,
+                    name = "Volume 1",
+                    pages = 25,
+                    pagesRead = 5,
+                    chapters = listOf(chapter),
+                ),
+            ),
+        )
+        return chapter to SeriesDetailUiState(
+            isLoading = false,
+            detail = detail,
+            primaryChapter = chapter,
+            selectedTab = SeriesDetailTab.VOLUMES,
+        )
+    }
+
+    @Test
+    fun comicCard_displaysFallbackTitleAndBadges() {
+        composeRule.setContent {
+            MaterialTheme {
+                ComicCard(
+                    title = "Berserk",
+                    subtitle = "Manga",
+                    coverModel = null,
+                    pages = 100,
+                    pagesRead = 40,
+                    downloadStatus = DownloadStatus.DOWNLOADED,
+                    format = ContentFormat.EPUB,
+                    onClick = {},
+                    onLongClick = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Berserk").assertIsDisplayed()
+        composeRule.onNodeWithText("B").assertIsDisplayed()
+        composeRule.onNodeWithText("60").assertIsDisplayed()
+        composeRule.onNodeWithText("EPUB").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h800dp")
+    fun seriesDetail_usesTwoPaneOnExpandedWidth() {
+        val (_, uiState) = sampleSeriesDetailState()
+        var openedChapter = false
+
+        composeRule.setContent {
+            MaterialTheme {
+                SeriesDetailContent(
+                    uiState = uiState,
+                    snackbarHostState = SnackbarHostState(),
+                    onNavigateBack = {},
+                    onRefresh = {},
+                    onSelectTab = {},
+                    onToggleSynopsis = {},
+                    onToggleWantToRead = {},
+                    onDownloadSeries = {},
+                    onRemoveSeriesDownload = {},
+                    onDownloadVolume = {},
+                    onRemoveVolumeDownload = {},
+                    onDownloadChapter = { _, _ -> },
+                    onRemoveChapterDownload = {},
+                    onCancelChapterDownload = {},
+                    onMarkSeriesRead = {},
+                    onMarkVolumeRead = { _, _ -> },
+                    onMarkChapterRead = { _, _, _ -> },
+                    onResetProgress = { _, _ -> },
+                    onOpenChapter = { _, _, _, _ -> openedChapter = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("series_detail_two_pane").assertIsDisplayed()
+        composeRule.onNodeWithText("Continue Reading").performClick()
+        assertTrue(openedChapter)
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h800dp")
+    fun seriesDetail_usesSinglePaneOnCompactWidth() {
+        val (_, uiState) = sampleSeriesDetailState()
+
+        composeRule.setContent {
+            MaterialTheme {
+                SeriesDetailContent(
+                    uiState = uiState,
+                    snackbarHostState = SnackbarHostState(),
+                    onNavigateBack = {},
+                    onRefresh = {},
+                    onSelectTab = {},
+                    onToggleSynopsis = {},
+                    onToggleWantToRead = {},
+                    onDownloadSeries = {},
+                    onRemoveSeriesDownload = {},
+                    onDownloadVolume = {},
+                    onRemoveVolumeDownload = {},
+                    onDownloadChapter = { _, _ -> },
+                    onRemoveChapterDownload = {},
+                    onCancelChapterDownload = {},
+                    onMarkSeriesRead = {},
+                    onMarkVolumeRead = { _, _ -> },
+                    onMarkChapterRead = { _, _, _ -> },
+                    onResetProgress = { _, _ -> },
+                    onOpenChapter = { _, _, _, _ -> },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("series_detail_single_pane").assertIsDisplayed()
+    }
+
+    @Test
+    fun libraryScreen_localOnly_showsConnectPromptAndLocalComics() {
+        var openSettingsClicked = false
+        var importClicked = false
+        val uiState = LibraryUiState(
+            authState = AuthState.LocalOnly,
+            selectedSegment = LibrarySegment.LOCAL_DOWNLOADS,
+            localComics = listOf(
+                LocalComic(
+                    id = 5L,
+                    uri = "file:///sample.cbz",
+                    title = "Local Manga",
+                    pageCount = 15,
+                    lastOpenedAtEpochMs = 100L,
+                    createdAtEpochMs = 50L,
+                ),
+            ),
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                LibraryContent(
+                    uiState = uiState,
+                    pagedSeries = null,
+                    snackbarHostState = SnackbarHostState(),
+                    onSelectLibrary = {},
+                    onSelectLocalDownloads = {},
+                    onSearchQueryChange = {},
+                    onSortFieldChange = {},
+                    onToggleSortAscending = {},
+                    onReadFilterChange = {},
+                    onRefresh = {},
+                    onImportCbzClick = { importClicked = true },
+                    onOpenSeries = {},
+                    onOpenLocalComic = {},
+                    onOpenSettings = { openSettingsClicked = true },
+                    onToggleWantToRead = {},
+                    onMarkSeriesRead = { _, _ -> },
+                    onDownloadSeries = {},
+                    onRemoveSeriesDownload = {},
+                    onResetSeriesProgress = {},
+                    onDeleteLocalComic = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Local Only Mode").assertIsDisplayed()
+        composeRule.onNodeWithText("Local Manga").assertIsDisplayed()
+        composeRule.onNodeWithText("Open Settings").performClick()
+        assertTrue(openSettingsClicked)
+        composeRule.onNodeWithText("Import CBZ").performClick()
+        assertTrue(importClicked)
+    }
+}

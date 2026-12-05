@@ -1,0 +1,38 @@
+package dev.vikingsen.runereader.feature.settings.impl
+
+import androidx.compose.runtime.Immutable
+import dev.vikingsen.runereader.core.model.AppPreferences
+import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.OfflineStorageStats
+import dev.vikingsen.runereader.core.model.PinnedChapterSummary
+
+@Immutable
+data class SettingsUiState(
+    val authState: AuthState = AuthState.Loading,
+    val preferences: AppPreferences = AppPreferences(),
+    val storageStats: OfflineStorageStats = OfflineStorageStats(
+        pinnedBytes = 0L,
+        prefetchBytes = 0L,
+        pinnedChapterCount = 0,
+        prefetchCacheLimitMb = AppPreferences().prefetchCacheLimitMb,
+    ),
+    val pinnedChapters: List<PinnedChapterSummary> = emptyList(),
+    val isSyncing: Boolean = false,
+    val isClearingCache: Boolean = false,
+    val showDisconnectConfirmDialog: Boolean = false,
+    val statusMessage: SettingsStatusMessage? = null,
+)
+
+sealed interface SettingsStatusMessage {
+    data class SyncSuccess(val flushedCount: Int) : SettingsStatusMessage
+    data object SyncUpToDate : SettingsStatusMessage
+    data object SyncFailed : SettingsStatusMessage
+    data object PrefetchCacheCleared : SettingsStatusMessage
+    data object PinnedDownloadRemoved : SettingsStatusMessage
+    data object DownloadCancelled : SettingsStatusMessage
+    data object Disconnected : SettingsStatusMessage
+}
+
+sealed interface SettingsNavigationEvent {
+    data class OpenLogin(val isReauth: Boolean) : SettingsNavigationEvent
+}

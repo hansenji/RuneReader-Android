@@ -1,0 +1,1040 @@
+package dev.vikingsen.runereader.feature.library.impl.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.BookmarkRemove
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material.icons.filled.RemoveDone
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.LoadState
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.collectAsLazyPagingItems
+import dev.vikingsen.runereader.core.model.DownloadStatus
+import dev.vikingsen.runereader.core.model.KavitaImage
+import dev.vikingsen.runereader.core.model.LocalComic
+import dev.vikingsen.runereader.core.model.ReadStatusFilter
+import dev.vikingsen.runereader.core.model.Series
+import dev.vikingsen.runereader.core.model.SeriesSortField
+import dev.vikingsen.runereader.feature.library.impl.R
+import dev.vikingsen.runereader.feature.library.impl.ui.components.ComicCard
+import dev.vikingsen.runereader.feature.library.impl.ui.components.CoverArtwork
+import dev.vikingsen.runereader.feature.library.impl.ui.components.ItemActionBottomSheet
+import dev.vikingsen.runereader.feature.library.impl.ui.components.LibraryColors
+import dev.vikingsen.runereader.feature.library.impl.ui.components.SheetActionItem
+import java.io.File
+
+private val CBZ_MIME_TYPES = arrayOf(
+    "application/vnd.comicbook+zip",
+    "application/x-cbz",
+    "application/zip",
+    "application/octet-stream",
+    "*/*",
+)
+
+@Composable
+fun LibraryScreen(
+    viewModel: LibraryViewModel,
+    onOpenSeries: (Int) -> Unit,
+    onOpenLocalComic: (Long) -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pagedSeries = viewModel.pagedSeries.collectAsLazyPagingItems()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+
+    val openDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.importLocalComic(uri.toString())
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            val message = when (event) {
+                is LibraryEvent.ImportSuccess -> resources.getString(R.string.library_import_success, event.title)
+                LibraryEvent.ImportFailed -> resources.getString(R.string.library_import_failed)
+                LibraryEvent.ActionFailed -> resources.getString(R.string.action_failed)
+            }
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    LibraryContent(
+        uiState = uiState,
+        pagedSeries = pagedSeries,
+        snackbarHostState = snackbarHostState,
+        onSelectLibrary = viewModel::selectLibrary,
+        onSelectLocalDownloads = viewModel::selectLocalDownloadsSegment,
+        onSearchQueryChange = viewModel::updateSearchQuery,
+        onSortFieldChange = viewModel::updateSortField,
+        onToggleSortAscending = viewModel::toggleSortAscending,
+        onReadFilterChange = viewModel::updateReadFilter,
+        onRefresh = {
+            viewModel.refreshLibraries()
+            pagedSeries.refresh()
+        },
+        onImportCbzClick = { openDocumentLauncher.launch(CBZ_MIME_TYPES) },
+        onOpenSeries = onOpenSeries,
+        onOpenLocalComic = onOpenLocalComic,
+        onOpenSettings = onOpenSettings,
+        onToggleWantToRead = viewModel::toggleWantToRead,
+        onMarkSeriesRead = viewModel::markSeriesRead,
+        onDownloadSeries = viewModel::downloadSeries,
+        onRemoveSeriesDownload = viewModel::removeSeriesDownload,
+        onResetSeriesProgress = viewModel::resetSeriesProgress,
+        onDeleteLocalComic = viewModel::deleteLocalComic,
+        modifier = modifier,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun LibraryContent(
+    uiState: LibraryUiState,
+    pagedSeries: LazyPagingItems<Series>?,
+    snackbarHostState: SnackbarHostState,
+    onSelectLibrary: (Int?) -> Unit,
+    onSelectLocalDownloads: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSortFieldChange: (SeriesSortField) -> Unit,
+    onToggleSortAscending: () -> Unit,
+    onReadFilterChange: (ReadStatusFilter) -> Unit,
+    onRefresh: () -> Unit,
+    onImportCbzClick: () -> Unit,
+    onOpenSeries: (Int) -> Unit,
+    onOpenLocalComic: (Long) -> Unit,
+    onOpenSettings: () -> Unit,
+    onToggleWantToRead: (Series) -> Unit,
+    onMarkSeriesRead: (Int, Boolean) -> Unit,
+    onDownloadSeries: (Int) -> Unit,
+    onRemoveSeriesDownload: (Int) -> Unit,
+    onResetSeriesProgress: (Int) -> Unit,
+    onDeleteLocalComic: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var sheetSeries by remember { mutableStateOf<Series?>(null) }
+    var sheetLocalComic by remember { mutableStateOf<LocalComic?>(null) }
+    var sheetDownloadedGroup by remember { mutableStateOf<DownloadedSeriesGroup?>(null) }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.library_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                },
+                actions = {
+                    if (uiState.selectedSegment == LibrarySegment.LOCAL_DOWNLOADS) {
+                        TextButton(onClick = onImportCbzClick) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.library_import_cbz),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            if (!uiState.isOnline) {
+                StatusBanner(
+                    title = stringResource(R.string.library_offline_banner),
+                    body = null,
+                    actionLabel = null,
+                    onAction = null,
+                )
+            }
+
+            if (uiState.showConnectServerPrompt) {
+                StatusBanner(
+                    title = stringResource(R.string.library_connect_server_title),
+                    body = stringResource(R.string.library_connect_server_body),
+                    actionLabel = stringResource(R.string.library_connect_server_cta),
+                    onAction = onOpenSettings,
+                )
+            } else if (uiState.showSessionExpiredPrompt) {
+                StatusBanner(
+                    title = stringResource(R.string.library_session_expired_title),
+                    body = stringResource(R.string.library_session_expired_body),
+                    actionLabel = stringResource(R.string.library_connect_server_cta),
+                    onAction = onOpenSettings,
+                )
+            }
+
+            LibrarySwitcherRow(
+                uiState = uiState,
+                onSelectLibrary = onSelectLibrary,
+                onSelectLocalDownloads = onSelectLocalDownloads,
+            )
+
+            SearchSortFilterBar(
+                searchQuery = uiState.searchQuery,
+                sortField = uiState.sortField,
+                sortAscending = uiState.sortAscending,
+                readFilter = uiState.readFilter,
+                showKavitaControls = uiState.selectedSegment == LibrarySegment.KAVITA,
+                onSearchQueryChange = onSearchQueryChange,
+                onSortFieldChange = onSortFieldChange,
+                onToggleSortAscending = onToggleSortAscending,
+                onReadFilterChange = onReadFilterChange,
+            )
+
+            when (uiState.selectedSegment) {
+                LibrarySegment.KAVITA -> {
+                    if (pagedSeries != null) {
+                        KavitaSeriesGrid(
+                            pagedSeries = pagedSeries,
+                            isRefreshing = uiState.isRefreshing,
+                            onRefresh = onRefresh,
+                            onSeriesClick = onOpenSeries,
+                            onSeriesLongClick = { sheetSeries = it },
+                        )
+                    }
+                }
+                LibrarySegment.LOCAL_DOWNLOADS -> {
+                    LocalAndDownloadsView(
+                        localComics = uiState.localComics,
+                        downloadedSeries = uiState.downloadedSeries,
+                        isImporting = uiState.isImporting,
+                        onImportCbzClick = onImportCbzClick,
+                        onOpenLocalComic = onOpenLocalComic,
+                        onLocalComicLongClick = { sheetLocalComic = it },
+                        onOpenSeries = onOpenSeries,
+                        onDownloadedGroupLongClick = { sheetDownloadedGroup = it },
+                    )
+                }
+            }
+        }
+    }
+
+    sheetSeries?.let { series ->
+        val isCompleted = series.pages > 0 && series.pagesRead >= series.pages
+        val hasProgress = series.pagesRead > 0
+        val isDownloaded = series.downloadStatus == DownloadStatus.DOWNLOADED ||
+            series.downloadStatus == DownloadStatus.DOWNLOADING ||
+            series.downloadStatus == DownloadStatus.QUEUED
+
+        val actions = buildList {
+            add(
+                SheetActionItem(
+                    label = stringResource(R.string.action_sheet_open_series),
+                    icon = Icons.Default.Info,
+                    isHighlighted = true,
+                    onClick = { onOpenSeries(series.id) },
+                ),
+            )
+            add(
+                SheetActionItem(
+                    label = stringResource(
+                        if (isCompleted) R.string.action_sheet_mark_unread else R.string.action_sheet_mark_read,
+                    ),
+                    icon = if (isCompleted) Icons.Default.RemoveDone else Icons.Default.DoneAll,
+                    onClick = { onMarkSeriesRead(series.id, !isCompleted) },
+                ),
+            )
+            if (!isDownloaded) {
+                add(
+                    SheetActionItem(
+                        label = stringResource(R.string.action_sheet_download),
+                        icon = Icons.Default.Download,
+                        onClick = { onDownloadSeries(series.id) },
+                    ),
+                )
+            }
+            add(
+                SheetActionItem(
+                    label = stringResource(
+                        if (series.isWantToRead) R.string.action_sheet_want_to_read_remove else R.string.action_sheet_want_to_read_add,
+                    ),
+                    icon = if (series.isWantToRead) Icons.Default.BookmarkRemove else Icons.Default.BookmarkAdd,
+                    onClick = { onToggleWantToRead(series) },
+                ),
+            )
+            if (isDownloaded) {
+                add(
+                    SheetActionItem(
+                        label = stringResource(R.string.action_sheet_remove_download),
+                        icon = Icons.Default.DeleteOutline,
+                        isDestructive = true,
+                        onClick = { onRemoveSeriesDownload(series.id) },
+                    ),
+                )
+            }
+            if (hasProgress) {
+                add(
+                    SheetActionItem(
+                        label = stringResource(R.string.action_sheet_reset_progress),
+                        icon = Icons.Default.RestartAlt,
+                        isDestructive = true,
+                        onClick = { onResetSeriesProgress(series.id) },
+                    ),
+                )
+            }
+        }
+
+        ItemActionBottomSheet(
+            title = series.name,
+            subtitle = series.libraryName ?: pluralStringResource(
+                R.plurals.library_pages_progress,
+                series.pages,
+                series.pagesRead,
+                series.pages,
+            ),
+            actions = actions,
+            onDismiss = { sheetSeries = null },
+        )
+    }
+
+    sheetLocalComic?.let { comic ->
+        val actions = listOf(
+            SheetActionItem(
+                label = stringResource(
+                    if (comic.currentPage > 0) R.string.action_sheet_continue_reading else R.string.action_sheet_read,
+                ),
+                icon = Icons.AutoMirrored.Filled.MenuBook,
+                isHighlighted = true,
+                onClick = { onOpenLocalComic(comic.id) },
+            ),
+            SheetActionItem(
+                label = stringResource(R.string.action_sheet_delete_local),
+                icon = Icons.Default.DeleteOutline,
+                isDestructive = true,
+                onClick = { onDeleteLocalComic(comic.id) },
+            ),
+        )
+        ItemActionBottomSheet(
+            title = comic.title,
+            subtitle = pluralStringResource(R.plurals.library_pages_count, comic.pageCount, comic.pageCount),
+            actions = actions,
+            onDismiss = { sheetLocalComic = null },
+        )
+    }
+
+    sheetDownloadedGroup?.let { group ->
+        val actions = listOf(
+            SheetActionItem(
+                label = stringResource(R.string.action_sheet_open_series),
+                icon = Icons.Default.Info,
+                isHighlighted = true,
+                onClick = { onOpenSeries(group.seriesId) },
+            ),
+            SheetActionItem(
+                label = stringResource(R.string.action_sheet_remove_download),
+                icon = Icons.Default.DeleteOutline,
+                isDestructive = true,
+                onClick = { onRemoveSeriesDownload(group.seriesId) },
+            ),
+        )
+        ItemActionBottomSheet(
+            title = group.seriesName,
+            subtitle = pluralStringResource(
+                R.plurals.library_downloaded_chapters_count,
+                group.totalChapters,
+                group.downloadedChapters,
+                group.totalChapters,
+            ),
+            actions = actions,
+            onDismiss = { sheetDownloadedGroup = null },
+        )
+    }
+}
+
+@Composable
+private fun StatusBanner(
+    title: String,
+    body: String?,
+    actionLabel: String?,
+    onAction: (() -> Unit)?,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Default.CloudOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (!body.isNullOrBlank()) {
+                    Text(
+                        text = body,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                TextButton(onClick = onAction) {
+                    Text(
+                        text = actionLabel,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibrarySwitcherRow(
+    uiState: LibraryUiState,
+    onSelectLibrary: (Int?) -> Unit,
+    onSelectLocalDownloads: () -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (!uiState.showConnectServerPrompt) {
+            item(key = "all_libraries") {
+                FilterChip(
+                    selected = uiState.selectedSegment == LibrarySegment.KAVITA &&
+                        uiState.selectedLibraryId == null,
+                    onClick = { onSelectLibrary(null) },
+                    label = { Text(text = stringResource(R.string.library_all_libraries)) },
+                    colors = chipColors(),
+                )
+            }
+            items(
+                items = uiState.libraries,
+                key = { "lib_${it.id}" },
+            ) { library ->
+                FilterChip(
+                    selected = uiState.selectedSegment == LibrarySegment.KAVITA &&
+                        uiState.selectedLibraryId == library.id,
+                    onClick = { onSelectLibrary(library.id) },
+                    label = { Text(text = library.name) },
+                    colors = chipColors(),
+                )
+            }
+        }
+        item(key = "local_downloads") {
+            FilterChip(
+                selected = uiState.selectedSegment == LibrarySegment.LOCAL_DOWNLOADS,
+                onClick = onSelectLocalDownloads,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Folder,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                label = { Text(text = stringResource(R.string.library_local_downloads_tab)) },
+                colors = chipColors(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchSortFilterBar(
+    searchQuery: String,
+    sortField: SeriesSortField,
+    sortAscending: Boolean,
+    readFilter: ReadStatusFilter,
+    showKavitaControls: Boolean,
+    onSearchQueryChange: (String) -> Unit,
+    onSortFieldChange: (SeriesSortField) -> Unit,
+    onToggleSortAscending: () -> Unit,
+    onReadFilterChange: (ReadStatusFilter) -> Unit,
+) {
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchQueryChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.library_search_placeholder),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(
+                            imageVector = Icons.Default.Clear,
+                            contentDescription = stringResource(R.string.library_search_clear),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.surfaceVariant,
+                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            ),
+        )
+
+        if (showKavitaControls) {
+            Spacer(modifier = Modifier.height(6.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                item(key = "sort_dropdown") {
+                    Box {
+                        FilterChip(
+                            selected = true,
+                            onClick = { sortMenuExpanded = true },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            label = {
+                                Text(text = sortFieldLabel(sortField))
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                                selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
+                            ),
+                        )
+
+                        DropdownMenu(
+                            expanded = sortMenuExpanded,
+                            onDismissRequest = { sortMenuExpanded = false },
+                        ) {
+                            SeriesSortField.entries.forEach { field ->
+                                DropdownMenuItem(
+                                    text = { Text(text = sortFieldLabel(field)) },
+                                    onClick = {
+                                        sortMenuExpanded = false
+                                        onSortFieldChange(field)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "sort_direction") {
+                    IconButton(onClick = onToggleSortAscending) {
+                        Icon(
+                            imageVector = if (sortAscending) {
+                                Icons.Default.ArrowUpward
+                            } else {
+                                Icons.Default.ArrowDownward
+                            },
+                            contentDescription = stringResource(
+                                if (sortAscending) {
+                                    R.string.library_sort_ascending
+                                } else {
+                                    R.string.library_sort_descending
+                                },
+                            ),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+
+                items(
+                    items = ReadStatusFilter.entries,
+                    key = { "filter_${it.name}" },
+                ) { filter ->
+                    FilterChip(
+                        selected = readFilter == filter,
+                        onClick = { onReadFilterChange(filter) },
+                        label = { Text(text = readFilterLabel(filter)) },
+                        colors = chipColors(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun KavitaSeriesGrid(
+    pagedSeries: LazyPagingItems<Series>,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    onSeriesClick: (Int) -> Unit,
+    onSeriesLongClick: (Series) -> Unit,
+) {
+    val refreshState = pagedSeries.loadState.refresh
+    val refreshing = isRefreshing || (refreshState is LoadState.Loading && pagedSeries.itemCount > 0)
+
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        when {
+            refreshState is LoadState.Loading && pagedSeries.itemCount == 0 -> {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            refreshState is LoadState.Error && pagedSeries.itemCount == 0 -> {
+                EmptyOrErrorState(
+                    title = stringResource(R.string.library_error_load),
+                    body = null,
+                    actionLabel = stringResource(R.string.library_retry),
+                    onAction = { pagedSeries.retry() },
+                )
+            }
+            refreshState is LoadState.NotLoading && pagedSeries.itemCount == 0 -> {
+                EmptyOrErrorState(
+                    title = stringResource(R.string.library_kavita_empty_title),
+                    body = stringResource(R.string.library_kavita_empty_body),
+                    actionLabel = null,
+                    onAction = null,
+                )
+            }
+            else -> {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 136.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    items(
+                        count = pagedSeries.itemCount,
+                        key = { index -> pagedSeries.peek(index)?.id ?: "placeholder_$index" },
+                    ) { index ->
+                        val series = pagedSeries[index]
+                        if (series != null) {
+                            val subtitle = series.libraryName?.takeIf { it.isNotBlank() }
+                                ?: pluralStringResource(
+                                    R.plurals.library_pages_progress,
+                                    series.pages,
+                                    series.pagesRead,
+                                    series.pages,
+                                )
+                            ComicCard(
+                                title = series.name,
+                                subtitle = subtitle,
+                                coverModel = KavitaImage.SeriesCover(series.id),
+                                pages = series.pages,
+                                pagesRead = series.pagesRead,
+                                downloadStatus = series.downloadStatus,
+                                format = series.format,
+                                onClick = { onSeriesClick(series.id) },
+                                onLongClick = { onSeriesLongClick(series) },
+                            )
+                        }
+                    }
+
+                    if (pagedSeries.loadState.append is LoadState.Loading) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(28.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalAndDownloadsView(
+    localComics: List<LocalComic>,
+    downloadedSeries: List<DownloadedSeriesGroup>,
+    isImporting: Boolean,
+    onImportCbzClick: () -> Unit,
+    onOpenLocalComic: (Long) -> Unit,
+    onLocalComicLongClick: (LocalComic) -> Unit,
+    onOpenSeries: (Int) -> Unit,
+    onDownloadedGroupLongClick: (DownloadedSeriesGroup) -> Unit,
+) {
+    if (localComics.isEmpty() && downloadedSeries.isEmpty() && !isImporting) {
+        EmptyOrErrorState(
+            title = stringResource(R.string.library_local_empty_title),
+            body = stringResource(R.string.library_local_empty_body),
+            actionLabel = stringResource(R.string.library_import_cbz),
+            onAction = onImportCbzClick,
+        )
+        return
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 136.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (isImporting) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+
+        if (localComics.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "header_local_comics") {
+                Text(
+                    text = stringResource(R.string.library_local_comics_section),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            items(
+                items = localComics,
+                key = { "local_${it.id}" },
+            ) { comic ->
+                val pagesRead = if (comic.currentPage > 0) {
+                    (comic.currentPage + 1).coerceAtMost(comic.pageCount)
+                } else {
+                    0
+                }
+                ComicCard(
+                    title = comic.title,
+                    subtitle = if (comic.currentPage > 0) {
+                        pluralStringResource(R.plurals.library_pages_progress, comic.pageCount, pagesRead, comic.pageCount)
+                    } else {
+                        pluralStringResource(R.plurals.library_pages_count, comic.pageCount, comic.pageCount)
+                    },
+                    coverModel = comic.coverCachePath?.let { File(it) },
+                    pages = comic.pageCount,
+                    pagesRead = pagesRead,
+                    downloadStatus = DownloadStatus.DOWNLOADED,
+                    onClick = { onOpenLocalComic(comic.id) },
+                    onLongClick = { onLocalComicLongClick(comic) },
+                )
+            }
+        }
+
+        if (downloadedSeries.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "header_downloaded_series") {
+                Text(
+                    text = stringResource(R.string.library_downloaded_series_section),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = if (localComics.isNotEmpty()) 8.dp else 0.dp),
+                )
+            }
+            items(
+                items = downloadedSeries,
+                span = { GridItemSpan(maxLineSpan) },
+                key = { "dl_series_${it.seriesId}" },
+            ) { group ->
+                DownloadedSeriesRow(
+                    group = group,
+                    onClick = { onOpenSeries(group.seriesId) },
+                    onLongClick = { onDownloadedGroupLongClick(group) },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DownloadedSeriesRow(
+    group: DownloadedSeriesGroup,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CoverArtwork(
+                model = KavitaImage.SeriesCover(group.seriesId),
+                title = group.seriesName,
+                contentDescription = group.seriesName,
+                fallbackFontSize = 24.sp,
+                modifier = Modifier
+                    .size(width = 52.dp, height = 78.dp)
+                    .clip(RoundedCornerShape(10.dp)),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = group.seriesName,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.library_downloaded_chapters_count,
+                        group.totalChapters,
+                        group.downloadedChapters,
+                        group.totalChapters,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                val sizeMb = group.totalBytes / (1024f * 1024f)
+                Text(
+                    text = stringResource(R.string.library_size_mb, sizeMb),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LibraryColors.TextMuted,
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            when (group.status) {
+                DownloadStatus.DOWNLOADED -> Icon(
+                    imageVector = Icons.Default.OfflinePin,
+                    contentDescription = stringResource(R.string.library_downloaded_cd),
+                    tint = LibraryColors.OfflineGreen,
+                )
+                DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                else -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyOrErrorState(
+    title: String,
+    body: String?,
+    actionLabel: String?,
+    onAction: (() -> Unit)?,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+        )
+        if (!body.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (!actionLabel.isNullOrBlank() && onAction != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(onClick = onAction) {
+                Text(text = actionLabel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun chipColors() = FilterChipDefaults.filterChipColors(
+    containerColor = MaterialTheme.colorScheme.surface,
+    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f),
+    selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+    selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
+)
+
+@Composable
+private fun sortFieldLabel(field: SeriesSortField): String = when (field) {
+    SeriesSortField.SORT_NAME -> stringResource(R.string.library_sort_name)
+    SeriesSortField.CREATED_DATE -> stringResource(R.string.library_sort_created)
+    SeriesSortField.LAST_MODIFIED_DATE -> stringResource(R.string.library_sort_last_modified)
+    SeriesSortField.LAST_CHAPTER_ADDED -> stringResource(R.string.library_sort_last_chapter_added)
+    SeriesSortField.TIME_TO_READ -> stringResource(R.string.library_sort_time_to_read)
+    SeriesSortField.RELEASE_YEAR -> stringResource(R.string.library_sort_release_year)
+    SeriesSortField.READ_PROGRESS -> stringResource(R.string.library_sort_read_progress)
+}
+
+@Composable
+private fun readFilterLabel(filter: ReadStatusFilter): String = when (filter) {
+    ReadStatusFilter.ALL -> stringResource(R.string.library_filter_all)
+    ReadStatusFilter.UNREAD -> stringResource(R.string.library_filter_unread)
+    ReadStatusFilter.IN_PROGRESS -> stringResource(R.string.library_filter_in_progress)
+    ReadStatusFilter.COMPLETED -> stringResource(R.string.library_filter_completed)
+}

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_brand_title">Rune Reader</string>
+    <string name="login_title">Sign in to Kavita</string>
+    <string name="login_reauth_title">Session Expired</string>
+    <string name="login_subtitle">Sign in to your self-hosted Kavita server to sync your library and reading progress.</string>
+    <string name="login_reauth_subtitle">Your Kavita session has expired. Sign in again to resume syncing, or continue reading offline.</string>
+
+    <string name="login_server_url_label">Server URL</string>
+    <string name="login_server_url_placeholder">https://kavita.example.com</string>
+    <string name="login_server_url_normalized_hint">Will connect to %1$s</string>
+    <string name="login_username_label">Username</string>
+    <string name="login_username_placeholder">Enter your username</string>
+    <string name="login_password_label">Password</string>
+    <string name="login_password_placeholder">Enter your password</string>
+
+    <string name="login_cd_brand_icon">Rune Reader</string>
+    <string name="login_cd_server_icon">Server URL</string>
+    <string name="login_cd_username_icon">Username</string>
+    <string name="login_cd_password_icon">Password</string>
+    <string name="login_cd_show_password">Show password</string>
+    <string name="login_cd_hide_password">Hide password</string>
+    <string name="login_cd_navigate_back">Back</string>
+    <string name="login_cd_error_icon">Error</string>
+
+    <string name="login_connect_button">Connect to Kavita</string>
+    <string name="login_reconnect_button">Reconnect to Kavita</string>
+    <string name="login_connecting_button">Connecting…</string>
+    <string name="login_or_divider">or</string>
+    <string name="login_use_local_only_button">Use Local Only</string>
+    <string name="login_use_local_only_hint">Read local CBZ files from your device without a Kavita server. You can connect later in Settings.</string>
+    <string name="login_continue_offline_button">Continue Offline</string>
+    <string name="login_continue_offline_hint">Keep reading downloaded chapters and local CBZ files without signing in.</string>
+
+    <string name="login_error_server_url_empty">Enter your Kavita server URL</string>
+    <string name="login_error_server_url_whitespace">Server URL cannot contain spaces</string>
+    <string name="login_error_server_url_scheme">Server URL must use http:// or https://</string>
+    <string name="login_error_server_url_port">Server port must be between 1 and 65535</string>
+    <string name="login_error_server_url_invalid">Enter a valid server URL or IP address</string>
+    <string name="login_error_username_empty">Enter your username</string>
+    <string name="login_error_password_empty">Enter your password</string>
+    <string name="login_error_invalid_credentials">Invalid username or password. Please check your credentials and try again.</string>
+    <string name="login_error_server_not_found">Kavita login endpoint was not found at this URL. Check your server address or subpath.</string>
+    <string name="login_error_server_error">The Kavita server returned an unexpected error. Please try again shortly.</string>
+    <string name="login_error_host_unreachable">Could not resolve server host. Check the server address and your network connection.</string>
+    <string name="login_error_connection_refused">Connection refused by the server. Verify the host, port, and that Kavita is running.</string>
+    <string name="login_error_timeout">Connection timed out while reaching the Kavita server.</string>
+    <string name="login_error_ssl">SSL/TLS handshake failed. Check your server certificate or try http:// on a trusted LAN.</string>
+    <string name="login_error_network">Unable to reach the server. Check your internet or local network connection.</string>
+    <string name="login_error_generic">Unable to connect to Kavita. Check your server URL and credentials.</string>
+</resources>

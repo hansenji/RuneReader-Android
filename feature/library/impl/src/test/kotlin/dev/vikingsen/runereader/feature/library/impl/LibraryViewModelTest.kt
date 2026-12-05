@@ -1,0 +1,264 @@
+package dev.vikingsen.runereader.feature.library.impl
+
+import androidx.paging.PagingData
+import dev.vikingsen.runereader.core.model.AppPreferences
+import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.DownloadStatus
+import dev.vikingsen.runereader.core.model.Library
+import dev.vikingsen.runereader.core.model.LibraryType
+import dev.vikingsen.runereader.core.model.LocalComic
+import dev.vikingsen.runereader.core.model.PinnedChapterSummary
+import dev.vikingsen.runereader.core.model.ReadStatusFilter
+import dev.vikingsen.runereader.core.model.Series
+import dev.vikingsen.runereader.core.model.SeriesSortField
+import dev.vikingsen.runereader.domain.network.NetworkMonitor
+import dev.vikingsen.runereader.domain.repository.AuthRepository
+import dev.vikingsen.runereader.domain.repository.LibraryRepository
+import dev.vikingsen.runereader.domain.repository.LocalComicRepository
+import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.domain.repository.SettingsRepository
+import dev.vikingsen.runereader.feature.library.impl.ui.LibraryEvent
+import dev.vikingsen.runereader.feature.library.impl.ui.LibrarySegment
+import dev.vikingsen.runereader.feature.library.impl.ui.LibraryViewModel
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LibraryViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
+
+    private val authStateFlow = MutableStateFlow<AuthState>(
+        AuthState.Authenticated(serverUrl = "https://example.com", username = "reader"),
+    )
+    private val librariesFlow = MutableStateFlow(
+        listOf(
+            Library(id = 1, name = "Manga", type = LibraryType.MANGA),
+            Library(id = 2, name = "Comics", type = LibraryType.COMIC),
+        ),
+    )
+    private val localComicsFlow = MutableStateFlow(
+        listOf(
+            LocalComic(
+                id = 10L,
+                uri = "file:///local/vol1.cbz",
+                title = "Sample CBZ",
+                pageCount = 24,
+                lastOpenedAtEpochMs = 100L,
+                createdAtEpochMs = 50L,
+            ),
+        ),
+    )
+    private val pinnedChaptersFlow = MutableStateFlow(
+        listOf(
+            PinnedChapterSummary(
+                chapterId = 101,
+                seriesId = 5,
+                volumeId = 50,
+                seriesName = "Downloaded Series",
+                chapterTitle = "Ch. 1",
+                totalPages = 20,
+                downloadedPages = 20,
+                totalBytes = 1024L * 1024L,
+                status = DownloadStatus.DOWNLOADED,
+            ),
+        ),
+    )
+    private val prefsFlow = MutableStateFlow(AppPreferences())
+    private val isOnlineFlow = MutableStateFlow(true)
+
+    private fun createViewModel(
+        initialShowLocalTab: Boolean = false,
+        authRepository: AuthRepository = mockk(relaxed = true),
+        libraryRepository: LibraryRepository = mockk(relaxed = true),
+        localComicRepository: LocalComicRepository = mockk(relaxed = true),
+        offlineRepository: OfflineRepository = mockk(relaxed = true),
+        settingsRepository: SettingsRepository = mockk(relaxed = true),
+        networkMonitor: NetworkMonitor = mockk(relaxed = true),
+    ): LibraryViewModel {
+        every { authRepository.authState } returns authStateFlow
+        every { libraryRepository.observeLibraries() } returns librariesFlow
+        coEvery { libraryRepository.refreshLibraries() } returns Result.success(librariesFlow.value)
+        every {
+            libraryRepository.observePagedSeries(any(), any(), any(), any(), any())
+        } returns MutableStateFlow(PagingData.empty())
+        every { localComicRepository.observeLocalComics() } returns localComicsFlow
+        every { offlineRepository.observePinnedChapters() } returns pinnedChaptersFlow
+        every { settingsRepository.observePreferences() } returns prefsFlow
+        coEvery { settingsRepository.updatePreferences(any()) } coAnswers {
+            val transform = firstArg<(AppPreferences) -> AppPreferences>()
+            prefsFlow.value = transform(prefsFlow.value)
+        }
+        every { networkMonitor.isOnline } returns isOnlineFlow
+
+        return LibraryViewModel(
+            initialShowLocalTab = initialShowLocalTab,
+            authRepository = authRepository,
+            libraryRepository = libraryRepository,
+            localComicRepository = localComicRepository,
+            offlineRepository = offlineRepository,
+            settingsRepository = settingsRepository,
+            networkMonitor = networkMonitor,
+        )
+    }
+
+    @Test
+    fun `local only auth state defaults to local downloads segment and shows connect prompt`() = runTest {
+        authStateFlow.value = AuthState.LocalOnly
+        val viewModel = createViewModel(initialShowLocalTab = false)
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(LibrarySegment.LOCAL_DOWNLOADS, state.selectedSegment)
+        assertTrue(state.showConnectServerPrompt)
+        assertEquals(1, state.localComics.size)
+        assertEquals(1, state.downloadedSeries.size)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `initialShowLocalTab defaults to local downloads even when authenticated`() = runTest {
+        val viewModel = createViewModel(initialShowLocalTab = true)
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(LibrarySegment.LOCAL_DOWNLOADS, state.selectedSegment)
+        assertFalse(state.showConnectServerPrompt)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `selectLibrary updates preferences and switches back to kavita segment`() = runTest {
+        val viewModel = createViewModel(initialShowLocalTab = true)
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        viewModel.selectLibrary(2)
+        advanceUntilIdle()
+
+        assertEquals(LibrarySegment.KAVITA, viewModel.uiState.value.selectedSegment)
+        assertEquals(2, viewModel.uiState.value.selectedLibraryId)
+        assertEquals(2, prefsFlow.value.selectedLibraryId)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `filter sort and search update paging query parameters`() = runTest {
+        val libraryRepository: LibraryRepository = mockk(relaxed = true)
+        val viewModel = createViewModel(libraryRepository = libraryRepository)
+
+        val uiJob = launch { viewModel.uiState.collect {} }
+        val pagingJob = launch { viewModel.pagedSeries.collect {} }
+        advanceUntilIdle()
+
+        viewModel.updateSortField(SeriesSortField.LAST_MODIFIED_DATE)
+        viewModel.toggleSortAscending()
+        viewModel.updateReadFilter(ReadStatusFilter.IN_PROGRESS)
+        viewModel.updateSearchQuery("one piece")
+        advanceTimeBy(300)
+        advanceUntilIdle()
+
+        verify {
+            libraryRepository.observePagedSeries(
+                libraryId = null,
+                query = "one piece",
+                sortField = SeriesSortField.LAST_MODIFIED_DATE,
+                ascending = false,
+                readFilter = ReadStatusFilter.IN_PROGRESS,
+            )
+        }
+        uiJob.cancel()
+        pagingJob.cancel()
+    }
+
+    @Test
+    fun `importLocalComic emits ImportSuccess on success and ImportFailed on failure`() = runTest {
+        val localComicRepository: LocalComicRepository = mockk(relaxed = true)
+        val imported = LocalComic(
+            id = 42L,
+            uri = "file:///local/new.cbz",
+            title = "New Comic",
+            pageCount = 18,
+            lastOpenedAtEpochMs = 200L,
+            createdAtEpochMs = 200L,
+        )
+        coEvery { localComicRepository.importFromUri("content://cbz/1", false) } returns Result.success(imported)
+        coEvery { localComicRepository.importFromUri("content://cbz/bad", false) } returns Result.failure(IllegalStateException("corrupt"))
+
+        val viewModel = createViewModel(localComicRepository = localComicRepository)
+        val events = mutableListOf<LibraryEvent>()
+        val eventJob = launch { viewModel.events.collect { events.add(it) } }
+        advanceUntilIdle()
+
+        viewModel.importLocalComic("content://cbz/1")
+        advanceUntilIdle()
+        viewModel.importLocalComic("content://cbz/bad")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(LibraryEvent.ImportSuccess("New Comic"), LibraryEvent.ImportFailed),
+            events,
+        )
+        coVerify { localComicRepository.importFromUri("content://cbz/1", false) }
+        coVerify { localComicRepository.importFromUri("content://cbz/bad", false) }
+        eventJob.cancel()
+    }
+
+    @Test
+    fun `series actions delegate to library and offline repositories`() = runTest {
+        val libraryRepository: LibraryRepository = mockk(relaxed = true)
+        val offlineRepository: OfflineRepository = mockk(relaxed = true)
+        coEvery { libraryRepository.setWantToRead(any(), any()) } returns Result.success(Unit)
+        coEvery { libraryRepository.markSeriesRead(any(), any()) } returns Result.success(Unit)
+        coEvery { libraryRepository.resetProgress(any(), any(), any()) } returns Result.success(Unit)
+        coEvery { offlineRepository.pinSeries(any()) } returns Result.success(Unit)
+
+        val viewModel = createViewModel(
+            libraryRepository = libraryRepository,
+            offlineRepository = offlineRepository,
+        )
+        val series = Series(
+            id = 99,
+            libraryId = 1,
+            name = "Test Series",
+            format = ContentFormat.ARCHIVE,
+            pages = 100,
+            pagesRead = 20,
+            isWantToRead = false,
+        )
+
+        viewModel.toggleWantToRead(series)
+        viewModel.markSeriesRead(99, true)
+        viewModel.downloadSeries(99)
+        viewModel.removeSeriesDownload(99)
+        viewModel.resetSeriesProgress(99)
+        viewModel.deleteLocalComic(10L)
+        advanceUntilIdle()
+
+        coVerify { libraryRepository.setWantToRead(99, true) }
+        coVerify { libraryRepository.markSeriesRead(99, true) }
+        coVerify { offlineRepository.pinSeries(99) }
+        coVerify { offlineRepository.removeSeriesDownload(99) }
+        coVerify { libraryRepository.resetProgress(seriesId = 99, volumeId = null, chapterId = null) }
+    }
+}

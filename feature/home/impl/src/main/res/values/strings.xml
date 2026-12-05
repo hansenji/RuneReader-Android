@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_title">Home</string>
+    <string name="home_settings_cd">Open settings</string>
+    <string name="home_offline_banner">You are offline. Showing cached and downloaded content.</string>
+    <string name="home_session_expired_banner">Your Kavita session has expired. Sign in again to refresh your library.</string>
+    <string name="home_session_expired_action">Sign In</string>
+    <string name="home_local_only_banner_title">Local-Only Mode</string>
+    <string name="home_local_only_banner_body">Connect a Kavita server in Settings to sync your manga and comics across devices.</string>
+    <string name="home_local_only_banner_action">Settings</string>
+    <string name="home_section_on_deck">On Deck</string>
+    <string name="home_section_recently_updated">Recently Updated</string>
+    <string name="home_section_recently_added">Recently Added</string>
+    <string name="home_section_want_to_read">Want to Read</string>
+    <string name="home_section_reading_lists">Reading Lists</string>
+    <string name="home_section_collections">Collections</string>
+    <string name="home_section_local_comics">Recently Opened</string>
+    <string name="home_error_title">Could not load your home feed</string>
+    <string name="home_error_subtitle">Check your connection or server status and try again.</string>
+    <string name="home_retry">Retry</string>
+    <string name="home_empty_connected_title">Nothing on deck yet</string>
+    <string name="home_empty_connected_subtitle">Start reading a series from your Library or import a local CBZ comic.</string>
+    <string name="home_empty_local_title">No local comics opened yet</string>
+    <string name="home_empty_local_subtitle">Import a CBZ file from the Library tab or open one from your device files.</string>
+    <string name="card_completed_cd">Completed</string>
+    <string name="card_downloaded_cd">Downloaded for offline reading</string>
+    <string name="card_format_epub">EPUB</string>
+    <string name="card_format_pdf">PDF</string>
+    <string name="card_progress_pages">%1$d / %2$d pages</string>
+    <string name="card_total_pages">%1$d pages</string>
+    <string name="card_page_of_total">Page %1$d / %2$d</string>
+    <string name="card_collection_series_count">%1$d series</string>
+    <string name="card_reading_list_item_count">%1$d items</string>
+</resources>

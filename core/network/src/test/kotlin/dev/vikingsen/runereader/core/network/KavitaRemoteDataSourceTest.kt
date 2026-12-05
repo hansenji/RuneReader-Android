@@ -1,0 +1,457 @@
+package dev.vikingsen.runereader.core.network
+
+import dev.vikingsen.runereader.core.model.AppPreferences
+import dev.vikingsen.runereader.core.network.dto.FilterStatementDto
+import dev.vikingsen.runereader.core.network.dto.FilterV2Dto
+import dev.vikingsen.runereader.core.network.dto.KavitaFilterConstants
+import dev.vikingsen.runereader.core.network.dto.MarkMultipleDto
+import dev.vikingsen.runereader.core.network.dto.ProgressDto
+import dev.vikingsen.runereader.core.preferences.SecureTokens
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.logging.LogLevel
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
+import io.ktor.http.headersOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class KavitaRemoteDataSourceTest {
+
+    private val json = createKavitaJson()
+    private val validJwt = createTestJwt(iatEpochSeconds = 1_000L, expEpochSeconds = 10_000L)
+
+    @Test
+    fun `login and connectivity check target candidate baseUrl directly`() = runTest {
+        val prefs = FakePreferencesManager(AppPreferences(serverUrl = "https://stale.example"))
+        val tokenStorage = FakeTokenStorage()
+        val authBus = AuthEventBus()
+
+        val requestedUrls = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            requestedUrls.add(request.url.toString())
+            when {
+                request.url.encodedPath.endsWith("/api/Server/server-info-slim") -> {
+                    respond(
+                        content = """{"installId":"abc","kavitaVersion":"0.8.4.0","isDocker":true}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+                request.url.encodedPath.endsWith("/api/Account/login") -> {
+                    val bodyText = (request.body as TextContent).text
+                    assertTrue(bodyText.contains(""""username":"alice""""))
+                    assertTrue(bodyText.contains("\"apiKey\":\"\""))
+                    respond(
+                        content = """
+                            {
+                              "username": "alice",
+                              "email": "alice@example.com",
+                              "token": "$validJwt",
+                              "refreshToken": "ref-123",
+                              "apiKey": "key-123",
+                              "kavitaVersion": "0.8.4.0"
+                            }
+                        """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+                else -> respond("Not found", HttpStatusCode.NotFound)
+            }
+        }
+
+        val client = HttpClientFactory(
+            json = json,
+            tokenStorage = tokenStorage,
+            preferencesManager = prefs,
+            authEventBus = authBus,
+            nowEpochSeconds = { 1_500L },
+        ).create(engine = engine, logLevel = LogLevel.NONE)
+
+        val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
+
+        val info = remote.checkServerConnectivity("http://192.168.1.50:5000/")
+        assertEquals("0.8.4.0", info.kavitaVersion)
+        assertTrue(info.isDocker)
+
+        val user = remote.login("https://candidate.example/kavita/", "alice", "secret-pass")
+        assertEquals("alice", user.username)
+        assertEquals(validJwt, user.token)
+        assertEquals("ref-123", user.refreshToken)
+        assertEquals("key-123", user.apiKey)
+
+        assertEquals(
+            listOf(
+                "http://192.168.1.50:5000/api/Server/server-info-slim",
+                "https://candidate.example/kavita/api/Account/login",
+            ),
+            requestedUrls,
+        )
+    }
+
+    @Test
+    fun `FilterV2Dto serializes defaults and getSeriesAllV2 parses Pagination header`() = runTest {
+        val defaultFilter = FilterV2Dto(
+            statements = listOf(
+                FilterStatementDto(
+                    comparison = KavitaFilterConstants.COMPARISON_EQUAL,
+                    field = KavitaFilterConstants.FIELD_LIBRARIES,
+                    value = "3",
+                ),
+            ),
+        )
+        val encoded = json.encodeToString(defaultFilter)
+        val root = json.parseToJsonElement(encoded) as JsonObject
+        assertEquals(0, root["id"]?.jsonPrimitive?.int)
+        assertEquals(0, root["combination"]?.jsonPrimitive?.int)
+        assertEquals(0, root["limitTo"]?.jsonPrimitive?.int)
+        assertEquals(1, root["sortOptions"]?.jsonObject?.get("sortField")?.jsonPrimitive?.int)
+        assertEquals(true, root["sortOptions"]?.jsonObject?.get("isAscending")?.jsonPrimitive?.boolean)
+
+        val prefs = FakePreferencesManager(AppPreferences(serverUrl = "https://kavita.example"))
+        val tokenStorage = FakeTokenStorage(SecureTokens(accessToken = validJwt, refreshToken = "r", apiKey = "k"))
+        val authBus = AuthEventBus()
+
+        var capturedQueryParams: Map<String, List<String>>? = null
+        var capturedBodyText = ""
+
+        val engine = MockEngine { request ->
+            capturedQueryParams = request.url.parameters.entries().associate { it.key to it.value }
+            capturedBodyText = (request.body as TextContent).text
+            respond(
+                content = """
+                    [
+                      {
+                        "id": 42,
+                        "name": "Dune",
+                        "localizedName": "Dune",
+                        "sortName": "Dune",
+                        "pages": 120,
+                        "pagesRead": 30,
+                        "libraryId": 3,
+                        "libraryName": "Comics",
+                        "format": 1,
+                        "wantToRead": true
+                      }
+                    ]
+                """.trimIndent(),
+                status = HttpStatusCode.OK,
+                headers = headersOf(
+                    HttpHeaders.ContentType to listOf(ContentType.Application.Json.toString()),
+                    "Pagination" to listOf("""{"currentPage":2,"itemsPerPage":20,"totalItems":45,"totalPages":3}"""),
+                ),
+            )
+        }
+
+        val client = HttpClientFactory(
+            json = json,
+            tokenStorage = tokenStorage,
+            preferencesManager = prefs,
+            authEventBus = authBus,
+            nowEpochSeconds = { 1_500L },
+        ).create(engine = engine, logLevel = LogLevel.NONE)
+
+        val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
+        val page = remote.getSeriesAllV2(pageNumber = 2, pageSize = 20, filter = defaultFilter)
+
+        assertFalse(capturedQueryParams?.containsKey("libraryId") == true)
+        assertFalse(capturedQueryParams?.containsKey("context") == true)
+        assertEquals(listOf("2"), capturedQueryParams?.get("pageNumber"))
+        assertEquals(listOf("20"), capturedQueryParams?.get("pageSize"))
+        assertTrue(capturedBodyText.contains(""""combination":0"""))
+        assertTrue(capturedBodyText.contains(""""limitTo":0"""))
+
+        assertEquals(1, page.items.size)
+        assertEquals(42, page.items.first().id)
+        assertEquals("Dune", page.items.first().name)
+        assertEquals(2, page.pagination.currentPage)
+        assertEquals(20, page.pagination.itemsPerPage)
+        assertEquals(45, page.pagination.totalItems)
+        assertEquals(3, page.pagination.totalPages)
+    }
+
+    @Test
+    fun `chapter-info and progress deserialization preserves dimensions doublePairs and lastModifiedUtc`() = runTest {
+        val prefs = FakePreferencesManager(AppPreferences(serverUrl = "https://kavita.example"))
+        val tokenStorage = FakeTokenStorage(SecureTokens(accessToken = validJwt, refreshToken = "r", apiKey = "k"))
+        val authBus = AuthEventBus()
+
+        val engine = MockEngine { request ->
+            when {
+                request.url.encodedPath.endsWith("/api/Reader/chapter-info") -> {
+                    assertEquals("101", request.url.parameters["chapterId"])
+                    assertEquals("true", request.url.parameters["includeDimensions"])
+                    respond(
+                        content = """
+                            {
+                              "chapterNumber": "12",
+                              "volumeNumber": "2",
+                              "volumeId": 10,
+                              "seriesName": "Saga",
+                              "seriesFormat": 1,
+                              "seriesId": 5,
+                              "libraryId": 1,
+                              "libraryType": 1,
+                              "chapterTitle": "Issue 12",
+                              "pages": 24,
+                              "fileName": "saga_12.cbz",
+                              "isSpecial": false,
+                              "pageDimensions": [
+                                {"width": 1200, "height": 1800, "pageNumber": 0, "isWide": false},
+                                {"width": 2400, "height": 1800, "pageNumber": 1, "isWide": true}
+                              ],
+                              "doublePairs": {"0": 0, "2": 3}
+                            }
+                        """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+                request.url.encodedPath.endsWith("/api/Reader/get-progress") -> {
+                    respond(
+                        content = """
+                            {
+                              "chapterId": 101,
+                              "pageNum": 14,
+                              "volumeId": 10,
+                              "seriesId": 5,
+                              "libraryId": 1,
+                              "bookScrollId": null,
+                              "lastModifiedUtc": "2026-05-01T12:34:56.789Z"
+                            }
+                        """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+                else -> respond("Not found", HttpStatusCode.NotFound)
+            }
+        }
+
+        val client = HttpClientFactory(
+            json = json,
+            tokenStorage = tokenStorage,
+            preferencesManager = prefs,
+            authEventBus = authBus,
+            nowEpochSeconds = { 1_500L },
+        ).create(engine = engine, logLevel = LogLevel.NONE)
+
+        val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
+
+        val info = remote.getChapterInfo(101, includeDimensions = true)
+        assertEquals("Saga", info.seriesName)
+        assertEquals(24, info.pages)
+        assertEquals(2, info.pageDimensions?.size)
+        assertEquals(true, info.pageDimensions?.get(1)?.isWide)
+        assertEquals(mapOf("0" to 0, "2" to 3), info.doublePairs)
+
+        val progress = remote.getProgress(101)
+        assertEquals(101, progress.chapterId)
+        assertEquals(14, progress.pageNum)
+        assertEquals("2026-05-01T12:34:56.789Z", progress.lastModifiedUtc)
+    }
+
+    @Test
+    fun `reader image, next-prev chapter, progress save, and mark multiple endpoints work cleanly`() = runTest {
+        val prefs = FakePreferencesManager(AppPreferences(serverUrl = "https://kavita.example"))
+        val tokenStorage = FakeTokenStorage(SecureTokens(accessToken = validJwt, refreshToken = "r", apiKey = "api-secret"))
+        val authBus = AuthEventBus()
+        val imageBytes = byteArrayOf(1, 2, 3, 4, 5)
+        val thumbBytes = byteArrayOf(9, 8, 7)
+
+        val engine = MockEngine { request ->
+            when {
+                request.url.encodedPath.endsWith("/api/Reader/image") -> {
+                    assertEquals("api-secret", request.url.parameters["apiKey"])
+                    assertEquals("false", request.url.parameters["extractPdf"])
+                    respond(content = imageBytes, status = HttpStatusCode.OK)
+                }
+                request.url.encodedPath.endsWith("/api/Reader/thumbnail") -> {
+                    assertEquals("api-secret", request.url.parameters["apiKey"])
+                    respond(content = thumbBytes, status = HttpStatusCode.OK)
+                }
+                request.url.encodedPath.endsWith("/api/Reader/next-chapter") -> respond("102", HttpStatusCode.OK)
+                request.url.encodedPath.endsWith("/api/Reader/prev-chapter") -> respond("-1", HttpStatusCode.OK)
+                request.url.encodedPath.endsWith("/api/Reader/progress") && request.method == HttpMethod.Post -> {
+                    respond("", HttpStatusCode.OK)
+                }
+                request.url.encodedPath.endsWith("/api/Reader/mark-multiple-read") -> {
+                    respond("", HttpStatusCode.OK)
+                }
+                else -> respond("Not found", HttpStatusCode.NotFound)
+            }
+        }
+
+        val client = HttpClientFactory(
+            json = json,
+            tokenStorage = tokenStorage,
+            preferencesManager = prefs,
+            authEventBus = authBus,
+            nowEpochSeconds = { 1_500L },
+        ).create(engine = engine, logLevel = LogLevel.NONE)
+
+        val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
+
+        assertArrayEquals(imageBytes, remote.getReaderImage(101, 0))
+        assertArrayEquals(thumbBytes, remote.getReaderThumbnail(101, 0))
+        assertEquals(102, remote.getNextChapter(5, 10, 101))
+        assertEquals(-1, remote.getPrevChapter(5, 10, 101))
+        remote.saveProgress(ProgressDto(chapterId = 101, pageNum = 5, volumeId = 10, seriesId = 5, libraryId = 1))
+        remote.markMultipleRead(MarkMultipleDto(seriesId = 5, volumeIds = listOf(10)))
+    }
+
+    @Test(expected = UnauthenticatedException::class)
+    fun `authenticated endpoints gate on non-null accessToken`() = runTest {
+        val prefs = FakePreferencesManager(AppPreferences(serverUrl = "https://kavita.example"))
+        val tokenStorage = FakeTokenStorage(SecureTokens(accessToken = null, refreshToken = null, apiKey = "k"))
+        val authBus = AuthEventBus()
+
+        val engine = MockEngine { error("Network should not be called when accessToken is null") }
+        val client = HttpClientFactory(
+            json = json,
+            tokenStorage = tokenStorage,
+            preferencesManager = prefs,
+            authEventBus = authBus,
+        ).create(engine = engine, logLevel = LogLevel.NONE)
+
+        val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
+        remote.getLibraries()
+    }
+
+    @Test
+    fun `login follows 301 redirect preserving POST method body and sets resolvedBaseUrl`() = runTest {
+        val prefs = FakePreferencesManager()
+        val tokenStorage = FakeTokenStorage()
+        val authBus = AuthEventBus()
+
+        val observedMethodsAndUrls = mutableListOf<Pair<HttpMethod, String>>()
+        val engine = MockEngine { request ->
+            observedMethodsAndUrls.add(request.method to request.url.toString())
+            val bodyText = (request.body as TextContent).text
+            assertTrue(bodyText.contains(""""username":"alice""""))
+            assertTrue(bodyText.contains(""""password":"secret""""))
+
+            if (request.url.protocol.name == "http") {
+                respond(
+                    content = "",
+                    status = HttpStatusCode.MovedPermanently,
+                    headers = headersOf(HttpHeaders.Location, "https://kavita.example/sub/api/Account/login"),
+                )
+            } else {
+                respond(
+                    content = """
+                        {
+                          "username": "alice",
+                          "token": "$validJwt",
+                          "refreshToken": "ref-1",
+                          "apiKey": "key-1",
+                          "kavitaVersion": "0.9.1.4"
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+            }
+        }
+
+        val client = HttpClientFactory(
+            json = json,
+            tokenStorage = tokenStorage,
+            preferencesManager = prefs,
+            authEventBus = authBus,
+            nowEpochSeconds = { 1_500L },
+        ).create(engine = engine, logLevel = LogLevel.NONE)
+
+        val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
+        val user = remote.login("http://kavita.example/sub", "alice", "secret")
+
+        assertEquals("https://kavita.example/sub", user.resolvedBaseUrl)
+        assertEquals("alice", user.username)
+        assertEquals(
+            listOf(
+                HttpMethod.Post to "http://kavita.example/sub/api/Account/login",
+                HttpMethod.Post to "https://kavita.example/sub/api/Account/login",
+            ),
+            observedMethodsAndUrls,
+        )
+    }
+
+    @Test
+    fun `KavitaFilterConstants match Kavita 0_9_1_4 ComparisonProfile values`() {
+        assertEquals(0, KavitaFilterConstants.COMPARISON_EQUAL)
+        assertEquals(1, KavitaFilterConstants.COMPARISON_GREATER_THAN)
+        assertEquals(2, KavitaFilterConstants.COMPARISON_GREATER_THAN_EQUAL)
+        assertEquals(3, KavitaFilterConstants.COMPARISON_LESS_THAN)
+        assertEquals(4, KavitaFilterConstants.COMPARISON_LESS_THAN_EQUAL)
+        assertEquals(5, KavitaFilterConstants.COMPARISON_CONTAINS)
+        assertEquals(6, KavitaFilterConstants.COMPARISON_MUST_CONTAINS)
+        assertEquals(7, KavitaFilterConstants.COMPARISON_MATCHES)
+        assertEquals(8, KavitaFilterConstants.COMPARISON_NOT_CONTAINS)
+    }
+
+    @Test
+    fun `getRecentlyUpdatedSeries decodes RecentlyUpdatedSeriesDto payload and maps to SeriesDto`() = runTest {
+        val prefs = FakePreferencesManager(AppPreferences(serverUrl = "https://kavita.example"))
+        val tokenStorage = FakeTokenStorage(SecureTokens(accessToken = validJwt, refreshToken = "r", apiKey = "k"))
+        val authBus = AuthEventBus()
+
+        val engine = MockEngine { request ->
+            assertEquals(HttpMethod.Post, request.method)
+            assertTrue(request.url.encodedPath.endsWith("/api/Series/recently-updated-series"))
+            respond(
+                content = """
+                    [
+                      {
+                        "chapterId": 99,
+                        "count": 3,
+                        "created": "2026-12-01T10:00:00Z",
+                        "format": 1,
+                        "id": 500,
+                        "libraryId": 2,
+                        "libraryType": 1,
+                        "localizedSeriesName": "Localized Saga",
+                        "seriesId": 42,
+                        "seriesName": "Saga",
+                        "volumeId": 10
+                      }
+                    ]
+                """.trimIndent(),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+            )
+        }
+
+        val client = HttpClientFactory(
+            json = json,
+            tokenStorage = tokenStorage,
+            preferencesManager = prefs,
+            authEventBus = authBus,
+            nowEpochSeconds = { 1_500L },
+        ).create(engine = engine, logLevel = LogLevel.NONE)
+
+        val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
+        val result = remote.getRecentlyUpdatedSeries(pageNumber = 1, pageSize = 20)
+
+        assertEquals(1, result.size)
+        val series = result.first()
+        assertEquals(42, series.id)
+        assertEquals(2, series.libraryId)
+        assertEquals("Saga", series.name)
+        assertEquals("Localized Saga", series.localizedName)
+        assertEquals(1, series.format)
+        assertEquals("2026-12-01T10:00:00Z", series.created)
+    }
+}

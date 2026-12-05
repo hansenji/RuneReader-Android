@@ -1,0 +1,255 @@
+package dev.vikingsen.runereader.feature.library.impl
+
+import dev.vikingsen.runereader.core.model.Chapter
+import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.DownloadStatus
+import dev.vikingsen.runereader.core.model.PinnedChapterSummary
+import dev.vikingsen.runereader.core.model.Series
+import dev.vikingsen.runereader.core.model.Volume
+import dev.vikingsen.runereader.domain.model.SeriesDetail
+import dev.vikingsen.runereader.domain.network.NetworkMonitor
+import dev.vikingsen.runereader.domain.repository.LibraryRepository
+import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.feature.library.impl.ui.SeriesDetailTab
+import dev.vikingsen.runereader.feature.library.impl.ui.SeriesDetailViewModel
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SeriesDetailViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
+
+    private val downloadStatesFlow = MutableStateFlow<Map<Int, DownloadStatus>>(emptyMap())
+    private val pinnedChaptersFlow = MutableStateFlow<List<PinnedChapterSummary>>(emptyList())
+    private val isOnlineFlow = MutableStateFlow(true)
+
+    private fun sampleDetail(): SeriesDetail {
+        val ch1 = Chapter(
+            id = 101,
+            volumeId = 10,
+            seriesId = 1,
+            number = "1",
+            minNumber = 1f,
+            maxNumber = 1f,
+            range = "1",
+            title = "Chapter 1",
+            pages = 20,
+            pagesRead = 20,
+            isSpecial = false,
+        )
+        val ch2 = Chapter(
+            id = 102,
+            volumeId = 10,
+            seriesId = 1,
+            number = "2",
+            minNumber = 2f,
+            maxNumber = 2f,
+            range = "2",
+            title = "Chapter 2",
+            pages = 30,
+            pagesRead = 12,
+            isSpecial = false,
+        )
+        val ch3 = Chapter(
+            id = 103,
+            volumeId = 10,
+            seriesId = 1,
+            number = "3",
+            minNumber = 3f,
+            maxNumber = 3f,
+            range = "3",
+            title = "Chapter 3",
+            pages = 25,
+            pagesRead = 0,
+            isSpecial = false,
+        )
+        val special = Chapter(
+            id = 104,
+            volumeId = 0,
+            seriesId = 1,
+            number = "0",
+            minNumber = 0f,
+            maxNumber = 0f,
+            range = "0",
+            title = "Omake",
+            pages = 8,
+            pagesRead = 0,
+            isSpecial = true,
+        )
+        return SeriesDetail(
+            series = Series(
+                id = 1,
+                libraryId = 3,
+                libraryName = "Manga",
+                name = "Test Manga",
+                summary = "Synopsis text",
+                format = ContentFormat.ARCHIVE,
+                pages = 83,
+                pagesRead = 32,
+                isWantToRead = false,
+            ),
+            volumes = listOf(
+                Volume(
+                    id = 10,
+                    seriesId = 1,
+                    number = 1,
+                    minNumber = 1f,
+                    maxNumber = 3f,
+                    name = "Volume 1",
+                    pages = 75,
+                    pagesRead = 32,
+                    chapters = listOf(ch1, ch2, ch3),
+                ),
+            ),
+            specials = listOf(special),
+        )
+    }
+
+    private fun createViewModel(
+        seriesId: Int = 1,
+        libraryRepository: LibraryRepository = mockk(relaxed = true),
+        offlineRepository: OfflineRepository = mockk(relaxed = true),
+        networkMonitor: NetworkMonitor = mockk(relaxed = true),
+    ): SeriesDetailViewModel {
+        every { offlineRepository.observeDownloadStates() } returns downloadStatesFlow
+        every { offlineRepository.observePinnedChapters() } returns pinnedChaptersFlow
+        every { networkMonitor.isOnline } returns isOnlineFlow
+
+        return SeriesDetailViewModel(
+            seriesId = seriesId,
+            libraryRepository = libraryRepository,
+            offlineRepository = offlineRepository,
+            networkMonitor = networkMonitor,
+        )
+    }
+
+    @Test
+    fun `loads series detail and selects in-progress chapter as primaryChapter`() = runTest {
+        val libraryRepository: LibraryRepository = mockk(relaxed = true)
+        coEvery { libraryRepository.getSeriesDetail(1) } returns Result.success(sampleDetail())
+
+        val viewModel = createViewModel(libraryRepository = libraryRepository)
+        val job = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isLoading)
+        assertFalse(state.hasError)
+        assertEquals(SeriesDetailTab.VOLUMES, state.selectedTab)
+        assertEquals(102, state.primaryChapter?.id)
+        job.cancel()
+    }
+
+    @Test
+    fun `merges live download states into chapters volumes and series`() = runTest {
+        val libraryRepository: LibraryRepository = mockk(relaxed = true)
+        coEvery { libraryRepository.getSeriesDetail(1) } returns Result.success(sampleDetail())
+
+        val viewModel = createViewModel(libraryRepository = libraryRepository)
+        val job = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        downloadStatesFlow.value = mapOf(
+            101 to DownloadStatus.DOWNLOADED,
+            102 to DownloadStatus.DOWNLOADING,
+        )
+        advanceUntilIdle()
+
+        val detail = viewModel.uiState.value.detail!!
+        val volume = detail.volumes.first()
+        assertEquals(DownloadStatus.DOWNLOADED, volume.chapters[0].downloadStatus)
+        assertEquals(DownloadStatus.DOWNLOADING, volume.chapters[1].downloadStatus)
+        assertEquals(DownloadStatus.DOWNLOADING, volume.downloadStatus)
+        assertEquals(DownloadStatus.DOWNLOADING, detail.series.downloadStatus)
+        job.cancel()
+    }
+
+    @Test
+    fun `toggleWantToRead markRead download and resetProgress delegate to repositories`() = runTest {
+        val libraryRepository: LibraryRepository = mockk(relaxed = true)
+        val offlineRepository: OfflineRepository = mockk(relaxed = true)
+        coEvery { libraryRepository.getSeriesDetail(1) } returns Result.success(sampleDetail())
+        coEvery { libraryRepository.setWantToRead(1, true) } returns Result.success(Unit)
+        coEvery { libraryRepository.markSeriesRead(1, true) } returns Result.success(Unit)
+        coEvery { libraryRepository.markVolumeRead(1, 10, true) } returns Result.success(Unit)
+        coEvery { libraryRepository.markChapterRead(1, 10, 102, true) } returns Result.success(Unit)
+        coEvery { libraryRepository.resetProgress(1, 10, 102) } returns Result.success(Unit)
+        coEvery { offlineRepository.pinSeries(1) } returns Result.success(Unit)
+        coEvery { offlineRepository.pinVolume(10, 1) } returns Result.success(Unit)
+        coEvery { offlineRepository.pinChapter(102, 1, 10) } returns Result.success(Unit)
+
+        val viewModel = createViewModel(
+            libraryRepository = libraryRepository,
+            offlineRepository = offlineRepository,
+        )
+        val job = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        viewModel.toggleWantToRead()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.detail!!.series.isWantToRead)
+
+        viewModel.downloadSeries()
+        viewModel.downloadVolume(10)
+        viewModel.downloadChapter(102, 10)
+        viewModel.cancelChapterDownload(102)
+        viewModel.removeChapterDownload(102)
+        viewModel.removeVolumeDownload(10)
+        viewModel.removeSeriesDownload()
+        viewModel.markSeriesRead(true)
+        viewModel.markVolumeRead(10, true)
+        viewModel.markChapterRead(10, 102, true)
+        viewModel.resetProgress(10, 102)
+        advanceUntilIdle()
+
+        coVerify { libraryRepository.setWantToRead(1, true) }
+        coVerify { offlineRepository.pinSeries(1) }
+        coVerify { offlineRepository.pinVolume(10, 1) }
+        coVerify { offlineRepository.pinChapter(102, 1, 10) }
+        coVerify { offlineRepository.cancelDownload(102) }
+        coVerify { offlineRepository.removeChapterDownload(102) }
+        coVerify { offlineRepository.removeVolumeDownload(10) }
+        coVerify { offlineRepository.removeSeriesDownload(1) }
+        coVerify { libraryRepository.markSeriesRead(1, true) }
+        coVerify { libraryRepository.markVolumeRead(1, 10, true) }
+        coVerify { libraryRepository.markChapterRead(1, 10, 102, true) }
+        coVerify { libraryRepository.resetProgress(1, 10, 102) }
+        job.cancel()
+    }
+
+    @Test
+    fun `error state recovers on refresh`() = runTest {
+        val libraryRepository: LibraryRepository = mockk(relaxed = true)
+        coEvery { libraryRepository.getSeriesDetail(1) } returnsMany listOf(
+            Result.failure(RuntimeException("Network down")),
+            Result.success(sampleDetail()),
+        )
+
+        val viewModel = createViewModel(libraryRepository = libraryRepository)
+        val job = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.hasError)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.hasError)
+        assertEquals("Test Manga", viewModel.uiState.value.detail?.series?.name)
+        job.cancel()
+    }
+}
