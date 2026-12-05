@@ -3,17 +3,17 @@ package dev.vikingsen.runereader.core.archive
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
+import okio.BufferedSource
+import okio.ByteString.Companion.encodeUtf8
+import okio.FileNotFoundException
 import okio.FileSystem
+import okio.IOException
 import okio.Path
 import okio.Path.Companion.toOkioPath
 import okio.Path.Companion.toPath
 import okio.buffer
 import okio.openZip
 import okio.source
-import java.io.FileNotFoundException
-import java.io.IOException
-import java.io.InputStream
-import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 class CbzArchiveExtractor(
@@ -51,7 +51,7 @@ class CbzArchiveExtractor(
         }
     }
 
-    override fun openPageStream(uriOrPath: String, entryName: String): Result<InputStream> = runCatching {
+    override fun openPageSource(uriOrPath: String, entryName: String): Result<BufferedSource> = runCatching {
         val archivePath = resolveArchivePath(uriOrPath)
         val zipFs = openZipFileSystem(archivePath)
         val normalized = ("/" + entryName.replace('\\', '/').trimStart('/')).toPath()
@@ -60,15 +60,15 @@ class CbzArchiveExtractor(
         if (meta.isDirectory) {
             throw IllegalArgumentException("Archive entry is a directory: $entryName")
         }
-        zipFs.source(normalized).buffer().inputStream()
+        zipFs.source(normalized).buffer()
     }
 
     override fun decodePageBounds(uriOrPath: String, entryName: String): Result<Pair<Int, Int>> = runCatching {
-        openPageStream(uriOrPath, entryName).getOrThrow().use { stream ->
+        openPageSource(uriOrPath, entryName).getOrThrow().use { source ->
             val options = BitmapFactory.Options().apply {
                 inJustDecodeBounds = true
             }
-            BitmapFactory.decodeStream(stream, null, options)
+            BitmapFactory.decodeStream(source.inputStream(), null, options)
             if (options.outWidth <= 0 || options.outHeight <= 0) {
                 throw IllegalArgumentException("Unable to decode image bounds for entry: $entryName")
             }
@@ -201,20 +201,7 @@ class CbzArchiveExtractor(
             return ext in SUPPORTED_EXTENSIONS
         }
 
-        private fun sha256Hex(input: String): String {
-            val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-            return buildString(digest.size * 2) {
-                for (byte in digest) {
-                    val v = byte.toInt() and 0xFF
-                    append(HEX_CHARS[v ushr 4])
-                    append(HEX_CHARS[v and 0x0F])
-                }
-            }
-        }
-
-        private val HEX_CHARS = charArrayOf(
-            '0', '1', '2', '3', '4', '5', '6', '7',
-            '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
-        )
+        private fun sha256Hex(input: String): String =
+            input.encodeUtf8().sha256().hex()
     }
 }

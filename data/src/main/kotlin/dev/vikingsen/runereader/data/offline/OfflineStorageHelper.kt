@@ -13,12 +13,13 @@ import okio.Path
 import okio.Path.Companion.toPath
 import okio.buffer
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Clock
 
 internal class OfflineStorageHelper(
     private val storageProvider: AppStorageProvider,
     private val offlineCacheDao: OfflineCacheDao,
     private val preferencesManager: PreferencesManager,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val minFreeDiskSpaceBytes: Long = DEFAULT_MIN_FREE_DISK_SPACE_BYTES,
     private val usableSpaceProvider: () -> Long = {
         storageProvider.usableSpaceBytes(storageProvider.filesDir / OFFLINE_PAGES_DIR)
@@ -28,7 +29,7 @@ internal class OfflineStorageHelper(
         context: Context,
         offlineCacheDao: OfflineCacheDao,
         preferencesManager: PreferencesManager,
-        clock: () -> Long = System::currentTimeMillis,
+        clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
         minFreeDiskSpaceBytes: Long = DEFAULT_MIN_FREE_DISK_SPACE_BYTES,
         usableSpaceProvider: (() -> Long)? = null,
     ) : this(

@@ -38,6 +38,7 @@ import dev.vikingsen.runereader.data.mapper.toEntity
 import dev.vikingsen.runereader.domain.model.SeriesDetail
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import kotlinx.coroutines.CancellationException
+import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
@@ -283,7 +284,7 @@ class LibraryRepositoryImpl(
                 seriesDao.updatePagesRead(seriesId, if (read) series.pages else 0)
             }
             val chapters = chapterDao.getBySeriesId(seriesId)
-            val now = System.currentTimeMillis()
+            val now = Clock.System.now().toEpochMilliseconds()
             chapters.forEach { ch ->
                 chapterDao.updatePagesRead(ch.id, if (read) ch.pages else 0, now)
             }
@@ -301,7 +302,7 @@ class LibraryRepositoryImpl(
             remoteDataSource.markMultipleUnread(request)
         }
         val chapters = chapterDao.getByVolumeId(volumeId)
-        val now = System.currentTimeMillis()
+        val now = Clock.System.now().toEpochMilliseconds()
         chapters.forEach { ch ->
             chapterDao.updatePagesRead(ch.id, if (read) ch.pages else 0, now)
         }
@@ -324,7 +325,7 @@ class LibraryRepositoryImpl(
             chapterDao.updatePagesRead(
                 chapterId = chapterId,
                 pagesRead = if (read) chapter.pages else 0,
-                updatedAtEpochMs = System.currentTimeMillis(),
+                updatedAtEpochMs = Clock.System.now().toEpochMilliseconds(),
             )
         }
     }
@@ -344,13 +345,13 @@ class LibraryRepositoryImpl(
                         seriesId = seriesId,
                     ),
                 )
-                chapterDao.updatePagesRead(chapterId, 0, System.currentTimeMillis())
+                chapterDao.updatePagesRead(chapterId, 0, Clock.System.now().toEpochMilliseconds())
             }
             volumeId != null -> {
                 remoteDataSource.markMultipleUnread(
                     MarkMultipleDto(seriesId = seriesId, volumeIds = listOf(volumeId)),
                 )
-                val now = System.currentTimeMillis()
+                val now = Clock.System.now().toEpochMilliseconds()
                 chapterDao.getByVolumeId(volumeId).forEach { ch ->
                     chapterDao.updatePagesRead(ch.id, 0, now)
                 }
@@ -358,7 +359,7 @@ class LibraryRepositoryImpl(
             else -> {
                 remoteDataSource.markSeriesUnread(seriesId)
                 seriesDao.updatePagesRead(seriesId, 0)
-                val now = System.currentTimeMillis()
+                val now = Clock.System.now().toEpochMilliseconds()
                 chapterDao.getBySeriesId(seriesId).forEach { ch ->
                     chapterDao.updatePagesRead(ch.id, 0, now)
                 }

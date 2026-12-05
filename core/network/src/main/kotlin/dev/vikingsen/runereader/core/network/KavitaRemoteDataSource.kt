@@ -40,10 +40,13 @@ import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.URLBuilder
+import io.ktor.http.Url
 import io.ktor.http.contentType
+import io.ktor.http.encodedPath
+import io.ktor.http.hostWithPortIfSpecified
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readAvailable
-import java.net.URI
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
@@ -101,15 +104,28 @@ class KavitaRemoteDataSource(
     }
 
     private fun resolveLoginRedirect(currentUrl: String, location: String): Pair<String, String> {
-        val resolvedUri = URI(currentUrl).resolve(location)
-        val rawPath = resolvedUri.rawPath.orEmpty()
+        val base = Url(currentUrl)
+        val resolved = when {
+            location.startsWith("http://", ignoreCase = true) ||
+                location.startsWith("https://", ignoreCase = true) -> Url(location)
+            location.startsWith("//") -> Url("${base.protocol.name}:$location")
+            location.startsWith("/") -> URLBuilder(base).apply {
+                encodedPath = location.substringBefore('?').substringBefore('#')
+            }.build()
+            else -> {
+                val parentDir = base.encodedPath.substringBeforeLast('/', "")
+                URLBuilder(base).apply {
+                    encodedPath = "$parentDir/${location.substringBefore('?').substringBefore('#')}"
+                }.build()
+            }
+        }
+        val rawPath = resolved.encodedPath
         val loginSuffix = "/api/account/login"
-        val authority = resolvedUri.rawAuthority.orEmpty()
-        val schemePrefix = "${resolvedUri.scheme}://$authority"
+        val schemePrefix = "${resolved.protocol.name}://${resolved.hostWithPortIfSpecified}"
         return if (rawPath.lowercase().endsWith(loginSuffix)) {
             val basePath = rawPath.substring(0, rawPath.length - loginSuffix.length).trimEnd('/')
             val canonicalBase = "$schemePrefix$basePath"
-            canonicalBase to resolvedUri.toString()
+            canonicalBase to resolved.toString()
         } else {
             val basePath = rawPath.trimEnd('/')
             val canonicalBase = "$schemePrefix$basePath"

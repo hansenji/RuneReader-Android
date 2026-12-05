@@ -19,13 +19,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Clock
 
 class ProgressSyncEngine(
     private val readingProgressDao: ReadingProgressDao,
     private val chapterDao: ChapterDao,
     private val remoteDataSource: KavitaRemoteDataSource,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val localDebounceMs: Long = 300L,
     private val remoteDebounceMs: Long = 1000L,
     private val syncScheduler: ProgressSyncScheduler = NoOpProgressSyncScheduler,

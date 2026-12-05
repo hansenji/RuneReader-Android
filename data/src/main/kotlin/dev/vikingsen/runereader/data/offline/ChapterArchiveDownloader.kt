@@ -5,6 +5,7 @@ import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
 import dev.vikingsen.runereader.core.network.KavitaHttpException
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import kotlinx.coroutines.CancellationException
+import kotlin.time.Clock
 
 internal enum class ChapterArchiveDownloadOutcome {
     DOWNLOADED,
@@ -17,7 +18,7 @@ internal class ChapterArchiveDownloader(
     private val remoteDataSource: KavitaRemoteDataSource,
     private val archiveExtractor: ArchivePageExtractor,
     private val storageHelper: OfflineStorageHelper,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     suspend fun downloadChapterCbz(
         chapterId: Int,

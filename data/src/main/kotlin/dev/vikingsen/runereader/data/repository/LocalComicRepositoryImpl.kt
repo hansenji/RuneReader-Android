@@ -18,22 +18,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import okio.ByteString.Companion.encodeUtf8
+import okio.FileNotFoundException
 import okio.FileSystem
+import okio.IOException
 import okio.Path
 import okio.Path.Companion.toPath
 import okio.buffer
 import okio.source
-import java.io.FileNotFoundException
-import java.io.IOException
-import java.security.MessageDigest
-import java.util.UUID
+import kotlin.time.Clock
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 class LocalComicRepositoryImpl(
     private val context: Context,
     private val localComicDao: LocalComicDao,
     private val readingProgressDao: ReadingProgressDao,
     private val archiveExtractor: ArchivePageExtractor,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val storageProvider: AppStorageProvider = AndroidAppStorageProvider(context),
 ) : LocalComicRepository {
 
@@ -201,12 +203,13 @@ class LocalComicRepositoryImpl(
         return copyToPrivateStorage(sourceUriString, parsedUri)
     }
 
+    @OptIn(ExperimentalUuidApi::class)
     private fun copyToPrivateStorage(
         sourceUriString: String,
         parsedUri: Uri,
     ): PersistedUriResult {
         fileSystem.createDirectories(localComicsDir)
-        val fileName = "${sha256Hex(sourceUriString).take(24)}_${UUID.randomUUID().toString().take(8)}.cbz"
+        val fileName = "${sha256Hex(sourceUriString).take(24)}_${Uuid.random().toString().take(8)}.cbz"
         val destPath = localComicsDir / fileName
         val inputStream = context.contentResolver.openInputStream(parsedUri)
             ?: throw FileNotFoundException("Unable to open stream for URI: $sourceUriString")
@@ -263,7 +266,7 @@ class LocalComicRepositoryImpl(
         val coverPath = localCoversDir / "${sha256Hex(persistedUri)}.$ext"
         val existedBefore = fileSystem.exists(coverPath)
         try {
-            archiveExtractor.openPageStream(persistedUri, firstEntryName).getOrThrow().source().use { src ->
+            archiveExtractor.openPageSource(persistedUri, firstEntryName).getOrThrow().use { src ->
                 fileSystem.sink(coverPath).buffer().use { dst ->
                     dst.writeAll(src)
                 }
@@ -309,8 +312,6 @@ class LocalComicRepositoryImpl(
     private fun stripArchiveExtension(name: String): String =
         name.replace(Regex("\\.(cbz|zip)$", RegexOption.IGNORE_CASE), "").ifBlank { name }
 
-    private fun sha256Hex(input: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
-    }
+    private fun sha256Hex(input: String): String =
+        input.encodeUtf8().sha256().hex()
 }

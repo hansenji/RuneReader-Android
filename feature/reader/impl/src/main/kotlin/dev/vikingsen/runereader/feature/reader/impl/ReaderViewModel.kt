@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Clock
 
 internal class ReaderViewModel(
     private val route: ReaderRoute,
@@ -38,7 +39,7 @@ internal class ReaderViewModel(
     private val offlineRepository: OfflineRepository,
     private val settingsRepository: SettingsRepository,
     private val computeReaderSpreadsUseCase: ComputeReaderSpreadsUseCase,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ViewModel() {
 
     private data class InternalState(

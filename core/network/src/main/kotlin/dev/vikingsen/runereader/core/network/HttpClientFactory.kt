@@ -17,6 +17,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
+import kotlin.time.Clock
 
 @OptIn(ExperimentalSerializationApi::class)
 fun createKavitaJson(): Json = Json {
@@ -33,7 +34,7 @@ class HttpClientFactory(
     private val preferencesManager: PreferencesManager,
     private val authEventBus: AuthEventBus,
     private val sanitizedLogger: SanitizedKtorLogger = SanitizedKtorLogger(),
-    private val nowEpochSeconds: () -> Long = { System.currentTimeMillis() / 1000L },
+    private val nowEpochSeconds: () -> Long = { Clock.System.now().epochSeconds },
 ) {
     fun create(
         engine: HttpClientEngine? = null,

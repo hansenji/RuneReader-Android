@@ -1,6 +1,7 @@
 package dev.vikingsen.runereader.core.preferences
 
-import java.util.Base64
+import kotlin.io.encoding.Base64
+import kotlin.time.Clock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.doubleOrNull
@@ -28,7 +29,7 @@ object JwtClaimParser {
         if (parts.size != 3 || parts[1].isBlank()) return null
 
         return try {
-            val payloadBytes = Base64.getUrlDecoder().decode(parts[1])
+            val payloadBytes = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL).decode(parts[1])
             val payloadJson = payloadBytes.decodeToString()
             val element = json.parseToJsonElement(payloadJson) as? JsonObject ?: return null
 
@@ -51,7 +52,7 @@ object JwtClaimParser {
 
     fun shouldRefresh(
         token: String?,
-        nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,
+        nowEpochSeconds: Long = Clock.System.now().epochSeconds,
     ): Boolean {
         val claims = parseClaims(token) ?: return true
         val exp = claims.expEpochSeconds ?: return true

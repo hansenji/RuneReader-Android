@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
 
 internal class TwoTierPrefetchEngine(
     private val offlineCacheDao: OfflineCacheDao,
@@ -25,7 +26,7 @@ internal class TwoTierPrefetchEngine(
     private val storageHelper: OfflineStorageHelper,
     private val archiveDownloader: ChapterArchiveDownloader,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private var tier1Job: Job? = null
     private var tier2Job: Job? = null

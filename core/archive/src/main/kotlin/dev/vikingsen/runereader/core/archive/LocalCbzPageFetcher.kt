@@ -12,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okio.Buffer
 import okio.FileSystem
-import okio.source
 
 class LocalCbzPageFetcherFactory(
     private val extractor: ArchivePageExtractor,
@@ -32,10 +31,8 @@ internal class LocalCbzPageFetcher(
 
     override suspend fun fetch(): FetchResult = withContext(Dispatchers.IO) {
         val buffer = Buffer()
-        extractor.openPageStream(data.uri, data.entryName).getOrThrow().use { stream ->
-            stream.source().use { okioSource ->
-                buffer.writeAll(okioSource)
-            }
+        extractor.openPageSource(data.uri, data.entryName).getOrThrow().use { source ->
+            buffer.writeAll(source)
         }
         SourceFetchResult(
             source = ImageSource(

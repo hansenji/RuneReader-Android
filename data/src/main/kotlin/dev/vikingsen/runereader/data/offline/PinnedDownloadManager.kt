@@ -16,6 +16,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Clock
 
 internal class PinnedDownloadManager(
     private val offlineCacheDao: OfflineCacheDao,
@@ -24,7 +25,7 @@ internal class PinnedDownloadManager(
     private val remoteDataSource: KavitaRemoteDataSource,
     private val storageHelper: OfflineStorageHelper,
     private val archiveDownloader: ChapterArchiveDownloader,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val activeJobs = ConcurrentHashMap<Int, Job>()
 

@@ -23,12 +23,13 @@ import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Clock
 
 class KavitaAuthConfig {
     lateinit var tokenStorage: TokenStorage
     lateinit var preferencesManager: PreferencesManager
     lateinit var authEventBus: AuthEventBus
-    var nowEpochSeconds: () -> Long = { System.currentTimeMillis() / 1000L }
+    var nowEpochSeconds: () -> Long = { Clock.System.now().epochSeconds }
     var refreshMutex: Mutex = Mutex()
 }
 

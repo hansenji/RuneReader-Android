@@ -29,6 +29,7 @@ import kotlinx.coroutines.withContext
 import okio.FileSystem
 import okio.Path.Companion.toPath
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Clock
 
 class ReaderRepositoryImpl(
     private val remoteDataSource: KavitaRemoteDataSource,
@@ -39,7 +40,7 @@ class ReaderRepositoryImpl(
     private val localComicDao: LocalComicDao,
     private val archiveExtractor: ArchivePageExtractor,
     private val progressSyncEngine: ProgressSyncEngine,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val fileSystem: FileSystem = FileSystem.SYSTEM,
 ) : ReaderRepository {
 

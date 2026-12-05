@@ -1,6 +1,6 @@
 package dev.vikingsen.runereader.core.archive
 
-import java.io.InputStream
+import okio.BufferedSource
 
 data class ArchivePageEntry(
     val index: Int,
@@ -10,6 +10,6 @@ data class ArchivePageEntry(
 
 interface ArchivePageExtractor {
     fun listPages(uriOrPath: String): Result<List<ArchivePageEntry>>
-    fun openPageStream(uriOrPath: String, entryName: String): Result<InputStream>
+    fun openPageSource(uriOrPath: String, entryName: String): Result<BufferedSource>
     fun decodePageBounds(uriOrPath: String, entryName: String): Result<Pair<Int, Int>>
 }

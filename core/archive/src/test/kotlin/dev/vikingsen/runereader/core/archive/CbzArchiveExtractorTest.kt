@@ -16,6 +16,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
+import okio.Buffer
+import okio.BufferedSource
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -157,8 +161,8 @@ class CbzArchiveExtractorTest {
             async(Dispatchers.IO) {
                 val entryIdx = iter % entries.size
                 val (name, expectedBytes) = entries[entryIdx]
-                val actualBytes = extractor.openPageStream(cbz.absolutePath, name).getOrThrow().use {
-                    it.readBytes()
+                val actualBytes = extractor.openPageSource(cbz.absolutePath, name).getOrThrow().use {
+                    it.readByteArray()
                 }
                 name to actualBytes
             }
@@ -188,8 +192,8 @@ class CbzArchiveExtractorTest {
                 val pages = extractor.listPages(contentUri).getOrThrow()
                 assertEquals(6, pages.size)
                 val targetEntry = "page${((i - 1) % 6) + 1}.png"
-                val bytes = extractor.openPageStream(contentUri, targetEntry).getOrThrow().use {
-                    it.readBytes()
+                val bytes = extractor.openPageSource(contentUri, targetEntry).getOrThrow().use {
+                    it.readByteArray()
                 }
                 assertArrayEquals(expectedPayloads.getValue(targetEntry), bytes)
                 val bounds = extractor.decodePageBounds(contentUri, targetEntry).getOrThrow()
@@ -214,17 +218,15 @@ class CbzArchiveExtractorTest {
             override fun listPages(uriOrPath: String): Result<List<ArchivePageEntry>> =
                 Result.success(listOf(ArchivePageEntry(0, "001.png", expectedBytes.size.toLong())))
 
-            override fun openPageStream(uriOrPath: String, entryName: String): Result<InputStream> {
-                val delegate = ByteArrayInputStream(expectedBytes)
-                val tracked = object : InputStream() {
-                    override fun read(): Int = delegate.read()
-                    override fun read(b: ByteArray, off: Int, len: Int): Int = delegate.read(b, off, len)
+            override fun openPageSource(uriOrPath: String, entryName: String): Result<BufferedSource> {
+                val delegate = Buffer().write(expectedBytes)
+                val tracked = object : ForwardingSource(delegate) {
                     override fun close() {
                         streamClosed.set(true)
                         super.close()
                     }
                 }
-                return Result.success(tracked)
+                return Result.success(tracked.buffer())
             }
 
             override fun decodePageBounds(uriOrPath: String, entryName: String): Result<Pair<Int, Int>> =
