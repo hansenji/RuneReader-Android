@@ -57,7 +57,7 @@ val dataModule = module {
 
     single {
         OfflineStorageHelper(
-            context = androidContext(),
+            storageProvider = get(),
             offlineCacheDao = get(),
             preferencesManager = get(),
         )

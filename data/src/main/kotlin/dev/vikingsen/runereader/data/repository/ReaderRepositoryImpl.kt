@@ -25,7 +25,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import java.io.File
+import okio.FileSystem
+import okio.Path.Companion.toPath
 import java.util.concurrent.ConcurrentHashMap
 
 class ReaderRepositoryImpl(
@@ -38,6 +39,7 @@ class ReaderRepositoryImpl(
     private val archiveExtractor: ArchivePageExtractor,
     private val progressSyncEngine: ProgressSyncEngine,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val fileSystem: FileSystem = FileSystem.SYSTEM,
 ) : ReaderRepository {
 
     private val localEntriesCache = ConcurrentHashMap<Long, List<ArchivePageEntry>>()
@@ -189,7 +191,7 @@ class ReaderRepositoryImpl(
         }
 
         val cached = offlineCacheDao.getPage(chapterInfo.chapterId, pageIndex)
-        if (cached != null && File(cached.filePath).exists()) {
+        if (cached != null && fileSystem.exists(cached.filePath.toPath())) {
             if (!cached.isPinned) {
                 offlineCacheDao.touchPage(chapterInfo.chapterId, pageIndex, clock())
             }
@@ -233,7 +235,7 @@ class ReaderRepositoryImpl(
         val cachedChapter = chapterDao.getById(chapterId)
         val cachedDownload = offlineCacheDao.getChapterDownload(chapterId)
         val cachedPages = offlineCacheDao.getPagesForChapter(chapterId)
-            .filter { File(it.filePath).exists() }
+            .filter { fileSystem.exists(it.filePath.toPath()) }
 
         val pageCount = listOfNotNull(
             cachedChapter?.pages?.takeIf { it > 0 },

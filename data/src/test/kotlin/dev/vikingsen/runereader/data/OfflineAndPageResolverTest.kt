@@ -14,6 +14,7 @@ import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.network.dto.ChapterInfoDto
+import dev.vikingsen.runereader.data.offline.AppStorageProvider
 import dev.vikingsen.runereader.data.offline.OfflineStorageHelper
 import dev.vikingsen.runereader.data.offline.PinnedDownloadManager
 import dev.vikingsen.runereader.data.offline.TwoTierPrefetchEngine
@@ -43,6 +44,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import okio.FileSystem
+import okio.Path
+import okio.Path.Companion.toPath
+import okio.fakefilesystem.FakeFileSystem
 import java.io.File
 
 @RunWith(OfflineRobolectricRunner::class)
@@ -154,8 +159,8 @@ class OfflineAndPageResolverTest {
                 pageNumber = 0,
                 seriesId = 5,
                 volumeId = 10,
-                filePath = pinnedFile.absolutePath,
-                sizeBytes = pinnedFile.length(),
+                filePath = pinnedFile.toString(),
+                sizeBytes = FileSystem.SYSTEM.metadata(pinnedFile).size ?: 0L,
                 lastAccessedAtEpochMs = 100L,
                 isPinned = true,
             ),
@@ -168,8 +173,8 @@ class OfflineAndPageResolverTest {
                 pageNumber = 1,
                 seriesId = 5,
                 volumeId = 10,
-                filePath = prefetchFile.absolutePath,
-                sizeBytes = prefetchFile.length(),
+                filePath = prefetchFile.toString(),
+                sizeBytes = FileSystem.SYSTEM.metadata(prefetchFile).size ?: 0L,
                 lastAccessedAtEpochMs = 200L,
                 isPinned = false,
             ),
@@ -180,8 +185,8 @@ class OfflineAndPageResolverTest {
         val page1 = readerRepo.resolvePage(chapterInfo, 1)
         val page2 = readerRepo.resolvePage(chapterInfo, 2)
 
-        assertEquals(PageSource.LocalFile(0, pinnedFile.absolutePath), page0)
-        assertEquals(PageSource.LocalFile(1, prefetchFile.absolutePath), page1)
+        assertEquals(PageSource.LocalFile(0, pinnedFile.toString()), page0)
+        assertEquals(PageSource.LocalFile(1, prefetchFile.toString()), page1)
         assertEquals(PageSource.KavitaStream(2, 50), page2)
 
         // Pinned page does not need LRU touch; unpinned prefetch page MUST be touched
@@ -200,8 +205,8 @@ class OfflineAndPageResolverTest {
                     pageNumber = p,
                     seriesId = 7,
                     volumeId = 70,
-                    filePath = f.absolutePath,
-                    sizeBytes = f.length(),
+                    filePath = f.toString(),
+                    sizeBytes = FileSystem.SYSTEM.metadata(f).size ?: 0L,
                     lastAccessedAtEpochMs = 500L,
                     isPinned = false,
                 ),
@@ -252,8 +257,8 @@ class OfflineAndPageResolverTest {
                 pageNumber = 0,
                 seriesId = 1,
                 volumeId = 1,
-                filePath = pinnedFile.absolutePath,
-                sizeBytes = pinnedFile.length(),
+                filePath = pinnedFile.toString(),
+                sizeBytes = FileSystem.SYSTEM.metadata(pinnedFile).size ?: 0L,
                 lastAccessedAtEpochMs = 10L,
                 isPinned = true,
             ),
@@ -268,8 +273,8 @@ class OfflineAndPageResolverTest {
                 pageNumber = 0,
                 seriesId = 1,
                 volumeId = 1,
-                filePath = oldUnpinnedFile.absolutePath,
-                sizeBytes = oldUnpinnedFile.length(),
+                filePath = oldUnpinnedFile.toString(),
+                sizeBytes = FileSystem.SYSTEM.metadata(oldUnpinnedFile).size ?: 0L,
                 lastAccessedAtEpochMs = 100L,
                 isPinned = false,
             ),
@@ -282,8 +287,8 @@ class OfflineAndPageResolverTest {
                 pageNumber = 1,
                 seriesId = 1,
                 volumeId = 1,
-                filePath = newUnpinnedFile.absolutePath,
-                sizeBytes = newUnpinnedFile.length(),
+                filePath = newUnpinnedFile.toString(),
+                sizeBytes = FileSystem.SYSTEM.metadata(newUnpinnedFile).size ?: 0L,
                 lastAccessedAtEpochMs = 200L,
                 isPinned = false,
             ),
@@ -293,20 +298,20 @@ class OfflineAndPageResolverTest {
 
         // Oldest unpinned evicted from DB and disk
         assertNull(db.offlineCacheDao().getPage(2, 0))
-        assertFalse(oldUnpinnedFile.exists())
+        assertFalse(FileSystem.SYSTEM.exists(oldUnpinnedFile))
         // Newer unpinned fits within 1 MB limit so it survives
         assertNotNull(db.offlineCacheDao().getPage(2, 1))
-        assertTrue(newUnpinnedFile.exists())
+        assertTrue(FileSystem.SYSTEM.exists(newUnpinnedFile))
         // Pinned page MUST survive untouched
         assertNotNull(db.offlineCacheDao().getPage(1, 0))
-        assertTrue(pinnedFile.exists())
+        assertTrue(FileSystem.SYSTEM.exists(pinnedFile))
 
         // Clearing prefetch cache deletes remaining unpinned while leaving pinned intact
         offlineRepo.clearUnpinnedPrefetchCache()
         assertNull(db.offlineCacheDao().getPage(2, 1))
-        assertFalse(newUnpinnedFile.exists())
+        assertFalse(FileSystem.SYSTEM.exists(newUnpinnedFile))
         assertNotNull(db.offlineCacheDao().getPage(1, 0))
-        assertTrue(pinnedFile.exists())
+        assertTrue(FileSystem.SYSTEM.exists(pinnedFile))
     }
 
     @Test
@@ -345,8 +350,8 @@ class OfflineAndPageResolverTest {
                 pageNumber = 0,
                 seriesId = 9,
                 volumeId = 90,
-                filePath = promotedForClearFile.absolutePath,
-                sizeBytes = promotedForClearFile.length(),
+                filePath = promotedForClearFile.toString(),
+                sizeBytes = FileSystem.SYSTEM.metadata(promotedForClearFile).size ?: 0L,
                 lastAccessedAtEpochMs = 10L,
                 isPinned = false,
             ),
@@ -374,7 +379,7 @@ class OfflineAndPageResolverTest {
         val afterClear = db.offlineCacheDao().getPage(99, 0)
         assertNotNull("Promoted page must remain in DB after clearUnpinnedPrefetchCache", afterClear)
         assertTrue(afterClear!!.isPinned)
-        assertTrue("Promoted page file must remain on disk after clearUnpinnedPrefetchCache", promotedForClearFile.exists())
+        assertTrue("Promoted page file must remain on disk after clearUnpinnedPrefetchCache", FileSystem.SYSTEM.exists(promotedForClearFile))
 
         // Now test evictUnpinnedToLimit() with one promoted page and one unpinned page
         val promotedForEvictFile = storageHelper.writePageBytes(99, 1, ByteArray(1024) { 2 })
@@ -384,8 +389,8 @@ class OfflineAndPageResolverTest {
                 pageNumber = 1,
                 seriesId = 9,
                 volumeId = 90,
-                filePath = promotedForEvictFile.absolutePath,
-                sizeBytes = promotedForEvictFile.length(),
+                filePath = promotedForEvictFile.toString(),
+                sizeBytes = FileSystem.SYSTEM.metadata(promotedForEvictFile).size ?: 0L,
                 lastAccessedAtEpochMs = 20L,
                 isPinned = false,
             ),
@@ -397,8 +402,8 @@ class OfflineAndPageResolverTest {
                 pageNumber = 2,
                 seriesId = 9,
                 volumeId = 90,
-                filePath = unpinnedFile.absolutePath,
-                sizeBytes = unpinnedFile.length(),
+                filePath = unpinnedFile.toString(),
+                sizeBytes = FileSystem.SYSTEM.metadata(unpinnedFile).size ?: 0L,
                 lastAccessedAtEpochMs = 30L,
                 isPinned = false,
             ),
@@ -425,10 +430,10 @@ class OfflineAndPageResolverTest {
         val afterEvict = db.offlineCacheDao().getPage(99, 1)
         assertNotNull("Promoted page must remain in DB after evictUnpinnedToLimit", afterEvict)
         assertTrue(afterEvict!!.isPinned)
-        assertTrue("Promoted page file must remain on disk after evictUnpinnedToLimit", promotedForEvictFile.exists())
+        assertTrue("Promoted page file must remain on disk after evictUnpinnedToLimit", FileSystem.SYSTEM.exists(promotedForEvictFile))
 
         assertNull("Unpinned page should still be evicted", db.offlineCacheDao().getPage(99, 2))
-        assertFalse(unpinnedFile.exists())
+        assertFalse(FileSystem.SYSTEM.exists(unpinnedFile))
     }
 
     @Test
@@ -484,16 +489,16 @@ class OfflineAndPageResolverTest {
         )
 
         val unpinnedFile = lowSpaceHelper.writePageBytes(88, 0, ByteArray(1024) { 1 })
-        lowSpaceHelper.upsertPageRecord(88, 0, seriesId = 8, volumeId = 80, file = unpinnedFile, isPinned = false)
+        lowSpaceHelper.upsertPageRecord(88, 0, seriesId = 8, volumeId = 80, path = unpinnedFile, isPinned = false)
         val pinnedFile = lowSpaceHelper.writePageBytes(88, 1, ByteArray(1024) { 2 })
-        lowSpaceHelper.upsertPageRecord(88, 1, seriesId = 8, volumeId = 80, file = pinnedFile, isPinned = true)
+        lowSpaceHelper.upsertPageRecord(88, 1, seriesId = 8, volumeId = 80, path = pinnedFile, isPinned = true)
 
         lowSpaceHelper.evictUnpinnedToLimit()
 
         assertNull("Unpinned page should be evicted under low disk space", db.offlineCacheDao().getPage(88, 0))
-        assertFalse(unpinnedFile.exists())
+        assertFalse(FileSystem.SYSTEM.exists(unpinnedFile))
         assertNotNull("Pinned page must be preserved under low disk space", db.offlineCacheDao().getPage(88, 1))
-        assertTrue(pinnedFile.exists())
+        assertTrue(FileSystem.SYSTEM.exists(pinnedFile))
     }
 
     @Test
@@ -541,5 +546,32 @@ class OfflineAndPageResolverTest {
         // Verify 200-page volume threshold caps at 10 remaining pages
         assertFalse(TwoTierPrefetchEngine.isNearEnd(currentPage = 188, pageCount = 200))
         assertTrue(TwoTierPrefetchEngine.isNearEnd(currentPage = 189, pageCount = 200))
+    }
+
+    @Test
+    fun offlineStorageHelperWorksWithOkioFakeFileSystem() = runTest {
+        val fakeFs = FakeFileSystem()
+        val provider = object : AppStorageProvider {
+            override val fileSystem: FileSystem = fakeFs
+            override val filesDir: Path = "/app/files".toPath()
+            override val cacheDir: Path = "/app/cache".toPath()
+            override fun usableSpaceBytes(path: Path): Long = 512L * 1024L * 1024L
+        }
+        val helper = OfflineStorageHelper(
+            storageProvider = provider,
+            offlineCacheDao = db.offlineCacheDao(),
+            preferencesManager = prefs,
+            clock = { currentTime },
+        )
+
+        val written = helper.writePageBytes(300, 0, byteArrayOf(10, 20, 30, 40))
+        assertTrue(fakeFs.exists(written))
+        assertTrue(helper.exists(written.toString()))
+        helper.upsertPageRecord(300, 0, seriesId = 3, volumeId = 30, path = written, isPinned = false)
+        assertEquals(4L, db.offlineCacheDao().getPage(300, 0)?.sizeBytes)
+
+        helper.clearUnpinnedPrefetchCache()
+        assertFalse(fakeFs.exists(written))
+        assertNull(db.offlineCacheDao().getPage(300, 0))
     }
 }

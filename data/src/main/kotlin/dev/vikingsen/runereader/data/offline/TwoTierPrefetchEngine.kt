@@ -15,7 +15,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import java.io.File
 
 internal class TwoTierPrefetchEngine(
     private val offlineCacheDao: OfflineCacheDao,
@@ -238,7 +237,7 @@ internal class TwoTierPrefetchEngine(
         return try {
             storageHelper.withPageLock(chapterId, pageNumber) {
                 val existing = offlineCacheDao.getPage(chapterId, pageNumber)
-                if (existing != null && File(existing.filePath).exists()) {
+                if (existing != null && storageHelper.exists(existing.filePath)) {
                     if (!existing.isPinned) {
                         offlineCacheDao.touchPage(chapterId, pageNumber, clock())
                     }
@@ -257,13 +256,13 @@ internal class TwoTierPrefetchEngine(
                         return@withPageLock false
                     }
                 }
-                val file = storageHelper.writePageBytes(chapterId, pageNumber, bytes)
+                val path = storageHelper.writePageBytes(chapterId, pageNumber, bytes)
                 storageHelper.upsertPageRecord(
                     chapterId = chapterId,
                     pageNumber = pageNumber,
                     seriesId = seriesId,
                     volumeId = volumeId,
-                    file = file,
+                    path = path,
                     isPinned = false,
                 )
                 true

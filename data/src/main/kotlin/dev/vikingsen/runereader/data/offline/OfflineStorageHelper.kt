@@ -6,30 +6,56 @@ import dev.vikingsen.runereader.core.database.entity.OfflinePageCacheEntity
 import dev.vikingsen.runereader.core.preferences.PreferencesManager
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.File
-import java.io.IOException
+import okio.FileSystem
+import okio.Path
+import okio.Path.Companion.toPath
 import java.util.concurrent.ConcurrentHashMap
 
 internal class OfflineStorageHelper(
-    private val context: Context,
+    private val storageProvider: AppStorageProvider,
     private val offlineCacheDao: OfflineCacheDao,
     private val preferencesManager: PreferencesManager,
     private val clock: () -> Long = System::currentTimeMillis,
     private val minFreeDiskSpaceBytes: Long = DEFAULT_MIN_FREE_DISK_SPACE_BYTES,
     private val usableSpaceProvider: () -> Long = {
-        val root = File(context.filesDir, "offline_pages")
-        (if (root.exists()) root else context.filesDir).usableSpace
+        storageProvider.usableSpaceBytes(storageProvider.filesDir / OFFLINE_PAGES_DIR)
     },
 ) {
+    constructor(
+        context: Context,
+        offlineCacheDao: OfflineCacheDao,
+        preferencesManager: PreferencesManager,
+        clock: () -> Long = System::currentTimeMillis,
+        minFreeDiskSpaceBytes: Long = DEFAULT_MIN_FREE_DISK_SPACE_BYTES,
+        usableSpaceProvider: (() -> Long)? = null,
+    ) : this(
+        storageProvider = AndroidAppStorageProvider(context),
+        offlineCacheDao = offlineCacheDao,
+        preferencesManager = preferencesManager,
+        clock = clock,
+        minFreeDiskSpaceBytes = minFreeDiskSpaceBytes,
+        usableSpaceProvider = usableSpaceProvider ?: {
+            val provider = AndroidAppStorageProvider(context)
+            provider.usableSpaceBytes(provider.filesDir / OFFLINE_PAGES_DIR)
+        },
+    )
+
+    private val fileSystem: FileSystem
+        get() = storageProvider.fileSystem
+
     private val pageLocks = ConcurrentHashMap<String, Mutex>()
     private val evictionMutex = Mutex()
 
-    val offlineRootDir: File
-        get() = File(context.filesDir, "offline_pages")
+    val offlineRootDir: Path
+        get() = storageProvider.filesDir / OFFLINE_PAGES_DIR
 
-    fun chapterDir(chapterId: Int): File = File(offlineRootDir, chapterId.toString())
+    fun chapterDir(chapterId: Int): Path = offlineRootDir / chapterId.toString()
 
-    fun pageFile(chapterId: Int, pageNumber: Int): File = File(chapterDir(chapterId), pageNumber.toString())
+    fun pagePath(chapterId: Int, pageNumber: Int): Path = chapterDir(chapterId) / pageNumber.toString()
+
+    fun exists(filePath: String): Boolean = runCatching {
+        fileSystem.exists(filePath.toPath())
+    }.getOrDefault(false)
 
     suspend fun <T> withPageLock(chapterId: Int, pageNumber: Int, block: suspend () -> T): T {
         val mutex = pageLocks.computeIfAbsent("${chapterId}_$pageNumber") { Mutex() }
@@ -41,31 +67,32 @@ internal class OfflineStorageHelper(
         return usable - incomingBytes >= minFreeDiskSpaceBytes
     }
 
-    fun writePageBytes(chapterId: Int, pageNumber: Int, bytes: ByteArray): File {
+    fun writePageBytes(chapterId: Int, pageNumber: Int, bytes: ByteArray): Path {
         val dir = chapterDir(chapterId)
-        if (!dir.exists() && !dir.mkdirs() && !dir.isDirectory) {
-            throw IOException("Failed to create offline chapter directory: ${dir.path}")
-        }
-        val target = pageFile(chapterId, pageNumber)
-        val tmp = File(dir, "$pageNumber.tmp")
+        fileSystem.createDirectories(dir)
+        val target = pagePath(chapterId, pageNumber)
+        val tmp = dir / "$pageNumber.tmp"
         try {
-            tmp.writeBytes(bytes)
+            fileSystem.write(tmp) {
+                write(bytes)
+            }
         } catch (t: Throwable) {
-            runCatching { tmp.delete() }
+            runCatching { fileSystem.delete(tmp) }
             throw t
         }
-        if (target.exists() && !target.delete()) {
-            tmp.delete()
-            throw IOException("Failed to replace offline page file: ${target.path}")
-        }
-        if (!tmp.renameTo(target)) {
+        try {
+            fileSystem.atomicMove(tmp, target)
+        } catch (_: Throwable) {
             try {
-                tmp.copyTo(target, overwrite = true)
+                if (fileSystem.exists(target)) {
+                    fileSystem.delete(target)
+                }
+                fileSystem.copy(tmp, target)
             } catch (t: Throwable) {
-                runCatching { target.delete() }
+                runCatching { fileSystem.delete(target) }
                 throw t
             } finally {
-                runCatching { tmp.delete() }
+                runCatching { fileSystem.delete(tmp) }
             }
         }
         return target
@@ -76,17 +103,18 @@ internal class OfflineStorageHelper(
         pageNumber: Int,
         seriesId: Int,
         volumeId: Int,
-        file: File,
+        path: Path,
         isPinned: Boolean,
     ) {
+        val sizeBytes = runCatching { fileSystem.metadata(path).size ?: 0L }.getOrDefault(0L)
         offlineCacheDao.upsertPage(
             OfflinePageCacheEntity(
                 chapterId = chapterId,
                 pageNumber = pageNumber,
                 seriesId = seriesId,
                 volumeId = volumeId,
-                filePath = file.absolutePath,
-                sizeBytes = file.length(),
+                filePath = path.toString(),
+                sizeBytes = sizeBytes,
                 lastAccessedAtEpochMs = clock(),
                 isPinned = isPinned,
             ),
@@ -106,7 +134,7 @@ internal class OfflineStorageHelper(
                     val evictedBytes = withPageLock(entry.chapterId, entry.pageNumber) {
                         val fresh = offlineCacheDao.getPage(entry.chapterId, entry.pageNumber)
                         if (fresh != null && !fresh.isPinned) {
-                            runCatching { File(fresh.filePath).delete() }
+                            runCatching { fileSystem.delete(fresh.filePath.toPath()) }
                             offlineCacheDao.deletePage(fresh.chapterId, fresh.pageNumber)
                             fresh.sizeBytes
                         } else {
@@ -132,7 +160,7 @@ internal class OfflineStorageHelper(
                 withPageLock(entry.chapterId, entry.pageNumber) {
                     val fresh = offlineCacheDao.getPage(entry.chapterId, entry.pageNumber)
                     if (fresh != null && !fresh.isPinned) {
-                        runCatching { File(fresh.filePath).delete() }
+                        runCatching { fileSystem.delete(fresh.filePath.toPath()) }
                         offlineCacheDao.deletePage(fresh.chapterId, fresh.pageNumber)
                     }
                 }
@@ -142,20 +170,28 @@ internal class OfflineStorageHelper(
     }
 
     fun deleteChapterDirectory(chapterId: Int) {
-        runCatching { chapterDir(chapterId).deleteRecursively() }
+        runCatching { fileSystem.deleteRecursively(chapterDir(chapterId)) }
+    }
+
+    fun clearAllOfflinePages() {
+        runCatching { fileSystem.deleteRecursively(offlineRootDir) }
     }
 
     private fun cleanEmptyChapterDirs() {
         val root = offlineRootDir
-        if (!root.exists()) return
-        root.listFiles()?.forEach { dir ->
-            if (dir.isDirectory && (dir.listFiles()?.isEmpty() == true)) {
-                runCatching { dir.delete() }
+        if (!fileSystem.exists(root)) return
+        runCatching {
+            fileSystem.list(root).forEach { dir ->
+                val isDir = runCatching { fileSystem.metadata(dir).isDirectory }.getOrDefault(false)
+                if (isDir && runCatching { fileSystem.list(dir).isEmpty() }.getOrDefault(false)) {
+                    runCatching { fileSystem.delete(dir) }
+                }
             }
         }
     }
 
     companion object {
+        const val OFFLINE_PAGES_DIR = "offline_pages"
         const val DEFAULT_MIN_FREE_DISK_SPACE_BYTES: Long = 64L * 1024L * 1024L
     }
 }

@@ -15,7 +15,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 internal class PinnedDownloadManager(
@@ -82,19 +81,19 @@ internal class PinnedDownloadManager(
                 currentCoroutineContext().ensureActive()
                 storageHelper.withPageLock(chapterId, page) {
                     val existing = offlineCacheDao.getPage(chapterId, page)
-                    if (existing != null && File(existing.filePath).exists()) {
+                    if (existing != null && storageHelper.exists(existing.filePath)) {
                         if (!existing.isPinned) {
                             offlineCacheDao.promotePageToPinned(chapterId, page)
                         }
                     } else {
                         val bytes = remoteDataSource.getReaderImage(chapterId, page)
-                        val file = storageHelper.writePageBytes(chapterId, page, bytes)
+                        val path = storageHelper.writePageBytes(chapterId, page, bytes)
                         storageHelper.upsertPageRecord(
                             chapterId = chapterId,
                             pageNumber = page,
                             seriesId = resolvedSeriesId,
                             volumeId = resolvedVolumeId,
-                            file = file,
+                            path = path,
                             isPinned = true,
                         )
                     }

@@ -10,13 +10,19 @@ import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
 import dev.vikingsen.runereader.core.database.entity.LocalComicEntity
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.data.mapper.toDomain
+import dev.vikingsen.runereader.data.offline.AndroidAppStorageProvider
+import dev.vikingsen.runereader.data.offline.AppStorageProvider
 import dev.vikingsen.runereader.domain.repository.LocalComicRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import java.io.File
+import okio.FileSystem
+import okio.Path
+import okio.Path.Companion.toPath
+import okio.buffer
+import okio.source
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.security.MessageDigest
@@ -28,13 +34,17 @@ class LocalComicRepositoryImpl(
     private val readingProgressDao: ReadingProgressDao,
     private val archiveExtractor: ArchivePageExtractor,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val storageProvider: AppStorageProvider = AndroidAppStorageProvider(context),
 ) : LocalComicRepository {
 
-    private val localComicsDir: File
-        get() = File(context.filesDir, "local_comics")
+    private val fileSystem: FileSystem
+        get() = storageProvider.fileSystem
 
-    private val localCoversDir: File
-        get() = File(context.filesDir, "local_covers")
+    private val localComicsDir: Path
+        get() = storageProvider.filesDir / "local_comics"
+
+    private val localCoversDir: Path
+        get() = storageProvider.filesDir / "local_covers"
 
     override fun observeLocalComics(): Flow<List<LocalComic>> =
         localComicDao.observeAll().map { entities ->
@@ -49,7 +59,7 @@ class LocalComicRepositoryImpl(
         isActionView: Boolean,
     ): Result<LocalComic> = withContext(Dispatchers.IO) {
         var persistedResult: PersistedUriResult? = null
-        var createdCoverFile: File? = null
+        var createdCoverFile: Path? = null
         try {
             require(uri.isNotBlank()) { "URI cannot be blank" }
             val parsedUri = Uri.parse(uri)
@@ -94,14 +104,14 @@ class LocalComicRepositoryImpl(
     }
 
     private fun cleanupFailedImport(
-        createdPrivateFile: File?,
-        createdCoverFile: File?,
+        createdPrivateFile: Path?,
+        createdCoverFile: Path?,
     ) {
-        createdPrivateFile?.let { file ->
-            runCatching { file.delete() }
+        createdPrivateFile?.let { path ->
+            runCatching { fileSystem.delete(path) }
         }
-        createdCoverFile?.let { file ->
-            runCatching { file.delete() }
+        createdCoverFile?.let { path ->
+            runCatching { fileSystem.delete(path) }
         }
     }
 
@@ -110,17 +120,19 @@ class LocalComicRepositoryImpl(
             val existing = localComicDao.getById(id)
             if (existing != null) {
                 existing.coverCachePath?.let { path ->
-                    runCatching { File(path).delete() }
+                    runCatching { fileSystem.delete(path.toPath()) }
                 }
                 val parsed = runCatching { Uri.parse(existing.uri) }.getOrNull()
                 if (parsed?.scheme.equals("file", ignoreCase = true)) {
-                    val path = parsed?.path
-                    if (path != null) {
-                        val file = File(path)
-                        val privateDirPath = localComicsDir.canonicalPath
-                        val fileCanonical = runCatching { file.canonicalPath }.getOrNull()
+                    val pathStr = parsed?.path
+                    if (pathStr != null) {
+                        val filePath = pathStr.toPath()
+                        val privateDirPath = runCatching { fileSystem.canonicalize(localComicsDir).toString() }
+                            .getOrDefault(localComicsDir.toString())
+                        val fileCanonical = runCatching { fileSystem.canonicalize(filePath).toString() }
+                            .getOrNull()
                         if (fileCanonical != null && fileCanonical.startsWith(privateDirPath)) {
-                            runCatching { file.delete() }
+                            runCatching { fileSystem.delete(filePath) }
                         }
                     }
                 }
@@ -132,12 +144,12 @@ class LocalComicRepositoryImpl(
 
     private data class PersistedUriResult(
         val uri: String,
-        val createdPrivateFile: File?,
+        val createdPrivateFile: Path?,
     )
 
     private data class CoverImageResult(
         val path: String,
-        val createdFile: File?,
+        val createdFile: Path?,
     )
 
     private fun resolvePersistedUri(
@@ -167,19 +179,23 @@ class LocalComicRepositoryImpl(
         }
 
         if (scheme == "file" || scheme == null) {
-            val sourcePath = parsedUri.path ?: sourceUriString
-            val sourceFile = File(sourcePath)
-            if (!sourceFile.exists() || !sourceFile.isFile) {
-                throw FileNotFoundException("Local comic file not found: $sourcePath")
+            val sourcePathStr = parsedUri.path ?: sourceUriString
+            val sourcePath = sourcePathStr.toPath()
+            val metadata = fileSystem.metadataOrNull(sourcePath)
+            if (metadata == null || !metadata.isRegularFile) {
+                throw FileNotFoundException("Local comic file not found: $sourcePathStr")
             }
-            val privateDirCanonical = localComicsDir.canonicalPath
-            if (sourceFile.canonicalPath.startsWith(privateDirCanonical)) {
+            val privateDirCanonical = runCatching { fileSystem.canonicalize(localComicsDir).toString() }
+                .getOrDefault(localComicsDir.toString())
+            val sourceCanonical = runCatching { fileSystem.canonicalize(sourcePath).toString() }
+                .getOrDefault(sourcePath.toString())
+            if (sourceCanonical.startsWith(privateDirCanonical)) {
                 return PersistedUriResult(
-                    uri = Uri.fromFile(sourceFile).toString(),
+                    uri = pathToFileUri(sourcePath),
                     createdPrivateFile = null,
                 )
             }
-            return copyFileToPrivateStorage(sourceFile)
+            return copyFileToPrivateStorage(sourcePath)
         }
 
         return copyToPrivateStorage(sourceUriString, parsedUri)
@@ -189,55 +205,52 @@ class LocalComicRepositoryImpl(
         sourceUriString: String,
         parsedUri: Uri,
     ): PersistedUriResult {
-        if (!localComicsDir.exists() && !localComicsDir.mkdirs() && !localComicsDir.isDirectory) {
-            throw IOException("Failed to create local comics directory")
-        }
+        fileSystem.createDirectories(localComicsDir)
         val fileName = "${sha256Hex(sourceUriString).take(24)}_${UUID.randomUUID().toString().take(8)}.cbz"
-        val destFile = File(localComicsDir, fileName)
+        val destPath = localComicsDir / fileName
         val inputStream = context.contentResolver.openInputStream(parsedUri)
             ?: throw FileNotFoundException("Unable to open stream for URI: $sourceUriString")
         try {
-            inputStream.use { src ->
-                destFile.outputStream().use { dst ->
-                    src.copyTo(dst)
+            inputStream.source().use { src ->
+                fileSystem.sink(destPath).buffer().use { dst ->
+                    dst.writeAll(src)
                 }
             }
-            if (destFile.length() == 0L) {
-                destFile.delete()
+            if ((fileSystem.metadataOrNull(destPath)?.size ?: 0L) == 0L) {
+                fileSystem.delete(destPath)
                 throw IOException("Imported archive is empty: $sourceUriString")
             }
         } catch (t: Throwable) {
-            runCatching { destFile.delete() }
+            runCatching { fileSystem.delete(destPath) }
             throw t
         }
         return PersistedUriResult(
-            uri = Uri.fromFile(destFile).toString(),
-            createdPrivateFile = destFile,
+            uri = pathToFileUri(destPath),
+            createdPrivateFile = destPath,
         )
     }
 
-    private fun copyFileToPrivateStorage(sourceFile: File): PersistedUriResult {
-        if (!localComicsDir.exists() && !localComicsDir.mkdirs() && !localComicsDir.isDirectory) {
-            throw IOException("Failed to create local comics directory")
-        }
-        val hash = sha256Hex(sourceFile.canonicalPath)
-        val destFile = File(localComicsDir, "$hash.cbz")
-        val existedBefore = destFile.exists()
+    private fun copyFileToPrivateStorage(sourcePath: Path): PersistedUriResult {
+        fileSystem.createDirectories(localComicsDir)
+        val canonicalSource = runCatching { fileSystem.canonicalize(sourcePath).toString() }
+            .getOrDefault(sourcePath.toString())
+        val hash = sha256Hex(canonicalSource)
+        val destPath = localComicsDir / "$hash.cbz"
+        val existedBefore = fileSystem.exists(destPath)
         try {
-            sourceFile.inputStream().use { src ->
-                destFile.outputStream().use { dst ->
-                    src.copyTo(dst)
-                }
+            if (existedBefore) {
+                fileSystem.delete(destPath)
             }
+            fileSystem.copy(sourcePath, destPath)
         } catch (t: Throwable) {
             if (!existedBefore) {
-                runCatching { destFile.delete() }
+                runCatching { fileSystem.delete(destPath) }
             }
             throw t
         }
         return PersistedUriResult(
-            uri = Uri.fromFile(destFile).toString(),
-            createdPrivateFile = if (existedBefore) null else destFile,
+            uri = pathToFileUri(destPath),
+            createdPrivateFile = if (existedBefore) null else destPath,
         )
     }
 
@@ -245,29 +258,30 @@ class LocalComicRepositoryImpl(
         persistedUri: String,
         firstEntryName: String,
     ): CoverImageResult? = runCatching {
-        if (!localCoversDir.exists() && !localCoversDir.mkdirs() && !localCoversDir.isDirectory) {
-            return null
-        }
+        fileSystem.createDirectories(localCoversDir)
         val ext = firstEntryName.substringAfterLast('.', "img").lowercase()
-        val coverFile = File(localCoversDir, "${sha256Hex(persistedUri)}.$ext")
-        val existedBefore = coverFile.exists()
+        val coverPath = localCoversDir / "${sha256Hex(persistedUri)}.$ext"
+        val existedBefore = fileSystem.exists(coverPath)
         try {
-            archiveExtractor.openPageStream(persistedUri, firstEntryName).getOrThrow().use { src ->
-                coverFile.outputStream().use { dst ->
-                    src.copyTo(dst)
+            archiveExtractor.openPageStream(persistedUri, firstEntryName).getOrThrow().source().use { src ->
+                fileSystem.sink(coverPath).buffer().use { dst ->
+                    dst.writeAll(src)
                 }
             }
         } catch (t: Throwable) {
             if (!existedBefore) {
-                runCatching { coverFile.delete() }
+                runCatching { fileSystem.delete(coverPath) }
             }
             throw t
         }
         CoverImageResult(
-            path = coverFile.absolutePath,
-            createdFile = if (existedBefore) null else coverFile,
+            path = coverPath.toString(),
+            createdFile = if (existedBefore) null else coverPath,
         )
     }.getOrNull()
+
+    private fun pathToFileUri(path: Path): String =
+        Uri.Builder().scheme("file").authority("").path(path.toString()).build().toString()
 
     private fun resolveDisplayName(uri: Uri): String {
         if (uri.scheme.equals("content", ignoreCase = true)) {

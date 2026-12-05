@@ -64,6 +64,7 @@ import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.robolectric.annotation.Config
+import okio.FileSystem
 import java.io.File
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
@@ -401,24 +402,24 @@ class ChallengerDataRegressionTest {
 
         val pinned = helper.writePageBytes(10, 0, ByteArray(4096) { 1 })
         db.offlineCacheDao().upsertPage(
-            OfflinePageCacheEntity(10, 0, 1, 1, pinned.absolutePath, pinned.length(), 1L, isPinned = true),
+            OfflinePageCacheEntity(10, 0, 1, 1, pinned.toString(), FileSystem.SYSTEM.metadata(pinned).size ?: 0L, 1L, isPinned = true),
         )
         val unpinned1 = helper.writePageBytes(11, 0, ByteArray(4096) { 2 })
         db.offlineCacheDao().upsertPage(
-            OfflinePageCacheEntity(11, 0, 1, 1, unpinned1.absolutePath, unpinned1.length(), 50L, isPinned = false),
+            OfflinePageCacheEntity(11, 0, 1, 1, unpinned1.toString(), FileSystem.SYSTEM.metadata(unpinned1).size ?: 0L, 50L, isPinned = false),
         )
         val unpinned2 = helper.writePageBytes(11, 1, ByteArray(4096) { 3 })
         db.offlineCacheDao().upsertPage(
-            OfflinePageCacheEntity(11, 1, 1, 1, unpinned2.absolutePath, unpinned2.length(), 100L, isPinned = false),
+            OfflinePageCacheEntity(11, 1, 1, 1, unpinned2.toString(), FileSystem.SYSTEM.metadata(unpinned2).size ?: 0L, 100L, isPinned = false),
         )
 
         helper.evictUnpinnedToLimit()
 
         assertEquals(0L, db.offlineCacheDao().sumUnpinnedCacheBytes())
         assertEquals(4096L, db.offlineCacheDao().sumPinnedBytes())
-        assertFalse(unpinned1.exists())
-        assertFalse(unpinned2.exists())
-        assertTrue(pinned.exists())
+        assertFalse(FileSystem.SYSTEM.exists(unpinned1))
+        assertFalse(FileSystem.SYSTEM.exists(unpinned2))
+        assertTrue(FileSystem.SYSTEM.exists(pinned))
     }
 
     @Test

@@ -9,6 +9,9 @@ import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.preferences.PreferencesManager
 import dev.vikingsen.runereader.core.preferences.SecureTokens
 import dev.vikingsen.runereader.core.preferences.TokenStorage
+import dev.vikingsen.runereader.data.offline.AndroidAppStorageProvider
+import dev.vikingsen.runereader.data.offline.AppStorageProvider
+import dev.vikingsen.runereader.data.offline.OfflineStorageHelper
 import dev.vikingsen.runereader.data.sync.ProgressSyncEngine
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import kotlinx.coroutines.CancellationException
@@ -22,7 +25,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.io.File
 
 class AuthRepositoryImpl(
     private val context: Context,
@@ -33,6 +35,7 @@ class AuthRepositoryImpl(
     private val database: RuneReaderDatabase,
     private val progressSyncEngine: ProgressSyncEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val storageProvider: AppStorageProvider = AndroidAppStorageProvider(context),
 ) : AuthRepository {
 
     private val _authState = MutableStateFlow<AuthState>(AuthState.Loading)
@@ -117,7 +120,11 @@ class AuthRepositoryImpl(
 
             if (hadPreviousUser && !isSameUser) {
                 database.clearKavitaUserData()
-                File(context.filesDir, "offline_pages").deleteRecursively()
+                runCatching {
+                    storageProvider.fileSystem.deleteRecursively(
+                        storageProvider.filesDir / OfflineStorageHelper.OFFLINE_PAGES_DIR,
+                    )
+                }
                 preferencesManager.updatePreferences { it.copy(selectedLibraryId = null) }
             }
 
@@ -170,7 +177,11 @@ class AuthRepositoryImpl(
             }
         } else {
             database.clearKavitaUserData()
-            File(context.filesDir, "offline_pages").deleteRecursively()
+            runCatching {
+                storageProvider.fileSystem.deleteRecursively(
+                    storageProvider.filesDir / OfflineStorageHelper.OFFLINE_PAGES_DIR,
+                )
+            }
             preferencesManager.updatePreferences {
                 it.copy(
                     serverUrl = null,
