@@ -159,3 +159,4 @@ Detailed design and engineering specs live in [`specs/`](specs/):
 - [Authentication Specification](specs/auth_spec.md) — Kavita JWT/refresh/API key lifecycle and Local-Only mode
 - [Reader Specification](specs/reader_spec.md) — Reading modes, gestures, prefetching, downloads, and progress sync
 - [Implementation Plan](specs/implementation_plan.md) — Phased implementation roadmap
+- [Future Roadmap](specs/roadmap.md) — Post-v1 hardening, multi-format, KMP, and reader evolution tracks

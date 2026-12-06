@@ -4,6 +4,7 @@ import dev.vikingsen.runereader.core.archive.ArchivePageExtractor
 import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
 import dev.vikingsen.runereader.core.network.KavitaHttpException
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
+import dev.vikingsen.runereader.core.network.UnauthenticatedException
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
 
@@ -26,6 +27,7 @@ internal class ChapterArchiveDownloader(
         volumeId: Int,
         isPinned: Boolean,
         canContinue: () -> Boolean = { true },
+        onProgress: (suspend (downloadedBytes: Long, totalBytes: Long?) -> Unit)? = null,
     ): ChapterArchiveDownloadOutcome {
         return try {
             storageHelper.withChapterLock(chapterId) {
@@ -49,9 +51,11 @@ internal class ChapterArchiveDownloader(
                 val headerBytes = ByteArray(2)
                 var headerCount = 0
                 var bytesSinceSpaceCheck = 0L
+                var downloadedBytes = 0L
+                var expectedTotalBytes: Long? = null
 
                 val archivePath = storageHelper.writeChapterArchive(chapterId) { sink ->
-                    remoteDataSource.downloadChapterArchive(chapterId) { chunk, length ->
+                    val chunkHandler: suspend (ByteArray, Int) -> Unit = { chunk, length ->
                         if (!canContinue()) {
                             throw StreamInterruptedException()
                         }
@@ -73,6 +77,20 @@ internal class ChapterArchiveDownloader(
                             }
                         }
                         sink.write(chunk, 0, length)
+                        downloadedBytes += length
+                        if (onProgress != null) {
+                            onProgress(downloadedBytes, expectedTotalBytes)
+                        }
+                    }
+
+                    if (onProgress != null) {
+                        remoteDataSource.downloadChapterArchive(
+                            chapterId = chapterId,
+                            onContentLength = { expectedTotalBytes = it },
+                            onChunk = chunkHandler,
+                        )
+                    } else {
+                        remoteDataSource.downloadChapterArchive(chapterId, chunkHandler)
                     }
                 }
 
@@ -101,6 +119,8 @@ internal class ChapterArchiveDownloader(
                 ChapterArchiveDownloadOutcome.DOWNLOADED
             }
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: UnauthenticatedException) {
             throw e
         } catch (_: StreamInterruptedException) {
             ChapterArchiveDownloadOutcome.STOPPED

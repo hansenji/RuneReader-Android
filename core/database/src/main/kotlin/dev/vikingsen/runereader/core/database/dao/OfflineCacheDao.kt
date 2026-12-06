@@ -158,6 +158,12 @@ interface OfflineCacheDao {
     @Query("SELECT * FROM chapter_downloads ORDER BY updatedAtEpochMs DESC")
     fun observeAllChapterDownloads(): Flow<List<ChapterDownloadEntity>>
 
+    @Query(
+        "SELECT * FROM chapter_downloads WHERE statusValue IN ('DOWNLOADING', 'QUEUED') " +
+            "ORDER BY updatedAtEpochMs ASC, chapterId ASC",
+    )
+    suspend fun getPendingChapterDownloads(): List<ChapterDownloadEntity>
+
     @Query("SELECT * FROM chapter_downloads WHERE seriesId = :seriesId")
     fun observeDownloadsBySeriesId(seriesId: Int): Flow<List<ChapterDownloadEntity>>
 
@@ -169,6 +175,9 @@ interface OfflineCacheDao {
 
     @Query("DELETE FROM chapter_downloads WHERE chapterId = :chapterId")
     suspend fun deleteChapterDownload(chapterId: Int)
+
+    @Query("DELETE FROM chapter_downloads WHERE statusValue IN ('DOWNLOADING', 'QUEUED')")
+    suspend fun deletePendingChapterDownloads()
 
     @Query("DELETE FROM chapter_downloads WHERE volumeId = :volumeId")
     suspend fun deleteChapterDownloadsByVolumeId(volumeId: Int)

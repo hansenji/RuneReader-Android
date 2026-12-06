@@ -5,19 +5,40 @@ import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
 import dev.vikingsen.runereader.core.database.dao.SeriesDao
 import dev.vikingsen.runereader.core.database.entity.ChapterDownloadEntity
 import dev.vikingsen.runereader.core.model.DownloadStatus
+import dev.vikingsen.runereader.core.network.KavitaHttpException
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
+import dev.vikingsen.runereader.core.network.UnauthenticatedException
 import dev.vikingsen.runereader.data.mapper.toEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import kotlin.math.roundToInt
 import kotlin.time.Clock
+
+internal data class DownloadNotificationState(
+    val seriesName: String,
+    val chapterTitle: String,
+    val completedChapters: Int,
+    val totalChapters: Int,
+    val chapterProgressPercent: Int,
+)
+
+internal enum class DownloadQueueOutcome {
+    COMPLETED,
+    RETRY,
+    AUTH_FAILED,
+}
 
 internal class PinnedDownloadManager(
     private val offlineCacheDao: OfflineCacheDao,
@@ -26,128 +47,461 @@ internal class PinnedDownloadManager(
     private val remoteDataSource: KavitaRemoteDataSource,
     private val storageHelper: OfflineStorageHelper,
     private val archiveDownloader: ChapterArchiveDownloader,
+    private val downloadScheduler: PinnedDownloadScheduler = NoOpPinnedDownloadScheduler,
+    private val executeInlineWhenNoScheduler: Boolean = downloadScheduler === NoOpPinnedDownloadScheduler,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val jobsMutex = Mutex()
     private val activeJobs = mutableMapOf<Int, Job>()
+    private val userCancelledChapters = mutableSetOf<Int>()
+    private val queueMutex = Mutex()
 
     suspend fun pinChapter(
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
+    ): Result<Unit> {
+        if (executeInlineWhenNoScheduler) {
+            return executeChapterDownloadInline(
+                chapterId = chapterId,
+                seriesId = seriesId,
+                volumeId = volumeId,
+            )
+        }
+
+        return withContext(Dispatchers.IO) {
+            try {
+                val queued = enqueueChapter(
+                    chapterId = chapterId,
+                    seriesId = seriesId,
+                    volumeId = volumeId,
+                )
+                if (queued) {
+                    downloadScheduler.scheduleDownloads()
+                }
+                Result.success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+        }
+    }
+
+    suspend fun pinVolume(
+        volumeId: Int,
+        seriesId: Int,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val currentJob = currentCoroutineContext().job
-        val previousJob = jobsMutex.withLock { activeJobs.put(chapterId, currentJob) }
-        previousJob?.cancel()
-
-        try {
-            val remoteInfo = runCatching {
-                remoteDataSource.getChapterInfo(chapterId, includeDimensions = false)
-            }.getOrNull()
-
-            val cachedChapter = chapterDao.getById(chapterId)
-            val cachedSeries = seriesDao.getById(seriesId)
-
-            val resolvedSeriesId = remoteInfo?.seriesId?.takeIf { it > 0 } ?: seriesId
-            val resolvedVolumeId = remoteInfo?.volumeId?.takeIf { it > 0 } ?: volumeId
-            val resolvedSeriesName = remoteInfo?.seriesName?.takeIf { it.isNotBlank() }
-                ?: cachedSeries?.name
-                ?: ""
-            val resolvedChapterTitle = remoteInfo?.chapterTitle?.takeIf { it.isNotBlank() }
-                ?: cachedChapter?.title?.takeIf { it.isNotBlank() }
-                ?: remoteInfo?.fileName
-                ?: "Chapter $chapterId"
-            val totalPages = remoteInfo?.pages?.takeIf { it > 0 }
-                ?: cachedChapter?.pages?.takeIf { it > 0 }
-                ?: 0
-
-            require(totalPages > 0) { "Cannot pin chapter $chapterId with 0 pages" }
-
-            var downloadEntity = ChapterDownloadEntity(
-                chapterId = chapterId,
-                seriesId = resolvedSeriesId,
-                volumeId = resolvedVolumeId,
-                seriesName = resolvedSeriesName,
-                chapterTitle = resolvedChapterTitle,
-                statusValue = DownloadStatus.QUEUED.name,
-                totalPages = totalPages,
-                downloadedPages = 0,
-                updatedAtEpochMs = clock(),
-            )
-            offlineCacheDao.upsertChapterDownload(downloadEntity)
-
-            downloadEntity = downloadEntity.copy(
-                statusValue = DownloadStatus.DOWNLOADING.name,
-                updatedAtEpochMs = clock(),
-            )
-            offlineCacheDao.upsertChapterDownload(downloadEntity)
-
-            val archiveOutcome = archiveDownloader.downloadChapterCbz(
-                chapterId = chapterId,
-                seriesId = resolvedSeriesId,
-                volumeId = resolvedVolumeId,
-                isPinned = true,
-            )
-
-            if (archiveOutcome != ChapterArchiveDownloadOutcome.DOWNLOADED) {
-                for (page in 0 until totalPages) {
+        runCatching {
+            val chapters = resolveChaptersForVolume(volumeId = volumeId, seriesId = seriesId)
+            if (executeInlineWhenNoScheduler) {
+                for (chapter in chapters) {
                     currentCoroutineContext().ensureActive()
-                    storageHelper.withPageLock(chapterId, page) {
-                        val existing = offlineCacheDao.getPage(chapterId, page)
-                        if (existing != null && storageHelper.exists(existing.filePath)) {
-                            if (!existing.isPinned) {
-                                offlineCacheDao.promotePageToPinned(chapterId, page)
-                            }
-                        } else {
-                            val bytes = remoteDataSource.getReaderImage(chapterId, page)
-                            val path = storageHelper.writePageBytes(chapterId, page, bytes)
-                            storageHelper.upsertPageRecord(
-                                chapterId = chapterId,
-                                pageNumber = page,
-                                seriesId = resolvedSeriesId,
-                                volumeId = resolvedVolumeId,
-                                path = path,
-                                isPinned = true,
-                            )
-                        }
-                    }
-                    downloadEntity = downloadEntity.copy(
-                        downloadedPages = page + 1,
-                        updatedAtEpochMs = clock(),
+                    executeChapterDownloadInline(
+                        chapterId = chapter.id,
+                        seriesId = seriesId,
+                        volumeId = volumeId,
+                    ).getOrThrow()
+                }
+            } else {
+                var enqueuedAny = false
+                for (chapter in chapters) {
+                    currentCoroutineContext().ensureActive()
+                    val queued = enqueueChapter(
+                        chapterId = chapter.id,
+                        seriesId = seriesId,
+                        volumeId = volumeId,
+                        fallbackTitle = chapter.title,
+                        fallbackPages = chapter.pages,
                     )
-                    offlineCacheDao.upsertChapterDownload(downloadEntity)
+                    if (queued) enqueuedAny = true
+                }
+                if (enqueuedAny) {
+                    downloadScheduler.scheduleDownloads()
                 }
             }
+        }
+    }
 
+    suspend fun pinSeries(seriesId: Int): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val chapters = resolveChaptersForSeries(seriesId = seriesId)
+            if (executeInlineWhenNoScheduler) {
+                for (chapter in chapters) {
+                    currentCoroutineContext().ensureActive()
+                    executeChapterDownloadInline(
+                        chapterId = chapter.id,
+                        seriesId = seriesId,
+                        volumeId = chapter.volumeId,
+                    ).getOrThrow()
+                }
+            } else {
+                var enqueuedAny = false
+                for (chapter in chapters) {
+                    currentCoroutineContext().ensureActive()
+                    val queued = enqueueChapter(
+                        chapterId = chapter.id,
+                        seriesId = seriesId,
+                        volumeId = chapter.volumeId,
+                        fallbackTitle = chapter.title,
+                        fallbackPages = chapter.pages,
+                    )
+                    if (queued) enqueuedAny = true
+                }
+                if (enqueuedAny) {
+                    downloadScheduler.scheduleDownloads()
+                }
+            }
+        }
+    }
+
+    suspend fun hasPendingDownloads(): Boolean =
+        offlineCacheDao.getPendingChapterDownloads().isNotEmpty()
+
+    suspend fun resumePendingDownloadsIfAny() {
+        if (hasPendingDownloads()) {
+            downloadScheduler.scheduleDownloads()
+        }
+    }
+
+    suspend fun processPendingDownloads(
+        onProgressUpdate: suspend (DownloadNotificationState) -> Unit = {},
+    ): DownloadQueueOutcome = withContext(Dispatchers.IO) {
+        queueMutex.withLock {
+            val initialPending = offlineCacheDao.getPendingChapterDownloads()
+            if (initialPending.isEmpty()) {
+                return@withLock DownloadQueueOutcome.COMPLETED
+            }
+
+            var completedInBatch = 0
+            val seenChapterIds = initialPending.map { it.chapterId }.toMutableSet()
+
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val pending = offlineCacheDao.getPendingChapterDownloads()
+                if (pending.isEmpty()) {
+                    return@withLock DownloadQueueOutcome.COMPLETED
+                }
+                pending.forEach { seenChapterIds.add(it.chapterId) }
+                val totalChapters = maxOf(seenChapterIds.size, completedInBatch + pending.size)
+                val next = pending.first()
+
+                val chapterResult = try {
+                    coroutineScope {
+                        async {
+                            executeQueuedChapter(
+                                entity = next,
+                                completedChapters = completedInBatch,
+                                totalChapters = totalChapters,
+                                onProgressUpdate = onProgressUpdate,
+                            )
+                        }.await()
+                    }
+                } catch (e: CancellationException) {
+                    if (!currentCoroutineContext().isActive) {
+                        // Parent worker was stopped by the OS/WorkManager.
+                        // Keep row QUEUED so WorkManager resumes it unless user cancelled it.
+                        withContext(NonCancellable) {
+                            val wasUserCancelled = jobsMutex.withLock {
+                                userCancelledChapters.remove(next.chapterId)
+                            }
+                            if (!wasUserCancelled) {
+                                val latest = offlineCacheDao.getChapterDownload(next.chapterId)
+                                if (latest != null && latest.statusValue == DownloadStatus.DOWNLOADING.name) {
+                                    offlineCacheDao.upsertChapterDownload(
+                                        latest.copy(
+                                            statusValue = DownloadStatus.QUEUED.name,
+                                            updatedAtEpochMs = clock(),
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                        throw e
+                    }
+                    // Single chapter was cancelled by the user; continue draining remaining queue.
+                    jobsMutex.withLock { userCancelledChapters.remove(next.chapterId) }
+                    ChapterOutcome.SKIPPED_CANCELLED
+                }
+
+                when (chapterResult) {
+                    ChapterOutcome.DOWNLOADED -> {
+                        completedInBatch++
+                    }
+                    ChapterOutcome.SKIPPED_CANCELLED -> Unit
+                    ChapterOutcome.PERMANENT_FAILURE -> {
+                        completedInBatch++
+                    }
+                    ChapterOutcome.TRANSIENT_FAILURE -> {
+                        return@withLock DownloadQueueOutcome.RETRY
+                    }
+                    ChapterOutcome.UNAUTHENTICATED -> {
+                        return@withLock DownloadQueueOutcome.AUTH_FAILED
+                    }
+                }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            DownloadQueueOutcome.COMPLETED
+        }
+    }
+
+    suspend fun cancelDownload(chapterId: Int) {
+        val jobToCancel = jobsMutex.withLock {
+            userCancelledChapters.add(chapterId)
+            activeJobs.remove(chapterId)
+        }
+        val current = offlineCacheDao.getChapterDownload(chapterId)
+        if (current != null && current.statusValue != DownloadStatus.DOWNLOADED.name) {
+            offlineCacheDao.deleteChapterDownload(chapterId)
+        }
+        jobToCancel?.cancel()
+        if (offlineCacheDao.getPendingChapterDownloads().isEmpty()) {
+            downloadScheduler.cancelDownloads()
+        }
+    }
+
+    suspend fun cancelAllPendingDownloads() {
+        val pending = offlineCacheDao.getPendingChapterDownloads()
+        val jobsToCancel = jobsMutex.withLock {
+            pending.forEach { userCancelledChapters.add(it.chapterId) }
+            activeJobs.keys.forEach { userCancelledChapters.add(it) }
+            val jobs = activeJobs.values.toList()
+            activeJobs.clear()
+            jobs
+        }
+        offlineCacheDao.deletePendingChapterDownloads()
+        jobsToCancel.forEach { it.cancel() }
+        downloadScheduler.cancelDownloads()
+    }
+
+    suspend fun removeChapterDownload(chapterId: Int) {
+        val jobToCancel = jobsMutex.withLock {
+            userCancelledChapters.add(chapterId)
+            activeJobs.remove(chapterId)
+        }
+        jobToCancel?.cancel()
+        storageHelper.deleteChapterDirectory(chapterId)
+        offlineCacheDao.deleteByChapterId(chapterId)
+        offlineCacheDao.deleteChapterArchive(chapterId)
+        offlineCacheDao.deleteChapterDownload(chapterId)
+        if (offlineCacheDao.getPendingChapterDownloads().isEmpty()) {
+            downloadScheduler.cancelDownloads()
+        }
+    }
+
+    suspend fun removeVolumeDownload(volumeId: Int) {
+        val downloads = offlineCacheDao.getDownloadsByVolumeId(volumeId)
+        val chapters = chapterDao.getByVolumeId(volumeId)
+        val chapterIds = (downloads.map { it.chapterId } + chapters.map { it.id }).distinct()
+        for (chapterId in chapterIds) {
+            val jobToCancel = jobsMutex.withLock {
+                userCancelledChapters.add(chapterId)
+                activeJobs.remove(chapterId)
+            }
+            jobToCancel?.cancel()
+            storageHelper.deleteChapterDirectory(chapterId)
+        }
+        offlineCacheDao.deleteByVolumeId(volumeId)
+        offlineCacheDao.deleteChapterArchivesByVolumeId(volumeId)
+        offlineCacheDao.deleteChapterDownloadsByVolumeId(volumeId)
+        if (offlineCacheDao.getPendingChapterDownloads().isEmpty()) {
+            downloadScheduler.cancelDownloads()
+        }
+    }
+
+    suspend fun removeSeriesDownload(seriesId: Int) {
+        val downloads = offlineCacheDao.getDownloadsBySeriesId(seriesId)
+        val chapters = chapterDao.getBySeriesId(seriesId)
+        val chapterIds = (downloads.map { it.chapterId } + chapters.map { it.id }).distinct()
+        for (chapterId in chapterIds) {
+            val jobToCancel = jobsMutex.withLock {
+                userCancelledChapters.add(chapterId)
+                activeJobs.remove(chapterId)
+            }
+            jobToCancel?.cancel()
+            storageHelper.deleteChapterDirectory(chapterId)
+        }
+        offlineCacheDao.deleteBySeriesId(seriesId)
+        offlineCacheDao.deleteChapterArchivesBySeriesId(seriesId)
+        offlineCacheDao.deleteChapterDownloadsBySeriesId(seriesId)
+        if (offlineCacheDao.getPendingChapterDownloads().isEmpty()) {
+            downloadScheduler.cancelDownloads()
+        }
+    }
+
+    private suspend fun enqueueChapter(
+        chapterId: Int,
+        seriesId: Int,
+        volumeId: Int,
+        fallbackTitle: String? = null,
+        fallbackPages: Int = 0,
+    ): Boolean {
+        val existingDownload = offlineCacheDao.getChapterDownload(chapterId)
+        if (existingDownload != null &&
+            (existingDownload.statusValue == DownloadStatus.DOWNLOADED.name ||
+                existingDownload.statusValue == DownloadStatus.DOWNLOADING.name ||
+                existingDownload.statusValue == DownloadStatus.QUEUED.name)
+        ) {
+            return existingDownload.statusValue != DownloadStatus.DOWNLOADED.name
+        }
+
+        val cachedChapter = chapterDao.getById(chapterId)
+        val cachedSeries = seriesDao.getById(seriesId)
+        val existingArchive = offlineCacheDao.getChapterArchive(chapterId)
+
+        val resolvedSeriesName = cachedSeries?.name?.takeIf { it.isNotBlank() } ?: ""
+        val resolvedTitle = fallbackTitle?.takeIf { it.isNotBlank() }
+            ?: cachedChapter?.title?.takeIf { it.isNotBlank() }
+            ?: "Chapter $chapterId"
+        val resolvedPages = fallbackPages.takeIf { it > 0 }
+            ?: cachedChapter?.pages?.takeIf { it > 0 }
+            ?: existingArchive?.pageCount?.takeIf { it > 0 }
+            ?: 0
+
+        if (existingArchive != null && storageHelper.exists(existingArchive.filePath)) {
+            if (!existingArchive.isPinned) {
+                offlineCacheDao.promoteChapterArchiveToPinned(chapterId)
+            }
+            val finalPages = resolvedPages.takeIf { it > 0 } ?: existingArchive.pageCount
             offlineCacheDao.upsertChapterDownload(
-                downloadEntity.copy(
+                ChapterDownloadEntity(
+                    chapterId = chapterId,
+                    seriesId = seriesId,
+                    volumeId = volumeId,
+                    seriesName = resolvedSeriesName,
+                    chapterTitle = resolvedTitle,
                     statusValue = DownloadStatus.DOWNLOADED.name,
-                    downloadedPages = totalPages,
+                    totalPages = finalPages,
+                    downloadedPages = finalPages,
                     updatedAtEpochMs = clock(),
                 ),
             )
-            Result.success(Unit)
+            return false
+        }
+
+        jobsMutex.withLock { userCancelledChapters.remove(chapterId) }
+        offlineCacheDao.upsertChapterDownload(
+            ChapterDownloadEntity(
+                chapterId = chapterId,
+                seriesId = seriesId,
+                volumeId = volumeId,
+                seriesName = resolvedSeriesName,
+                chapterTitle = resolvedTitle,
+                statusValue = DownloadStatus.QUEUED.name,
+                totalPages = resolvedPages,
+                downloadedPages = 0,
+                updatedAtEpochMs = clock(),
+            ),
+        )
+        return true
+    }
+
+    private suspend fun executeChapterDownloadInline(
+        chapterId: Int,
+        seriesId: Int,
+        volumeId: Int,
+    ): Result<Unit> {
+        val currentJob = currentCoroutineContext().job
+        val previousJob = jobsMutex.withLock {
+            userCancelledChapters.remove(chapterId)
+            activeJobs.put(chapterId, currentJob)
+        }
+        previousJob?.cancel()
+
+        return withContext(Dispatchers.IO) {
+            try {
+                val resolved = resolveChapterMetadata(
+                    chapterId = chapterId,
+                    seriesId = seriesId,
+                    volumeId = volumeId,
+                    existingEntity = offlineCacheDao.getChapterDownload(chapterId),
+                )
+                val outcome = downloadSingleChapterBody(
+                    initialEntity = resolved,
+                    completedChapters = 0,
+                    totalChapters = 1,
+                    onProgressUpdate = {},
+                )
+                when (outcome) {
+                    ChapterOutcome.DOWNLOADED -> Result.success(Unit)
+                    ChapterOutcome.SKIPPED_CANCELLED -> throw CancellationException("Download cancelled")
+                    ChapterOutcome.PERMANENT_FAILURE,
+                    ChapterOutcome.TRANSIENT_FAILURE,
+                    ChapterOutcome.UNAUTHENTICATED,
+                    -> Result.failure(IllegalStateException("Failed to download chapter $chapterId"))
+                }
+            } catch (e: CancellationException) {
+                withContext(NonCancellable) {
+                    val current = offlineCacheDao.getChapterDownload(chapterId)
+                    if (current != null && current.statusValue != DownloadStatus.DOWNLOADED.name) {
+                        offlineCacheDao.deleteChapterDownload(chapterId)
+                    }
+                }
+                throw e
+            } catch (t: Throwable) {
+                markChapterFailed(chapterId)
+                Result.failure(t)
+            } finally {
+                withContext(NonCancellable) {
+                    jobsMutex.withLock {
+                        if (activeJobs[chapterId] === currentJob) {
+                            activeJobs.remove(chapterId)
+                        }
+                        userCancelledChapters.remove(chapterId)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun executeQueuedChapter(
+        entity: ChapterDownloadEntity,
+        completedChapters: Int,
+        totalChapters: Int,
+        onProgressUpdate: suspend (DownloadNotificationState) -> Unit,
+    ): ChapterOutcome {
+        val chapterId = entity.chapterId
+        val currentJob = currentCoroutineContext().job
+        val previousJob = jobsMutex.withLock {
+            if (userCancelledChapters.contains(chapterId)) {
+                return ChapterOutcome.SKIPPED_CANCELLED
+            }
+            activeJobs.put(chapterId, currentJob)
+        }
+        previousJob?.cancel()
+
+        return try {
+            val resolved = resolveChapterMetadata(
+                chapterId = chapterId,
+                seriesId = entity.seriesId,
+                volumeId = entity.volumeId,
+                existingEntity = entity,
+            )
+            downloadSingleChapterBody(
+                initialEntity = resolved,
+                completedChapters = completedChapters,
+                totalChapters = totalChapters,
+                onProgressUpdate = onProgressUpdate,
+            )
         } catch (e: CancellationException) {
-            withContext(NonCancellable) {
-                val current = offlineCacheDao.getChapterDownload(chapterId)
-                if (current != null && current.statusValue != DownloadStatus.DOWNLOADED.name) {
-                    offlineCacheDao.deleteChapterDownload(chapterId)
-                }
-            }
             throw e
-        } catch (t: Throwable) {
-            runCatching {
-                val existing = offlineCacheDao.getChapterDownload(chapterId)
-                if (existing != null) {
-                    offlineCacheDao.upsertChapterDownload(
-                        existing.copy(
-                            statusValue = DownloadStatus.FAILED.name,
-                            updatedAtEpochMs = clock(),
-                        ),
-                    )
-                }
+        } catch (e: UnauthenticatedException) {
+            markChapterFailed(chapterId)
+            ChapterOutcome.UNAUTHENTICATED
+        } catch (e: IOException) {
+            requeueChapter(chapterId)
+            ChapterOutcome.TRANSIENT_FAILURE
+        } catch (e: KavitaHttpException) {
+            if (e.statusCode in 500..599 || e.statusCode == 429) {
+                requeueChapter(chapterId)
+                ChapterOutcome.TRANSIENT_FAILURE
+            } else {
+                markChapterFailed(chapterId)
+                ChapterOutcome.PERMANENT_FAILURE
             }
-            Result.failure(t)
+        } catch (_: Throwable) {
+            markChapterFailed(chapterId)
+            ChapterOutcome.PERMANENT_FAILURE
         } finally {
             withContext(NonCancellable) {
                 jobsMutex.withLock {
@@ -159,73 +513,202 @@ internal class PinnedDownloadManager(
         }
     }
 
-    suspend fun pinVolume(
-        volumeId: Int,
+    private suspend fun resolveChapterMetadata(
+        chapterId: Int,
         seriesId: Int,
-    ): Result<Unit> = runCatching {
-        val chapters = resolveChaptersForVolume(volumeId = volumeId, seriesId = seriesId)
-        for (chapter in chapters) {
-            currentCoroutineContext().ensureActive()
-            pinChapter(
-                chapterId = chapter.id,
-                seriesId = seriesId,
-                volumeId = volumeId,
-            ).getOrThrow()
+        volumeId: Int,
+        existingEntity: ChapterDownloadEntity?,
+    ): ChapterDownloadEntity {
+        val remoteInfo = runCatching {
+            remoteDataSource.getChapterInfo(chapterId, includeDimensions = false)
+        }.onFailure { error ->
+            if (error is CancellationException) throw error
+            if (error is UnauthenticatedException) throw error
+        }.getOrNull()
+
+        val cachedChapter = chapterDao.getById(chapterId)
+        val cachedSeries = seriesDao.getById(seriesId)
+
+        val resolvedSeriesId = remoteInfo?.seriesId?.takeIf { it > 0 } ?: seriesId
+        val resolvedVolumeId = remoteInfo?.volumeId?.takeIf { it > 0 } ?: volumeId
+        val resolvedSeriesName = remoteInfo?.seriesName?.takeIf { it.isNotBlank() }
+            ?: cachedSeries?.name?.takeIf { it.isNotBlank() }
+            ?: existingEntity?.seriesName.orEmpty()
+        val resolvedChapterTitle = remoteInfo?.chapterTitle?.takeIf { it.isNotBlank() }
+            ?: cachedChapter?.title?.takeIf { it.isNotBlank() }
+            ?: remoteInfo?.fileName?.takeIf { it.isNotBlank() }
+            ?: existingEntity?.chapterTitle?.takeIf { it.isNotBlank() }
+            ?: "Chapter $chapterId"
+        val totalPages = remoteInfo?.pages?.takeIf { it > 0 }
+            ?: cachedChapter?.pages?.takeIf { it > 0 }
+            ?: existingEntity?.totalPages?.takeIf { it > 0 }
+            ?: 0
+
+        require(totalPages > 0) { "Cannot pin chapter $chapterId with 0 pages" }
+
+        return ChapterDownloadEntity(
+            chapterId = chapterId,
+            seriesId = resolvedSeriesId,
+            volumeId = resolvedVolumeId,
+            seriesName = resolvedSeriesName,
+            chapterTitle = resolvedChapterTitle,
+            statusValue = DownloadStatus.QUEUED.name,
+            totalPages = totalPages,
+            downloadedPages = 0,
+            updatedAtEpochMs = clock(),
+        )
+    }
+
+    private suspend fun downloadSingleChapterBody(
+        initialEntity: ChapterDownloadEntity,
+        completedChapters: Int,
+        totalChapters: Int,
+        onProgressUpdate: suspend (DownloadNotificationState) -> Unit,
+    ): ChapterOutcome {
+        val chapterId = initialEntity.chapterId
+        val totalPages = initialEntity.totalPages
+        var downloadEntity = initialEntity.copy(
+            statusValue = DownloadStatus.DOWNLOADING.name,
+            updatedAtEpochMs = clock(),
+        )
+        offlineCacheDao.upsertChapterDownload(downloadEntity)
+
+        onProgressUpdate(
+            DownloadNotificationState(
+                seriesName = downloadEntity.seriesName,
+                chapterTitle = downloadEntity.chapterTitle,
+                completedChapters = completedChapters,
+                totalChapters = totalChapters,
+                chapterProgressPercent = -1,
+            ),
+        )
+
+        var lastProgressEmitMs = 0L
+        var lastReportedPercent = -1
+
+        val archiveOutcome = archiveDownloader.downloadChapterCbz(
+            chapterId = chapterId,
+            seriesId = downloadEntity.seriesId,
+            volumeId = downloadEntity.volumeId,
+            isPinned = true,
+            onProgress = { downloadedBytes, totalBytes ->
+                val now = clock()
+                if (totalBytes != null && totalBytes > 0L) {
+                    val percent = ((downloadedBytes.toDouble() / totalBytes.toDouble()) * 100.0)
+                        .roundToInt()
+                        .coerceIn(0, 99)
+                    val shouldEmit = percent != lastReportedPercent &&
+                        (percent - lastReportedPercent >= PROGRESS_PERCENT_STEP ||
+                            now - lastProgressEmitMs >= PROGRESS_THROTTLE_MS)
+                    if (shouldEmit) {
+                        lastReportedPercent = percent
+                        lastProgressEmitMs = now
+                        val proportionalPages = ((totalPages * percent) / 100)
+                            .coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+                        if (proportionalPages != downloadEntity.downloadedPages) {
+                            downloadEntity = downloadEntity.copy(
+                                downloadedPages = proportionalPages,
+                                updatedAtEpochMs = now,
+                            )
+                            offlineCacheDao.upsertChapterDownload(downloadEntity)
+                        }
+                        onProgressUpdate(
+                            DownloadNotificationState(
+                                seriesName = downloadEntity.seriesName,
+                                chapterTitle = downloadEntity.chapterTitle,
+                                completedChapters = completedChapters,
+                                totalChapters = totalChapters,
+                                chapterProgressPercent = percent,
+                            ),
+                        )
+                    }
+                }
+            },
+        )
+
+        if (archiveOutcome != ChapterArchiveDownloadOutcome.DOWNLOADED) {
+            for (page in 0 until totalPages) {
+                currentCoroutineContext().ensureActive()
+                storageHelper.withPageLock(chapterId, page) {
+                    val existing = offlineCacheDao.getPage(chapterId, page)
+                    if (existing != null && storageHelper.exists(existing.filePath)) {
+                        if (!existing.isPinned) {
+                            offlineCacheDao.promotePageToPinned(chapterId, page)
+                        }
+                    } else {
+                        val bytes = remoteDataSource.getReaderImage(chapterId, page)
+                        val path = storageHelper.writePageBytes(chapterId, page, bytes)
+                        storageHelper.upsertPageRecord(
+                            chapterId = chapterId,
+                            pageNumber = page,
+                            seriesId = downloadEntity.seriesId,
+                            volumeId = downloadEntity.volumeId,
+                            path = path,
+                            isPinned = true,
+                        )
+                    }
+                }
+                val now = clock()
+                downloadEntity = downloadEntity.copy(
+                    downloadedPages = page + 1,
+                    updatedAtEpochMs = now,
+                )
+                offlineCacheDao.upsertChapterDownload(downloadEntity)
+
+                val percent = (((page + 1).toDouble() / totalPages.toDouble()) * 100.0)
+                    .roundToInt()
+                    .coerceIn(0, 100)
+                if (now - lastProgressEmitMs >= PROGRESS_THROTTLE_MS || page == totalPages - 1) {
+                    lastProgressEmitMs = now
+                    onProgressUpdate(
+                        DownloadNotificationState(
+                            seriesName = downloadEntity.seriesName,
+                            chapterTitle = downloadEntity.chapterTitle,
+                            completedChapters = completedChapters,
+                            totalChapters = totalChapters,
+                            chapterProgressPercent = percent,
+                        ),
+                    )
+                }
+            }
+        }
+
+        offlineCacheDao.upsertChapterDownload(
+            downloadEntity.copy(
+                statusValue = DownloadStatus.DOWNLOADED.name,
+                downloadedPages = totalPages,
+                updatedAtEpochMs = clock(),
+            ),
+        )
+        return ChapterOutcome.DOWNLOADED
+    }
+
+    private suspend fun markChapterFailed(chapterId: Int) {
+        runCatching {
+            val existing = offlineCacheDao.getChapterDownload(chapterId)
+            if (existing != null && existing.statusValue != DownloadStatus.DOWNLOADED.name) {
+                offlineCacheDao.upsertChapterDownload(
+                    existing.copy(
+                        statusValue = DownloadStatus.FAILED.name,
+                        updatedAtEpochMs = clock(),
+                    ),
+                )
+            }
         }
     }
 
-    suspend fun pinSeries(seriesId: Int): Result<Unit> = runCatching {
-        val chapters = resolveChaptersForSeries(seriesId = seriesId)
-        for (chapter in chapters) {
-            currentCoroutineContext().ensureActive()
-            pinChapter(
-                chapterId = chapter.id,
-                seriesId = seriesId,
-                volumeId = chapter.volumeId,
-            ).getOrThrow()
+    private suspend fun requeueChapter(chapterId: Int) {
+        runCatching {
+            val existing = offlineCacheDao.getChapterDownload(chapterId)
+            if (existing != null && existing.statusValue != DownloadStatus.DOWNLOADED.name) {
+                offlineCacheDao.upsertChapterDownload(
+                    existing.copy(
+                        statusValue = DownloadStatus.QUEUED.name,
+                        updatedAtEpochMs = clock(),
+                    ),
+                )
+            }
         }
-    }
-
-    suspend fun cancelDownload(chapterId: Int) {
-        jobsMutex.withLock { activeJobs.remove(chapterId) }?.cancel()
-        val current = offlineCacheDao.getChapterDownload(chapterId)
-        if (current != null && current.statusValue != DownloadStatus.DOWNLOADED.name) {
-            offlineCacheDao.deleteChapterDownload(chapterId)
-        }
-    }
-
-    suspend fun removeChapterDownload(chapterId: Int) {
-        jobsMutex.withLock { activeJobs.remove(chapterId) }?.cancel()
-        storageHelper.deleteChapterDirectory(chapterId)
-        offlineCacheDao.deleteByChapterId(chapterId)
-        offlineCacheDao.deleteChapterArchive(chapterId)
-        offlineCacheDao.deleteChapterDownload(chapterId)
-    }
-
-    suspend fun removeVolumeDownload(volumeId: Int) {
-        val downloads = offlineCacheDao.getDownloadsByVolumeId(volumeId)
-        val chapters = chapterDao.getByVolumeId(volumeId)
-        val chapterIds = (downloads.map { it.chapterId } + chapters.map { it.id }).distinct()
-        for (chapterId in chapterIds) {
-            jobsMutex.withLock { activeJobs.remove(chapterId) }?.cancel()
-            storageHelper.deleteChapterDirectory(chapterId)
-        }
-        offlineCacheDao.deleteByVolumeId(volumeId)
-        offlineCacheDao.deleteChapterArchivesByVolumeId(volumeId)
-        offlineCacheDao.deleteChapterDownloadsByVolumeId(volumeId)
-    }
-
-    suspend fun removeSeriesDownload(seriesId: Int) {
-        val downloads = offlineCacheDao.getDownloadsBySeriesId(seriesId)
-        val chapters = chapterDao.getBySeriesId(seriesId)
-        val chapterIds = (downloads.map { it.chapterId } + chapters.map { it.id }).distinct()
-        for (chapterId in chapterIds) {
-            jobsMutex.withLock { activeJobs.remove(chapterId) }?.cancel()
-            storageHelper.deleteChapterDirectory(chapterId)
-        }
-        offlineCacheDao.deleteBySeriesId(seriesId)
-        offlineCacheDao.deleteChapterArchivesBySeriesId(seriesId)
-        offlineCacheDao.deleteChapterDownloadsBySeriesId(seriesId)
     }
 
     private suspend fun resolveChaptersForVolume(volumeId: Int, seriesId: Int) =
@@ -257,4 +740,17 @@ internal class PinnedDownloadManager(
             all
         }.getOrNull()?.takeIf { it.isNotEmpty() }
             ?: chapterDao.getBySeriesId(seriesId)
+
+    private enum class ChapterOutcome {
+        DOWNLOADED,
+        SKIPPED_CANCELLED,
+        PERMANENT_FAILURE,
+        TRANSIENT_FAILURE,
+        UNAUTHENTICATED,
+    }
+
+    companion object {
+        private const val PROGRESS_THROTTLE_MS = 250L
+        private const val PROGRESS_PERCENT_STEP = 5
+    }
 }

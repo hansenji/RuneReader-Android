@@ -14,6 +14,7 @@ class AppSyncCoordinator(
     private val networkMonitor: NetworkMonitor,
     private val progressSyncEngine: ProgressSyncEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val onResumePendingDownloads: suspend () -> Unit = {},
 ) : DefaultLifecycleObserver {
 
     @Volatile
@@ -28,6 +29,7 @@ class AppSyncCoordinator(
             networkMonitor.isOnline.collect { online ->
                 if (online && !wasOnline) {
                     progressSyncEngine.flushDirtyProgress()
+                    runCatching { onResumePendingDownloads() }
                 }
                 wasOnline = online
             }
@@ -44,6 +46,7 @@ class AppSyncCoordinator(
         scope.launch {
             if (networkMonitor.isOnline.value) {
                 progressSyncEngine.flushDirtyProgress()
+                runCatching { onResumePendingDownloads() }
             }
         }
     }

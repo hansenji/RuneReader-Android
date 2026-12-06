@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_notification_channel_name">Offline Downloads</string>
+    <string name="download_notification_channel_description">Shows progress while downloading comics for offline reading</string>
+    <string name="download_notification_title_series">Downloading %1$s</string>
+    <string name="download_notification_title_generic">Downloading comics</string>
+    <string name="download_notification_text_single">%1$s</string>
+    <string name="download_notification_text_multi">%1$s (%2$d of %3$d)</string>
+    <string name="download_notification_action_cancel">Cancel</string>
+</resources>

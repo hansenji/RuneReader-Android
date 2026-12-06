@@ -43,6 +43,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
+import io.ktor.http.contentLength
 import io.ktor.http.contentType
 import io.ktor.http.encodedPath
 import io.ktor.http.hostWithPortIfSpecified
@@ -403,6 +404,16 @@ class KavitaRemoteDataSource(
     suspend fun downloadChapterArchive(
         chapterId: Int,
         onChunk: suspend (bytes: ByteArray, length: Int) -> Unit,
+    ): Long = downloadChapterArchive(
+        chapterId = chapterId,
+        onContentLength = {},
+        onChunk = onChunk,
+    )
+
+    suspend fun downloadChapterArchive(
+        chapterId: Int,
+        onContentLength: (Long?) -> Unit,
+        onChunk: suspend (bytes: ByteArray, length: Int) -> Unit,
     ): Long {
         val base = requireAuthenticatedBaseUrl()
         var totalBytes = 0L
@@ -416,6 +427,7 @@ class KavitaRemoteDataSource(
             }
         }.execute { response ->
             ensureSuccess(response)
+            onContentLength(response.contentLength()?.takeIf { it > 0L })
             val channel = response.bodyAsChannel()
             val buffer = ByteArray(ARCHIVE_STREAM_BUFFER_BYTES)
             while (true) {

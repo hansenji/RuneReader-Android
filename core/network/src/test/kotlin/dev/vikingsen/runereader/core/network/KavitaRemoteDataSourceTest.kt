@@ -476,7 +476,10 @@ class KavitaRemoteDataSourceTest {
             respond(
                 content = expectedPayload,
                 status = HttpStatusCode.OK,
-                headers = headersOf(HttpHeaders.ContentType, "application/zip"),
+                headers = headersOf(
+                    HttpHeaders.ContentType to listOf("application/zip"),
+                    HttpHeaders.ContentLength to listOf(expectedPayload.size.toString()),
+                ),
             )
         }
 
@@ -490,11 +493,16 @@ class KavitaRemoteDataSourceTest {
 
         val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
         val received = java.io.ByteArrayOutputStream()
-        val total = remote.downloadChapterArchive(123) { chunk, length ->
+        var reportedContentLength: Long? = null
+        val total = remote.downloadChapterArchive(
+            chapterId = 123,
+            onContentLength = { reportedContentLength = it },
+        ) { chunk, length ->
             received.write(chunk, 0, length)
         }
 
         assertEquals(expectedPayload.size.toLong(), total)
+        assertEquals(expectedPayload.size.toLong(), reportedContentLength)
         assertArrayEquals(expectedPayload, received.toByteArray())
     }
 

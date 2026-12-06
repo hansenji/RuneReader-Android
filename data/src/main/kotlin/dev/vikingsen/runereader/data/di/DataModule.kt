@@ -6,7 +6,9 @@ import dev.vikingsen.runereader.data.offline.AppStorageProvider
 import dev.vikingsen.runereader.data.offline.ChapterArchiveDownloader
 import dev.vikingsen.runereader.data.offline.OfflineStorageHelper
 import dev.vikingsen.runereader.data.offline.PinnedDownloadManager
+import dev.vikingsen.runereader.data.offline.PinnedDownloadScheduler
 import dev.vikingsen.runereader.data.offline.TwoTierPrefetchEngine
+import dev.vikingsen.runereader.data.offline.WorkManagerPinnedDownloadScheduler
 import dev.vikingsen.runereader.data.repository.AuthRepositoryImpl
 import dev.vikingsen.runereader.data.repository.LibraryRepositoryImpl
 import dev.vikingsen.runereader.data.repository.LocalComicRepositoryImpl
@@ -49,6 +51,9 @@ val dataModule = module {
         AppSyncCoordinator(
             networkMonitor = get(),
             progressSyncEngine = get(),
+            onResumePendingDownloads = {
+                get<PinnedDownloadManager>().resumePendingDownloadsIfAny()
+            },
         ).apply { start() }
     }
 
@@ -85,6 +90,10 @@ val dataModule = module {
         )
     }
 
+    single<PinnedDownloadScheduler> {
+        WorkManagerPinnedDownloadScheduler(context = androidContext())
+    }
+
     single {
         PinnedDownloadManager(
             offlineCacheDao = get(),
@@ -93,10 +102,25 @@ val dataModule = module {
             remoteDataSource = get(),
             storageHelper = get(),
             archiveDownloader = get(),
+            downloadScheduler = get(),
         )
     }
 
-    single<AuthRepositoryImpl>() bind AuthRepository::class
+    single<AuthRepository> {
+        AuthRepositoryImpl(
+            context = androidContext(),
+            remoteDataSource = get(),
+            preferencesManager = get(),
+            tokenStorage = get(),
+            authEventBus = get(),
+            database = get(),
+            progressSyncEngine = get(),
+            storageProvider = get(),
+            onClearKavitaDownloads = {
+                get<PinnedDownloadManager>().cancelAllPendingDownloads()
+            },
+        )
+    }
     single<LibraryRepositoryImpl>() bind LibraryRepository::class
     single<ReaderRepositoryImpl>() bind ReaderRepository::class
     single<OfflineRepositoryImpl>() bind OfflineRepository::class

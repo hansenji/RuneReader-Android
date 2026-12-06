@@ -36,6 +36,7 @@ class AuthRepositoryImpl(
     private val progressSyncEngine: ProgressSyncEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val storageProvider: AppStorageProvider = AndroidAppStorageProvider(context),
+    private val onClearKavitaDownloads: suspend () -> Unit = {},
 ) : AuthRepository {
 
     private val _authState = MutableStateFlow<AuthState>(AuthState.Loading)
@@ -119,6 +120,7 @@ class AuthRepositoryImpl(
                 prevUsername.equals(userDto.username, ignoreCase = true)
 
             if (hadPreviousUser && !isSameUser) {
+                runCatching { onClearKavitaDownloads() }
                 database.clearKavitaUserData()
                 runCatching {
                     storageProvider.fileSystem.deleteRecursively(
@@ -176,6 +178,7 @@ class AuthRepositoryImpl(
                 it.copy(isLocalOnlyMode = false)
             }
         } else {
+            runCatching { onClearKavitaDownloads() }
             database.clearKavitaUserData()
             runCatching {
                 storageProvider.fileSystem.deleteRecursively(
