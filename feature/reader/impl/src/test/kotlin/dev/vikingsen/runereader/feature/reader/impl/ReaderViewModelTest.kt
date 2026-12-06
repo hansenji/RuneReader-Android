@@ -104,6 +104,7 @@ class ReaderViewModelTest {
         pageCount: Int = 6,
         nextChapterId: Int? = 102,
         prevChapterId: Int? = 100,
+        detectedReaderMode: ReaderMode? = null,
     ) = ReaderChapterInfo(
         chapterId = chapterId,
         seriesId = 10,
@@ -117,6 +118,7 @@ class ReaderViewModelTest {
         nextChapterId = nextChapterId,
         prevChapterId = prevChapterId,
         isLocal = false,
+        detectedReaderMode = detectedReaderMode,
     )
 
     private fun localComicInfo(
@@ -501,5 +503,47 @@ class ReaderViewModelTest {
         } finally {
             koinApp.close()
         }
+    }
+
+    @Test
+    fun `applies detectedReaderMode over default preference and preserves manual override on retry`() = runTest {
+        val info = kavitaChapterInfo(detectedReaderMode = ReaderMode.RTL)
+        stubDefaults(preferences = AppPreferences(defaultReaderMode = ReaderMode.LTR))
+        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        val initial = vm.uiState.value as ReaderUiState.Reading
+        assertEquals(ReaderMode.RTL, initial.settings.readerMode)
+
+        // Manual override should stick even if retry reloads chapter
+        vm.setReaderMode(ReaderMode.VERTICAL)
+        vm.retry()
+        advanceUntilIdle()
+
+        val afterRetry = vm.uiState.value as ReaderUiState.Reading
+        assertEquals(ReaderMode.VERTICAL, afterRetry.settings.readerMode)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `falls back to defaultReaderMode when detectedReaderMode is null`() = runTest {
+        val info = kavitaChapterInfo(detectedReaderMode = null)
+        stubDefaults(preferences = AppPreferences(defaultReaderMode = ReaderMode.RTL))
+        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        val state = vm.uiState.value as ReaderUiState.Reading
+        assertEquals(ReaderMode.RTL, state.settings.readerMode)
+        collectJob.cancel()
     }
 }

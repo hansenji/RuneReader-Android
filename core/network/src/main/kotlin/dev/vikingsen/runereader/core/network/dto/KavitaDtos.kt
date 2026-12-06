@@ -319,3 +319,25 @@ data class MarkMultipleDto(
     val volumeIds: List<Int> = emptyList(),
     val chapterIds: List<Int> = emptyList(),
 )
+
+@Serializable
+data class ReadingProfileDto(
+    val id: Int = 0,
+    val name: String = "",
+    val kind: Int = KIND_DEFAULT,
+    val readingDirection: Int = DIRECTION_LEFT_TO_RIGHT,
+    val readerMode: Int = READER_MODE_LEFT_RIGHT,
+) {
+    companion object {
+        const val KIND_DEFAULT = 0
+        const val KIND_USER = 1
+        const val KIND_IMPLICIT = 2
+
+        const val DIRECTION_LEFT_TO_RIGHT = 0
+        const val DIRECTION_RIGHT_TO_LEFT = 1
+
+        const val READER_MODE_LEFT_RIGHT = 0
+        const val READER_MODE_UP_DOWN = 1
+        const val READER_MODE_WEBTOON = 2
+    }
+}

@@ -139,6 +139,7 @@ class OfflineAndPageResolverTest {
             remoteDataSource = remoteDataSource,
             chapterDao = db.chapterDao(),
             seriesDao = db.seriesDao(),
+            libraryDao = db.libraryDao(),
             offlineCacheDao = db.offlineCacheDao(),
             readingProgressDao = db.readingProgressDao(),
             localComicDao = db.localComicDao(),

@@ -6,15 +6,19 @@ import androidx.test.core.app.ApplicationProvider
 import dev.vikingsen.runereader.core.archive.CbzArchiveExtractor
 import dev.vikingsen.runereader.core.database.RuneReaderDatabase
 import dev.vikingsen.runereader.core.database.entity.ChapterEntity
+import dev.vikingsen.runereader.core.database.entity.LibraryEntity
 import dev.vikingsen.runereader.core.database.entity.LocalComicEntity
 import dev.vikingsen.runereader.core.database.entity.OfflinePageCacheEntity
 import dev.vikingsen.runereader.core.database.entity.ReadingProgressEntity
 import dev.vikingsen.runereader.core.database.entity.SeriesEntity
 import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.LibraryType
+import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReadingProgress
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.network.dto.ChapterInfoDto
 import dev.vikingsen.runereader.core.network.dto.ProgressDto
+import dev.vikingsen.runereader.core.network.dto.ReadingProfileDto
 import dev.vikingsen.runereader.data.repository.ReaderRepositoryImpl
 import dev.vikingsen.runereader.data.sync.ProgressSyncEngine
 import io.mockk.coEvery
@@ -69,6 +73,7 @@ class ProgressSyncEngineAndReaderTest {
             remoteDataSource = remoteDataSource,
             chapterDao = db.chapterDao(),
             seriesDao = db.seriesDao(),
+            libraryDao = db.libraryDao(),
             offlineCacheDao = db.offlineCacheDao(),
             readingProgressDao = db.readingProgressDao(),
             localComicDao = db.localComicDao(),
@@ -301,5 +306,199 @@ class ProgressSyncEngineAndReaderTest {
         assertEquals(1000, info.pageDimensions[1].height)
 
         cbzFile.delete()
+    }
+
+    @Test
+    fun `loadLocalComic autodetects RTL, LTR, and VERTICAL from ComicInfo xml`() = runTest {
+        val mangaRtlCbz = createTestCbz(
+            destFile = File(context.cacheDir, "manga_rtl_meta.cbz"),
+            pages = listOf(
+                "ComicInfo.xml" to "<ComicInfo><Manga>YesAndRightToLeft</Manga></ComicInfo>".toByteArray(),
+                "001.png" to createPngBytes(400, 600),
+            ),
+        )
+        val mangaRtlId = db.localComicDao().upsertPreservingId(
+            LocalComicEntity(
+                uri = mangaRtlCbz.toURI().toString(),
+                title = "Manga RTL Meta",
+                pageCount = 1,
+                lastOpenedAtEpochMs = 1000L,
+                createdAtEpochMs = 1000L,
+            ),
+        )
+        val mangaRtlInfo = readerRepo.loadLocalComic(mangaRtlId).getOrThrow()
+        assertEquals(ReaderMode.RTL, mangaRtlInfo.detectedReaderMode)
+        mangaRtlCbz.delete()
+
+        val mangaLtrCbz = createTestCbz(
+            destFile = File(context.cacheDir, "manga_ltr_meta.cbz"),
+            pages = listOf(
+                "ComicInfo.xml" to "<ComicInfo><Manga>Yes</Manga></ComicInfo>".toByteArray(),
+                "001.png" to createPngBytes(400, 600),
+            ),
+        )
+        val mangaLtrId = db.localComicDao().upsertPreservingId(
+            LocalComicEntity(
+                uri = mangaLtrCbz.toURI().toString(),
+                title = "Manga LTR Meta",
+                pageCount = 1,
+                lastOpenedAtEpochMs = 1000L,
+                createdAtEpochMs = 1000L,
+            ),
+        )
+        val mangaLtrInfo = readerRepo.loadLocalComic(mangaLtrId).getOrThrow()
+        assertEquals(ReaderMode.LTR, mangaLtrInfo.detectedReaderMode)
+        mangaLtrCbz.delete()
+
+        val webtoonCbz = createTestCbz(
+            destFile = File(context.cacheDir, "webtoon_meta.cbz"),
+            pages = listOf(
+                "ComicInfo.xml" to "<ComicInfo><Manga>YesAndRightToLeft</Manga><Format>Webtoon</Format></ComicInfo>".toByteArray(),
+                "001.png" to createPngBytes(400, 1200),
+            ),
+        )
+        val webtoonId = db.localComicDao().upsertPreservingId(
+            LocalComicEntity(
+                uri = webtoonCbz.toURI().toString(),
+                title = "Webtoon Meta",
+                pageCount = 1,
+                lastOpenedAtEpochMs = 1000L,
+                createdAtEpochMs = 1000L,
+            ),
+        )
+        val webtoonInfo = readerRepo.loadLocalComic(webtoonId).getOrThrow()
+        assertEquals(ReaderMode.VERTICAL, webtoonInfo.detectedReaderMode)
+        webtoonCbz.delete()
+    }
+
+    @Test
+    fun `loadKavitaChapter autodetects from explicit ReadingProfile and falls back to LibraryType on default profile`() = runTest {
+        coEvery { remoteDataSource.getChapterInfo(501, includeDimensions = true) } returns ChapterInfoDto(
+            seriesId = 50,
+            volumeId = 5,
+            libraryId = 1,
+            libraryType = LibraryType.MANGA.kavitaValue,
+            seriesName = "Default Profile Manga",
+            chapterTitle = "Ch 1",
+            seriesFormat = ContentFormat.ARCHIVE.kavitaValue,
+            pages = 10,
+        )
+        coEvery { remoteDataSource.getNextChapter(any(), any(), any()) } returns -1
+        coEvery { remoteDataSource.getPrevChapter(any(), any(), any()) } returns -1
+        coEvery { remoteDataSource.getProgress(501) } returns ProgressDto(chapterId = 501, pageNum = 0)
+        // Default profile (kind = 0) should NOT override LibraryType.MANGA
+        coEvery { remoteDataSource.getReadingProfile(1, 50) } returns ReadingProfileDto(
+            id = 1,
+            name = "Default",
+            kind = ReadingProfileDto.KIND_DEFAULT,
+            readingDirection = ReadingProfileDto.DIRECTION_LEFT_TO_RIGHT,
+            readerMode = ReadingProfileDto.READER_MODE_LEFT_RIGHT,
+        )
+
+        val defaultProfileResult = readerRepo.loadKavitaChapter(501, 50, 5, 1).getOrThrow()
+        assertEquals(ReaderMode.RTL, defaultProfileResult.detectedReaderMode)
+
+        // Explicit user profile (kind = 1) with Webtoon overrides LibraryType.MANGA
+        coEvery { remoteDataSource.getReadingProfile(1, 50) } returns ReadingProfileDto(
+            id = 2,
+            name = "Webtoon Profile",
+            kind = ReadingProfileDto.KIND_USER,
+            readingDirection = ReadingProfileDto.DIRECTION_LEFT_TO_RIGHT,
+            readerMode = ReadingProfileDto.READER_MODE_WEBTOON,
+        )
+
+        val explicitProfileResult = readerRepo.loadKavitaChapter(501, 50, 5, 1).getOrThrow()
+        assertEquals(ReaderMode.VERTICAL, explicitProfileResult.detectedReaderMode)
+    }
+
+    @Test
+    fun `loadKavitaChapter offline autodetects from cached LibraryEntity`() = runTest {
+        db.libraryDao().upsert(LibraryEntity(id = 7, name = "Manga Lib", typeValue = LibraryType.MANGA.kavitaValue))
+        db.seriesDao().upsert(
+            SeriesEntity(
+                id = 70,
+                libraryId = 7,
+                libraryName = "Manga Lib",
+                name = "Offline Manga",
+                localizedName = null,
+                sortName = null,
+                summary = null,
+                formatValue = ContentFormat.ARCHIVE.kavitaValue,
+                pages = 10,
+                pagesRead = 0,
+                minNumber = 1f,
+                maxNumber = 1f,
+                publicationStatus = 0,
+                genresJson = "[]",
+                tagsJson = "[]",
+                writersJson = "[]",
+                isWantToRead = false,
+                lastModifiedEpochMs = 0L,
+                sortIndex = 0,
+            ),
+        )
+        db.chapterDao().upsert(
+            ChapterEntity(
+                id = 701,
+                volumeId = 700,
+                seriesId = 70,
+                number = "1",
+                minNumber = 1f,
+                maxNumber = 1f,
+                range = "1",
+                title = "Offline Ch 1",
+                pages = 5,
+                pagesRead = 0,
+                isSpecial = false,
+                fileCount = 1,
+                lastReadingProgressUtcEpochMs = 0L,
+            ),
+        )
+        coEvery { remoteDataSource.getChapterInfo(701, includeDimensions = true) } throws IOException("Offline")
+
+        val offlineInfo = readerRepo.loadKavitaChapter(701, 70, 700, 7).getOrThrow()
+        assertEquals(ReaderMode.RTL, offlineInfo.detectedReaderMode)
+    }
+
+    @Test
+    fun `committed test-fixtures CBZs autodetect expected reading directions`() = runTest {
+        val fixturesDir = locateTestFixturesDir()
+            ?: error("Could not locate test-fixtures directory")
+
+        val expected = listOf(
+            Triple("test_rtl_manga.cbz", ReaderMode.RTL, 5),
+            Triple("test_ltr_comic.cbz", ReaderMode.LTR, 5),
+            Triple("test_vertical_webtoon.cbz", ReaderMode.VERTICAL, 4),
+            Triple("test_fallback.cbz", null, 5),
+        )
+
+        for ((fileName, expectedMode, expectedPages) in expected) {
+            val file = File(fixturesDir, fileName)
+            assertTrue("Missing fixture $fileName", file.isFile)
+            val id = db.localComicDao().upsertPreservingId(
+                LocalComicEntity(
+                    uri = file.toURI().toString(),
+                    title = fileName,
+                    pageCount = expectedPages,
+                    lastOpenedAtEpochMs = 1000L,
+                    createdAtEpochMs = 1000L,
+                ),
+            )
+            val info = readerRepo.loadLocalComic(id).getOrThrow()
+            assertEquals("Unexpected mode for $fileName", expectedMode, info.detectedReaderMode)
+            assertEquals("Unexpected page count for $fileName", expectedPages, info.pageCount)
+            assertEquals("Expected decoded bounds for all pages of $fileName", expectedPages, info.pageDimensions.size)
+        }
+    }
+
+    private fun locateTestFixturesDir(): File? {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".")
+        repeat(4) {
+            val current = dir ?: return null
+            val candidate = File(current, "test-fixtures")
+            if (candidate.isDirectory) return candidate
+            dir = current.parentFile
+        }
+        return null
     }
 }

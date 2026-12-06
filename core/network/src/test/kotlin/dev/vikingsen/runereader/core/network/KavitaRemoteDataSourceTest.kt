@@ -497,4 +497,46 @@ class KavitaRemoteDataSourceTest {
         assertEquals(expectedPayload.size.toLong(), total)
         assertArrayEquals(expectedPayload, received.toByteArray())
     }
+
+    @Test
+    fun `getReadingProfile decodes profile and returns null on 404`() = runTest {
+        val prefs = FakePreferencesManager(AppPreferences(serverUrl = "https://kavita.example"))
+        val tokenStorage = FakeTokenStorage(
+            SecureTokens(accessToken = validJwt, refreshToken = "ref", apiKey = "api-key"),
+        )
+        val authBus = AuthEventBus()
+
+        val engine = MockEngine { request ->
+            assertEquals(HttpMethod.Get, request.method)
+            when (request.url.encodedPath) {
+                "/api/reading-profile/2/42" -> respond(
+                    content = """{"id":7,"name":"Manga RTL","kind":1,"readingDirection":1,"readerMode":0}""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                "/api/reading-profile/2/99" -> respond(
+                    content = "",
+                    status = HttpStatusCode.NotFound,
+                )
+                else -> error("Unexpected path: ${request.url.encodedPath}")
+            }
+        }
+
+        val client = HttpClientFactory(
+            json = json,
+            tokenStorage = tokenStorage,
+            preferencesManager = prefs,
+            authEventBus = authBus,
+            nowEpochSeconds = { 1_500L },
+        ).create(engine = engine, logLevel = LogLevel.NONE)
+
+        val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
+        val profile = remote.getReadingProfile(libraryId = 2, seriesId = 42)
+        assertEquals(1, profile?.kind)
+        assertEquals(1, profile?.readingDirection)
+        assertEquals(0, profile?.readerMode)
+
+        val missing = remote.getReadingProfile(libraryId = 2, seriesId = 99)
+        assertEquals(null, missing)
+    }
 }

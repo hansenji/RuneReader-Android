@@ -16,6 +16,7 @@ import dev.vikingsen.runereader.core.model.LibraryType
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.PageDimension
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
+import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.ReadingListItem
 import dev.vikingsen.runereader.core.model.ReadingProgress
@@ -308,6 +309,7 @@ internal fun ChapterInfoDto.toDomain(
     fallbackLibraryId: Int,
     nextChapterId: Int?,
     prevChapterId: Int?,
+    detectedReaderMode: ReaderMode? = null,
 ): ReaderChapterInfo = ReaderChapterInfo(
     chapterId = chapterId,
     seriesId = if (seriesId != 0) seriesId else fallbackSeriesId,
@@ -329,9 +331,10 @@ internal fun ChapterInfoDto.toDomain(
     prevChapterId = prevChapterId,
     isLocal = false,
     doublePairs = doublePairs.orEmpty(),
+    detectedReaderMode = detectedReaderMode,
 )
 
-private fun decodeStringList(json: Json, raw: String): List<String> =
+internal fun decodeStringList(json: Json, raw: String): List<String> =
     if (raw.isBlank() || raw == "[]") {
         emptyList()
     } else {

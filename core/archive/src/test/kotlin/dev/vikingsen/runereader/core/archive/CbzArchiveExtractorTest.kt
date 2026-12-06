@@ -294,6 +294,36 @@ class CbzArchiveExtractorTest {
         }
     }
 
+    @Test
+    fun `readComicInfo extracts ComicInfo xml ignoring macOS metadata and preferring root`() {
+        val cbz = tempFolder.newFile("manga_with_info.cbz")
+        val dummyBytes = byteArrayOf(1, 2, 3, 4)
+        createZip(
+            cbz,
+            listOf(
+                "__MACOSX/ComicInfo.xml" to "<ComicInfo><Manga>No</Manga></ComicInfo>".toByteArray(),
+                "nested/comicinfo.xml" to "<ComicInfo><Manga>No</Manga></ComicInfo>".toByteArray(),
+                "ComicInfo.xml" to "<ComicInfo><Manga>Yes</Manga><Format>Manga</Format></ComicInfo>".toByteArray(),
+                "001.jpg" to dummyBytes,
+            ),
+        )
+
+        val info = extractor.readComicInfo(cbz.absolutePath).getOrThrow()
+        assertEquals(ComicInfoMetadata(manga = "Yes", format = "Manga"), info)
+    }
+
+    @Test
+    fun `readComicInfo returns null when archive has no ComicInfo xml`() {
+        val cbz = tempFolder.newFile("no_info.cbz")
+        createZip(
+            cbz,
+            listOf("001.jpg" to byteArrayOf(1, 2, 3, 4)),
+        )
+
+        val info = extractor.readComicInfo(cbz.absolutePath).getOrThrow()
+        assertEquals(null, info)
+    }
+
     private fun locateSamplesDir(): File? {
         var dir: File? = File(System.getProperty("user.dir") ?: ".")
         repeat(4) {
