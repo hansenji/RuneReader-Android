@@ -16,6 +16,7 @@ import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
 import dev.vikingsen.runereader.domain.usecase.ComputeReaderSpreadsUseCase
+import dev.vikingsen.runereader.feature.reader.api.ChapterStartPosition
 import dev.vikingsen.runereader.feature.reader.api.ReaderRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -51,7 +52,7 @@ internal class ReaderViewModel(
         val isContainerWide: Boolean = false,
         val isHudVisible: Boolean = false,
         val isSettingsSheetVisible: Boolean = false,
-        val activeBoundary: ChapterBoundary? = null,
+        val showChapterTransitionBanner: Boolean = false,
         val hasUserCustomizedSettings: Boolean = false,
     )
 
@@ -59,6 +60,7 @@ internal class ReaderViewModel(
     private val resolvedPages = MutableStateFlow<Map<Int, PageSource>>(emptyMap())
     private val inFlightPages = mutableSetOf<Int>()
     private var loadJob: Job? = null
+    private var isTransitioningChapter = false
 
     private val effectChannel = Channel<ReaderEffect>(Channel.BUFFERED)
     val effects: Flow<ReaderEffect> = effectChannel.receiveAsFlow()
@@ -105,6 +107,12 @@ internal class ReaderViewModel(
         internalState.update { it.copy(isSettingsSheetVisible = visible) }
     }
 
+    fun dismissChapterTransitionBanner() {
+        internalState.update {
+            if (it.showChapterTransitionBanner) it.copy(showChapterTransitionBanner = false) else it
+        }
+    }
+
     fun cycleReadingMode() {
         val current = internalState.value.settings.readerMode
         val next = when (current) {
@@ -119,7 +127,6 @@ internal class ReaderViewModel(
         internalState.update { state ->
             state.copy(
                 settings = state.settings.copy(readerMode = mode),
-                activeBoundary = null,
                 hasUserCustomizedSettings = true,
             )
         }
@@ -129,7 +136,6 @@ internal class ReaderViewModel(
         internalState.update { state ->
             state.copy(
                 settings = state.settings.copy(doublePageMode = mode),
-                activeBoundary = null,
                 hasUserCustomizedSettings = true,
             )
         }
@@ -139,7 +145,6 @@ internal class ReaderViewModel(
         internalState.update { state ->
             state.copy(
                 settings = state.settings.copy(coverOffsetEnabled = enabled),
-                activeBoundary = null,
                 hasUserCustomizedSettings = true,
             )
         }
@@ -197,22 +202,13 @@ internal class ReaderViewModel(
         if (spreadIndex !in spreads.indices) return
         val targetSpread = spreads[spreadIndex]
         val currentSpreadIndex = computeReaderSpreadsUseCase.spreadIndexForPage(spreads, state.currentPage)
-        if (state.activeBoundary == null && spreadIndex == currentSpreadIndex) return
+        if (spreadIndex == currentSpreadIndex) return
 
         val targetPage = targetSpread.primaryPageIndex
         internalState.update {
-            it.copy(
-                currentPage = targetPage,
-                activeBoundary = null,
-            )
+            it.copy(currentPage = targetPage)
         }
         onActivePageChanged(info, targetPage, targetSpread)
-    }
-
-    fun onBoundarySelected(boundary: ChapterBoundary) {
-        internalState.update { state ->
-            if (state.activeBoundary == boundary) state else state.copy(activeBoundary = boundary)
-        }
     }
 
     fun goToPage(pageIndex: Int) {
@@ -225,10 +221,7 @@ internal class ReaderViewModel(
         val spread = spreads.getOrNull(spreadIdx)
 
         internalState.update {
-            it.copy(
-                currentPage = clamped,
-                activeBoundary = null,
-            )
+            it.copy(currentPage = clamped)
         }
         onActivePageChanged(info, clamped, spread)
     }
@@ -238,13 +231,10 @@ internal class ReaderViewModel(
         val info = state.chapterInfo ?: return
         if (info.pageCount <= 0) return
         val clamped = pageIndex.coerceIn(0, info.pageCount - 1)
-        if (state.activeBoundary == null && clamped == state.currentPage) return
+        if (clamped == state.currentPage) return
 
         internalState.update {
-            it.copy(
-                currentPage = clamped,
-                activeBoundary = null,
-            )
+            it.copy(currentPage = clamped)
         }
         onActivePageChanged(info, clamped, ReaderSpread.Single(clamped))
     }
@@ -255,21 +245,11 @@ internal class ReaderViewModel(
         val spreads = computeSpreads(info, state.settings, state.isContainerWide)
         if (spreads.isEmpty()) return
 
-        when (state.activeBoundary) {
-            ChapterBoundary.PREV -> {
-                onSpreadSelected(0)
-            }
-            ChapterBoundary.NEXT -> {
-                openNextChapter()
-            }
-            null -> {
-                val currentSpreadIdx = computeReaderSpreadsUseCase.spreadIndexForPage(spreads, state.currentPage)
-                if (currentSpreadIdx < spreads.lastIndex) {
-                    onSpreadSelected(currentSpreadIdx + 1)
-                } else if (info.nextChapterId != null) {
-                    onBoundarySelected(ChapterBoundary.NEXT)
-                }
-            }
+        val currentSpreadIdx = computeReaderSpreadsUseCase.spreadIndexForPage(spreads, state.currentPage)
+        if (currentSpreadIdx < spreads.lastIndex) {
+            onSpreadSelected(currentSpreadIdx + 1)
+        } else if (info.nextChapterId != null) {
+            autoAdvanceToNextChapter()
         }
     }
 
@@ -279,28 +259,37 @@ internal class ReaderViewModel(
         val spreads = computeSpreads(info, state.settings, state.isContainerWide)
         if (spreads.isEmpty()) return
 
-        when (state.activeBoundary) {
-            ChapterBoundary.NEXT -> {
-                onSpreadSelected(spreads.lastIndex)
-            }
-            ChapterBoundary.PREV -> {
-                openPreviousChapter()
-            }
-            null -> {
-                val currentSpreadIdx = computeReaderSpreadsUseCase.spreadIndexForPage(spreads, state.currentPage)
-                if (currentSpreadIdx > 0) {
-                    onSpreadSelected(currentSpreadIdx - 1)
-                } else if (info.prevChapterId != null) {
-                    onBoundarySelected(ChapterBoundary.PREV)
-                }
-            }
+        val currentSpreadIdx = computeReaderSpreadsUseCase.spreadIndexForPage(spreads, state.currentPage)
+        if (currentSpreadIdx > 0) {
+            onSpreadSelected(currentSpreadIdx - 1)
+        } else if (info.prevChapterId != null) {
+            autoAdvanceToPreviousChapter()
         }
     }
 
-    fun openNextChapter() {
+    fun autoAdvanceToNextChapter() {
+        openNextChapter(
+            startPosition = ChapterStartPosition.FIRST_PAGE,
+            showTransitionBanner = true,
+        )
+    }
+
+    fun autoAdvanceToPreviousChapter() {
+        openPreviousChapter(
+            startPosition = ChapterStartPosition.LAST_PAGE,
+            showTransitionBanner = true,
+        )
+    }
+
+    fun openNextChapter(
+        startPosition: ChapterStartPosition = ChapterStartPosition.RESUME,
+        showTransitionBanner: Boolean = false,
+    ) {
         val state = internalState.value
         val info = state.chapterInfo ?: return
         val nextId = info.nextChapterId ?: return
+        if (isTransitioningChapter) return
+        isTransitioningChapter = true
         viewModelScope.launch {
             saveProgressInternal(state, immediate = true)
             effectChannel.send(
@@ -309,15 +298,22 @@ internal class ReaderViewModel(
                     seriesId = info.seriesId,
                     volumeId = info.volumeId,
                     libraryId = info.libraryId,
+                    startPosition = startPosition,
+                    showTransitionBanner = showTransitionBanner,
                 ),
             )
         }
     }
 
-    fun openPreviousChapter() {
+    fun openPreviousChapter(
+        startPosition: ChapterStartPosition = ChapterStartPosition.RESUME,
+        showTransitionBanner: Boolean = false,
+    ) {
         val state = internalState.value
         val info = state.chapterInfo ?: return
         val prevId = info.prevChapterId ?: return
+        if (isTransitioningChapter) return
+        isTransitioningChapter = true
         viewModelScope.launch {
             saveProgressInternal(state, immediate = true)
             effectChannel.send(
@@ -326,6 +322,8 @@ internal class ReaderViewModel(
                     seriesId = info.seriesId,
                     volumeId = info.volumeId,
                     libraryId = info.libraryId,
+                    startPosition = startPosition,
+                    showTransitionBanner = showTransitionBanner,
                 ),
             )
         }
@@ -373,12 +371,13 @@ internal class ReaderViewModel(
         loadJob?.cancel()
         inFlightPages.clear()
         resolvedPages.value = emptyMap()
+        isTransitioningChapter = false
         internalState.update {
             it.copy(
                 isLoading = true,
                 errorMessage = null,
                 chapterInfo = null,
-                activeBoundary = null,
+                showChapterTransitionBanner = false,
             )
         }
 
@@ -419,21 +418,28 @@ internal class ReaderViewModel(
                         return@fold
                     }
 
-                    val savedProgress = runCatching {
-                        readerRepository.observeProgress(
-                            chapterId = if (info.isLocal) null else info.chapterId,
-                            localComicId = info.localComicId,
-                        ).firstOrNull()
-                    }.getOrNull()
-
-                    val startPage = (savedProgress?.pageNum ?: 0).coerceIn(0, info.pageCount - 1)
+                    val kavitaRoute = route as? ReaderRoute.KavitaChapter
+                    val startPosition = kavitaRoute?.startPosition ?: ChapterStartPosition.RESUME
+                    val startPage = when (startPosition) {
+                        ChapterStartPosition.FIRST_PAGE -> 0
+                        ChapterStartPosition.LAST_PAGE -> info.pageCount - 1
+                        ChapterStartPosition.RESUME -> {
+                            val savedProgress = runCatching {
+                                readerRepository.observeProgress(
+                                    chapterId = if (info.isLocal) null else info.chapterId,
+                                    localComicId = info.localComicId,
+                                ).firstOrNull()
+                            }.getOrNull()
+                            (savedProgress?.pageNum ?: 0).coerceIn(0, info.pageCount - 1)
+                        }
+                    }
                     internalState.update {
                         it.copy(
                             isLoading = false,
                             chapterInfo = info,
                             currentPage = startPage,
                             errorMessage = null,
-                            activeBoundary = null,
+                            showChapterTransitionBanner = kavitaRoute?.showTransitionBanner == true,
                         )
                     }
                     val currentState = internalState.value
@@ -559,7 +565,7 @@ internal class ReaderViewModel(
             isHudVisible = isHudVisible,
             isSettingsSheetVisible = isSettingsSheetVisible,
             resolvedPages = pages,
-            activeBoundary = activeBoundary,
+            showChapterTransitionBanner = showChapterTransitionBanner,
         )
     }
 

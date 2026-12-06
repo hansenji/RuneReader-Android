@@ -348,18 +348,11 @@ internal fun RuneReaderNavHost(
                                 backStack.removeLastOrNull()
                             }
                         },
-                        onOpenChapter = { chapterId, seriesId, volumeId, libraryId ->
+                        onOpenChapter = { chapterRoute ->
                             if (backStack.lastOrNull() is ReaderRoute) {
                                 backStack.removeLastOrNull()
                             }
-                            backStack.add(
-                                ReaderRoute.KavitaChapter(
-                                    chapterId = chapterId,
-                                    seriesId = seriesId,
-                                    volumeId = volumeId,
-                                    libraryId = libraryId,
-                                ),
-                            )
+                            backStack.add(chapterRoute)
                         },
                     )
                     settingsEntries(

@@ -10,11 +10,7 @@ import dev.vikingsen.runereader.core.model.ReaderChapterInfo
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ReaderSpread
-
-internal enum class ChapterBoundary {
-    PREV,
-    NEXT,
-}
+import dev.vikingsen.runereader.feature.reader.api.ChapterStartPosition
 
 @Immutable
 internal data class ReaderSessionSettings(
@@ -61,7 +57,7 @@ internal sealed interface ReaderUiState {
         val isHudVisible: Boolean,
         val isSettingsSheetVisible: Boolean,
         val resolvedPages: Map<Int, PageSource>,
-        val activeBoundary: ChapterBoundary? = null,
+        val showChapterTransitionBanner: Boolean = false,
     ) : ReaderUiState {
         val totalPages: Int
             get() = chapterInfo.pageCount
@@ -79,5 +75,7 @@ internal sealed interface ReaderEffect {
         val seriesId: Int,
         val volumeId: Int,
         val libraryId: Int,
+        val startPosition: ChapterStartPosition = ChapterStartPosition.RESUME,
+        val showTransitionBanner: Boolean = false,
     ) : ReaderEffect
 }

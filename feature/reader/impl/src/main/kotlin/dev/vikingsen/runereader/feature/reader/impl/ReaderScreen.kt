@@ -75,6 +75,7 @@ import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
+import dev.vikingsen.runereader.feature.reader.api.ReaderRoute
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -86,7 +87,7 @@ import kotlinx.coroutines.flow.onStart
 internal fun ReaderRouteScreen(
     viewModel: ReaderViewModel,
     onNavigateBack: () -> Unit,
-    onOpenChapter: (chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
+    onOpenChapter: (ReaderRoute.KavitaChapter) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -95,10 +96,14 @@ internal fun ReaderRouteScreen(
             when (effect) {
                 ReaderEffect.NavigateBack -> onNavigateBack()
                 is ReaderEffect.OpenChapter -> onOpenChapter(
-                    effect.chapterId,
-                    effect.seriesId,
-                    effect.volumeId,
-                    effect.libraryId,
+                    ReaderRoute.KavitaChapter(
+                        chapterId = effect.chapterId,
+                        seriesId = effect.seriesId,
+                        volumeId = effect.volumeId,
+                        libraryId = effect.libraryId,
+                        startPosition = effect.startPosition,
+                        showTransitionBanner = effect.showTransitionBanner,
+                    ),
                 )
             }
         }
@@ -131,13 +136,15 @@ internal fun ReaderRouteScreen(
         onVolumeKeysChange = viewModel::setVolumeKeysEnabled,
         onShowPageCounterChange = viewModel::setShowPageCounterWhenHudHidden,
         onSpreadSelected = viewModel::onSpreadSelected,
-        onBoundarySelected = viewModel::onBoundarySelected,
         onGoToPage = viewModel::goToPage,
         onVerticalVisiblePageChanged = viewModel::onVerticalVisiblePageChanged,
         onNextPage = viewModel::nextPage,
         onPreviousPage = viewModel::previousPage,
         onOpenNextChapter = viewModel::openNextChapter,
         onOpenPreviousChapter = viewModel::openPreviousChapter,
+        onAutoAdvanceNextChapter = viewModel::autoAdvanceToNextChapter,
+        onAutoAdvancePreviousChapter = viewModel::autoAdvanceToPreviousChapter,
+        onDismissChapterTransitionBanner = viewModel::dismissChapterTransitionBanner,
         onRequestPage = viewModel::ensurePageResolved,
     )
 }
@@ -161,13 +168,15 @@ internal fun ReaderScreen(
     onVolumeKeysChange: (Boolean) -> Unit,
     onShowPageCounterChange: (Boolean) -> Unit,
     onSpreadSelected: (Int) -> Unit,
-    onBoundarySelected: (ChapterBoundary) -> Unit,
     onGoToPage: (Int) -> Unit,
     onVerticalVisiblePageChanged: (Int) -> Unit,
     onNextPage: () -> Unit,
     onPreviousPage: () -> Unit,
     onOpenNextChapter: () -> Unit,
     onOpenPreviousChapter: () -> Unit,
+    onAutoAdvanceNextChapter: () -> Unit = onOpenNextChapter,
+    onAutoAdvancePreviousChapter: () -> Unit = onOpenPreviousChapter,
+    onDismissChapterTransitionBanner: () -> Unit = {},
     onRequestPage: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -344,17 +353,26 @@ internal fun ReaderScreen(
                     }
                 }
 
+                LaunchedEffect(
+                    uiState.chapterInfo.chapterId,
+                    uiState.showChapterTransitionBanner,
+                ) {
+                    if (uiState.showChapterTransitionBanner) {
+                        delay(CHAPTER_BANNER_AUTO_HIDE_DELAY_MS)
+                        onDismissChapterTransitionBanner()
+                    }
+                }
+
                 KeyedReadingBody(
                     state = uiState,
                     onSpreadSelected = onSpreadSelected,
-                    onBoundarySelected = onBoundarySelected,
                     onVerticalVisiblePageChanged = onVerticalVisiblePageChanged,
                     onRequestPage = onRequestPage,
                     onToggleHud = onToggleHud,
                     onNextPage = onNextPage,
                     onPreviousPage = onPreviousPage,
-                    onOpenNextChapter = onOpenNextChapter,
-                    onOpenPreviousChapter = onOpenPreviousChapter,
+                    onOpenNextChapter = onAutoAdvanceNextChapter,
+                    onOpenPreviousChapter = onAutoAdvancePreviousChapter,
                 )
 
                 ReaderHudOverlay(
@@ -408,7 +426,6 @@ internal fun ReaderScreen(
 private fun KeyedReadingBody(
     state: ReaderUiState.Reading,
     onSpreadSelected: (Int) -> Unit,
-    onBoundarySelected: (ChapterBoundary) -> Unit,
     onVerticalVisiblePageChanged: (Int) -> Unit,
     onRequestPage: (Int) -> Unit,
     onToggleHud: () -> Unit,
@@ -431,7 +448,6 @@ private fun KeyedReadingBody(
             PagedComicReader(
                 state = state,
                 onSpreadSelected = onSpreadSelected,
-                onBoundarySelected = onBoundarySelected,
                 onRequestPage = onRequestPage,
                 onToggleHud = onToggleHud,
                 onNextPage = onNextPage,
@@ -814,4 +830,5 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 private const val HUD_AUTO_HIDE_DELAY_MS = 4_000L
+private const val CHAPTER_BANNER_AUTO_HIDE_DELAY_MS = 2_000L
 private const val POINTER_MOVE_THROTTLE_MS = 1_000L

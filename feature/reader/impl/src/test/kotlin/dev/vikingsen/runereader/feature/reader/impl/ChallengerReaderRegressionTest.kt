@@ -143,7 +143,6 @@ class ChallengerReaderRegressionTest {
                     onVolumeKeysChange = {},
                     onShowPageCounterChange = {},
                     onSpreadSelected = {},
-                    onBoundarySelected = {},
                     onGoToPage = {},
                     onVerticalVisiblePageChanged = {},
                     onNextPage = {},
@@ -197,7 +196,6 @@ class ChallengerReaderRegressionTest {
                     onVolumeKeysChange = {},
                     onShowPageCounterChange = {},
                     onSpreadSelected = {},
-                    onBoundarySelected = {},
                     onGoToPage = {},
                     onVerticalVisiblePageChanged = {},
                     onNextPage = {},
@@ -291,7 +289,7 @@ class ChallengerReaderRegressionTest {
                 ReaderRouteScreen(
                     viewModel = vm,
                     onNavigateBack = {},
-                    onOpenChapter = { _, _, _, _ -> },
+                    onOpenChapter = { _ -> },
                 )
             }
         }
@@ -353,7 +351,6 @@ class ChallengerReaderRegressionTest {
                     onVolumeKeysChange = {},
                     onShowPageCounterChange = {},
                     onSpreadSelected = {},
-                    onBoundarySelected = {},
                     onGoToPage = {},
                     onVerticalVisiblePageChanged = {},
                     onNextPage = { nextCount++ },
@@ -427,7 +424,6 @@ class ChallengerReaderRegressionTest {
                     onVolumeKeysChange = {},
                     onShowPageCounterChange = {},
                     onSpreadSelected = {},
-                    onBoundarySelected = {},
                     onGoToPage = {},
                     onVerticalVisiblePageChanged = {},
                     onNextPage = { nextCount++ },
@@ -489,7 +485,6 @@ class ChallengerReaderRegressionTest {
                     onVolumeKeysChange = {},
                     onShowPageCounterChange = {},
                     onSpreadSelected = {},
-                    onBoundarySelected = {},
                     onGoToPage = {},
                     onVerticalVisiblePageChanged = {},
                     onNextPage = { nextCount++ },
@@ -539,5 +534,104 @@ class ChallengerReaderRegressionTest {
             ),
             spreads,
         )
+    }
+
+    @Test
+    fun `swiping past last page in PagedComicReader immediately auto-advances without a button`() {
+        var autoNextCount = 0
+        val state = makeReadingState(
+            readerMode = ReaderMode.LTR,
+            doublePageMode = DoublePageMode.OFF,
+            currentPage = 2,
+            pageCount = 3,
+        )
+
+        composeRule.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                ReaderScreen(
+                    uiState = state,
+                    onBackClick = {},
+                    onRetry = {},
+                    onContainerSizeChanged = { _, _ -> },
+                    onToggleHud = {},
+                    onSetHudVisible = {},
+                    onSetSettingsSheetVisible = {},
+                    onCycleReadingMode = {},
+                    onReaderModeChange = {},
+                    onDoublePageModeChange = {},
+                    onCoverOffsetChange = {},
+                    onFitModeChange = {},
+                    onBackgroundChange = {},
+                    onVolumeKeysChange = {},
+                    onShowPageCounterChange = {},
+                    onSpreadSelected = {},
+                    onGoToPage = {},
+                    onVerticalVisiblePageChanged = {},
+                    onNextPage = {},
+                    onPreviousPage = {},
+                    onOpenNextChapter = {},
+                    onOpenPreviousChapter = {},
+                    onAutoAdvanceNextChapter = { autoNextCount++ },
+                    onRequestPage = {},
+                )
+            }
+        }
+
+        composeRule.onRoot().performTouchInput {
+            swipeLeft(startX = right * 0.9f, endX = left * 0.1f, durationMillis = 200)
+        }
+        composeRule.waitForIdle()
+        assertEquals(
+            "Swiping past the last spread must immediately trigger auto-advance to next chapter",
+            1,
+            autoNextCount,
+        )
+    }
+
+    @Test
+    fun `chapter transition banner displays chapter title and auto-dismisses after delay`() {
+        var dismissed = false
+        val state = makeReadingState(
+            readerMode = ReaderMode.LTR,
+            doublePageMode = DoublePageMode.OFF,
+            currentPage = 0,
+            isHudVisible = false,
+        ).copy(showChapterTransitionBanner = true)
+
+        composeRule.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                ReaderScreen(
+                    uiState = state,
+                    onBackClick = {},
+                    onRetry = {},
+                    onContainerSizeChanged = { _, _ -> },
+                    onToggleHud = {},
+                    onSetHudVisible = {},
+                    onSetSettingsSheetVisible = {},
+                    onCycleReadingMode = {},
+                    onReaderModeChange = {},
+                    onDoublePageModeChange = {},
+                    onCoverOffsetChange = {},
+                    onFitModeChange = {},
+                    onBackgroundChange = {},
+                    onVolumeKeysChange = {},
+                    onShowPageCounterChange = {},
+                    onSpreadSelected = {},
+                    onGoToPage = {},
+                    onVerticalVisiblePageChanged = {},
+                    onNextPage = {},
+                    onPreviousPage = {},
+                    onOpenNextChapter = {},
+                    onOpenPreviousChapter = {},
+                    onDismissChapterTransitionBanner = { dismissed = true },
+                    onRequestPage = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Chapter 1").assertIsDisplayed()
+        composeRule.mainClock.advanceTimeBy(2_100L)
+        composeRule.waitForIdle()
+        assertTrue("Chapter transition banner should auto-dismiss after 2 seconds", dismissed)
     }
 }

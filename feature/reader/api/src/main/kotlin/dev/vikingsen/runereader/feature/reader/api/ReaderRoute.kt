@@ -3,6 +3,13 @@ package dev.vikingsen.runereader.feature.reader.api
 import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 
+@Serializable
+enum class ChapterStartPosition {
+    RESUME,
+    FIRST_PAGE,
+    LAST_PAGE,
+}
+
 sealed interface ReaderRoute : NavKey {
     @Serializable
     data class KavitaChapter(
@@ -10,6 +17,8 @@ sealed interface ReaderRoute : NavKey {
         val seriesId: Int,
         val volumeId: Int,
         val libraryId: Int,
+        val startPosition: ChapterStartPosition = ChapterStartPosition.RESUME,
+        val showTransitionBanner: Boolean = false,
     ) : ReaderRoute
 
     @Serializable

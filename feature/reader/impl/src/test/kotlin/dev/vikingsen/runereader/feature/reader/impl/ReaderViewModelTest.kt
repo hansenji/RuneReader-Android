@@ -17,6 +17,7 @@ import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
 import dev.vikingsen.runereader.domain.usecase.ComputeReaderSpreadsUseCase
+import dev.vikingsen.runereader.feature.reader.api.ChapterStartPosition
 import dev.vikingsen.runereader.feature.reader.api.ReaderRoute
 import dev.vikingsen.runereader.feature.reader.impl.di.featureReaderModule
 import io.mockk.coEvery
@@ -306,7 +307,7 @@ class ReaderViewModelTest {
     }
 
     @Test
-    fun `nextPage and previousPage respect chapter bounds and emit OpenChapter effect`() = runTest {
+    fun `nextPage at last spread immediately auto-advances to next chapter at FIRST_PAGE with banner`() = runTest {
         val info = kavitaChapterInfo(
             chapterId = 101,
             pageCount = 3,
@@ -322,35 +323,119 @@ class ReaderViewModelTest {
         }
         advanceUntilIdle()
 
-        // On page 0, previousPage enters PREV boundary card
-        vm.previousPage()
-        advanceUntilIdle()
-        var state = vm.uiState.value as ReaderUiState.Reading
-        assertEquals(ChapterBoundary.PREV, state.activeBoundary)
-
-        // Calling nextPage from PREV boundary returns to spread 0
-        vm.nextPage()
-        advanceUntilIdle()
-        state = vm.uiState.value as ReaderUiState.Reading
-        assertEquals(null, state.activeBoundary)
-        assertEquals(0, state.currentPage)
-
-        // Advance to last page (2)
+        // Advance to last page (2), then call nextPage -> immediately emits OpenChapter(102)
         vm.goToPage(2)
         advanceUntilIdle()
-        // Calling nextPage at last page enters NEXT boundary card
         vm.nextPage()
+        vm.nextPage() // Guard: duplicate trigger while transitioning must not emit twice
         advanceUntilIdle()
-        state = vm.uiState.value as ReaderUiState.Reading
-        assertEquals(ChapterBoundary.NEXT, state.activeBoundary)
 
-        // Calling nextPage again on NEXT boundary emits OpenChapter(102)
-        vm.nextPage()
-        advanceUntilIdle()
         val effect = vm.effects.first()
-        assertEquals(ReaderEffect.OpenChapter(102, 10, 20, 30), effect)
+        assertEquals(
+            ReaderEffect.OpenChapter(
+                chapterId = 102,
+                seriesId = 10,
+                volumeId = 20,
+                libraryId = 30,
+                startPosition = ChapterStartPosition.FIRST_PAGE,
+                showTransitionBanner = true,
+            ),
+            effect,
+        )
 
         collectJob.cancel()
+    }
+
+    @Test
+    fun `previousPage at first spread immediately auto-advances to previous chapter at LAST_PAGE with banner`() = runTest {
+        val info = kavitaChapterInfo(
+            chapterId = 101,
+            pageCount = 3,
+            prevChapterId = 100,
+            nextChapterId = 102,
+        )
+        stubDefaults(preferences = AppPreferences(defaultDoublePageMode = DoublePageMode.OFF))
+        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        vm.previousPage()
+        advanceUntilIdle()
+
+        val effect = vm.effects.first()
+        assertEquals(
+            ReaderEffect.OpenChapter(
+                chapterId = 100,
+                seriesId = 10,
+                volumeId = 20,
+                libraryId = 30,
+                startPosition = ChapterStartPosition.LAST_PAGE,
+                showTransitionBanner = true,
+            ),
+            effect,
+        )
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `KavitaChapter startPosition FIRST_PAGE and LAST_PAGE override saved progress and show banner`() = runTest {
+        val info = kavitaChapterInfo(chapterId = 101, pageCount = 8)
+        stubDefaults(
+            initialProgress = ReadingProgress(
+                id = "kavita_101",
+                chapterId = 101,
+                pageNum = 3,
+                totalPages = 8,
+                updatedAtEpochMs = 1000L,
+            ),
+        )
+        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+
+        val prevVm = createViewModel(
+            ReaderRoute.KavitaChapter(
+                chapterId = 101,
+                seriesId = 10,
+                volumeId = 20,
+                libraryId = 30,
+                startPosition = ChapterStartPosition.LAST_PAGE,
+                showTransitionBanner = true,
+            ),
+        )
+        val prevJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            prevVm.uiState.collect {}
+        }
+        advanceUntilIdle()
+        val prevState = prevVm.uiState.value as ReaderUiState.Reading
+        assertEquals(7, prevState.currentPage)
+        assertTrue(prevState.showChapterTransitionBanner)
+        prevVm.dismissChapterTransitionBanner()
+        advanceUntilIdle()
+        assertFalse((prevVm.uiState.value as ReaderUiState.Reading).showChapterTransitionBanner)
+        prevJob.cancel()
+
+        val nextVm = createViewModel(
+            ReaderRoute.KavitaChapter(
+                chapterId = 101,
+                seriesId = 10,
+                volumeId = 20,
+                libraryId = 30,
+                startPosition = ChapterStartPosition.FIRST_PAGE,
+                showTransitionBanner = true,
+            ),
+        )
+        val nextJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            nextVm.uiState.collect {}
+        }
+        advanceUntilIdle()
+        val nextState = nextVm.uiState.value as ReaderUiState.Reading
+        assertEquals(0, nextState.currentPage)
+        assertTrue(nextState.showChapterTransitionBanner)
+        nextJob.cancel()
     }
 
     @Test
@@ -369,14 +454,12 @@ class ReaderViewModelTest {
         advanceUntilIdle()
         var state = vm.uiState.value as ReaderUiState.Reading
         assertEquals(0, state.currentPage)
-        assertEquals(null, state.activeBoundary)
 
         vm.nextPage()
         vm.nextPage()
         advanceUntilIdle()
         state = vm.uiState.value as ReaderUiState.Reading
         assertEquals(1, state.currentPage)
-        assertEquals(null, state.activeBoundary)
 
         collectJob.cancel()
     }

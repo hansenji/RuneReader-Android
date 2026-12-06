@@ -8,7 +8,7 @@ import org.koin.core.parameter.parametersOf
 
 fun EntryProviderScope<NavKey>.readerEntries(
     onNavigateBack: () -> Unit,
-    onOpenChapter: (chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
+    onOpenChapter: (ReaderRoute.KavitaChapter) -> Unit,
 ) {
     entry<ReaderRoute.KavitaChapter> { route ->
         val viewModel: ReaderViewModel = koinViewModel(

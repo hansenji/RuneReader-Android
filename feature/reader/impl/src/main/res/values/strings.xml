@@ -24,11 +24,12 @@
 
     <string name="reader_prev_chapter">Previous Chapter</string>
     <string name="reader_next_chapter">Next Chapter</string>
-    <string name="reader_chapter_start_hint">Beginning of chapter</string>
-    <string name="reader_chapter_end_hint">End of chapter</string>
-    <string name="reader_continue_next_chapter">Continue to Next Chapter</string>
-    <string name="reader_go_prev_chapter">Go to Previous Chapter</string>
-    <string name="reader_no_more_chapters">You have reached the end of this series.</string>
+    <string name="reader_loading_next_chapter">Loading next chapter…</string>
+    <string name="reader_loading_prev_chapter">Loading previous chapter…</string>
+    <string name="reader_pull_next_chapter">Pull for next chapter</string>
+    <string name="reader_release_next_chapter">Release for next chapter</string>
+    <string name="reader_pull_prev_chapter">Pull for previous chapter</string>
+    <string name="reader_release_prev_chapter">Release for previous chapter</string>
 
     <string name="reader_settings_title">Reader Settings</string>
     <string name="reader_setting_mode">Reading Mode</string>

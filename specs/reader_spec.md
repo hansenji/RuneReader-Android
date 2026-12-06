@@ -77,7 +77,10 @@ All four core reading modes are supported in v1 and can be configured globally i
   - Optional **Volume Up / Volume Down** page turning (configurable in Settings).
   - **Desktop / Chromebook Keyboard Shortcuts**: `Left`/`Right` arrows (respecting LTR/RTL), `Space`/`PageDown`/`PageUp`, `Home`/`End`, and `Escape` to exit reader.
 - **Seamless Chapter Transitions**:
-  - At the end of a chapter (or start when going backward), display a sleek inline transition screen/prompt showing the next/previous chapter title (via Kavita's `/api/Reader/next-chapter` and `/api/Reader/prev-chapter`) with one-tap or swipe-through continuation.
+  - Moving past the last spread or before the first spread (via Kavita's `/api/Reader/next-chapter` and `/api/Reader/prev-chapter`) automatically advances to the adjacent chapter without an interstitial button screen:
+    - **Paged modes (LTR/RTL)**: Swiping, tapping, or pressing navigation keys past the first/last spread immediately loads the previous/next chapter.
+    - **Vertical (Webtoon) mode**: Deliberate overscroll/pull past the top of page 0 or bottom of the last page triggers the previous/next chapter so reading the first or last panel never jumps accidentally.
+    - **Landing page & feedback**: Auto-advancing forward opens at page 0; auto-advancing backward opens at the last page/spread; arriving via auto-advance displays a brief (~2s) non-blocking pill banner with the new chapter title while keeping the HUD hidden.
 
 ---
 

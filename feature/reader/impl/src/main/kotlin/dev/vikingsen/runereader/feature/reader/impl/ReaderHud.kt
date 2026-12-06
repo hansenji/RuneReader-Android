@@ -111,6 +111,41 @@ internal fun ReaderHudOverlay(
             )
         }
 
+        val transitionBannerLabel = state.chapterInfo.chapterTitle.ifBlank {
+            state.chapterInfo.seriesName
+        }
+        AnimatedVisibility(
+            visible = state.showChapterTransitionBanner &&
+                !state.isHudVisible &&
+                transitionBannerLabel.isNotBlank(),
+            enter = fadeIn() + slideInVertically { -it / 2 },
+            exit = fadeOut() + slideOutVertically { -it / 2 },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+        ) {
+            Surface(
+                color = ReaderColors.PillScrim,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.border(
+                    width = 1.dp,
+                    color = ReaderColors.HudBorder,
+                    shape = RoundedCornerShape(16.dp),
+                ),
+            ) {
+                Text(
+                    text = transitionBannerLabel,
+                    color = ReaderColors.TextPrimary,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+            }
+        }
+
         AnimatedVisibility(
             visible = !state.isHudVisible && state.settings.showPageCounterWhenHudHidden,
             enter = fadeIn(),
