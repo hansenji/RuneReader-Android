@@ -9,6 +9,7 @@ import dev.vikingsen.runereader.core.model.PageSource
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
 import dev.vikingsen.runereader.core.model.ReaderMode
+import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ReaderSpread
 import dev.vikingsen.runereader.core.model.ReadingProgress
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
@@ -157,6 +158,15 @@ internal class ReaderViewModel(
         internalState.update { state ->
             state.copy(
                 settings = state.settings.copy(background = background),
+                hasUserCustomizedSettings = true,
+            )
+        }
+    }
+
+    fun setScreenTimeout(timeout: ReaderScreenTimeout) {
+        internalState.update { state ->
+            state.copy(
+                settings = state.settings.copy(screenTimeout = timeout),
                 hasUserCustomizedSettings = true,
             )
         }
@@ -589,6 +599,7 @@ internal class ReaderViewModel(
         doublePageMode = defaultDoublePageMode,
         coverOffsetEnabled = coverOffsetEnabled,
         background = readerBackground,
+        screenTimeout = readerScreenTimeout,
         volumeKeysEnabled = volumeKeysEnabled,
         showPageCounterWhenHudHidden = showPageCounterWhenHudHidden,
     )

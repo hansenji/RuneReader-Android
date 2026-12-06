@@ -11,6 +11,7 @@ data class AppPreferences(
     val coverOffsetEnabled: Boolean = true,
     val volumeKeysEnabled: Boolean = false,
     val readerBackground: ReaderBackground = ReaderBackground.PURE_BLACK,
+    val readerScreenTimeout: ReaderScreenTimeout = ReaderScreenTimeout.SYSTEM_DEFAULT,
     val showPageCounterWhenHudHidden: Boolean = true,
     val prefetchScope: PrefetchScope = PrefetchScope.NEXT_CHAPTER,
     val prefetchWifiOnly: Boolean = true,

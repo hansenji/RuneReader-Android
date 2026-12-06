@@ -36,6 +36,7 @@ import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
+import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,6 +48,7 @@ internal fun ReaderSettingsBottomSheet(
     onCoverOffsetChange: (Boolean) -> Unit,
     onFitModeChange: (FitMode) -> Unit,
     onBackgroundChange: (ReaderBackground) -> Unit,
+    onScreenTimeoutChange: (ReaderScreenTimeout) -> Unit,
     onVolumeKeysChange: (Boolean) -> Unit,
     onShowPageCounterChange: (Boolean) -> Unit,
 ) {
@@ -191,6 +193,25 @@ internal fun ReaderSettingsBottomSheet(
                     label = stringResource(R.string.reader_bg_obsidian),
                     onClick = { onBackgroundChange(ReaderBackground.DARK_BG) },
                 )
+            }
+
+            SettingSectionTitle(text = stringResource(R.string.reader_setting_screen_timeout))
+            ChipRow {
+                ReaderScreenTimeout.entries.forEach { option ->
+                    ReaderChip(
+                        selected = settings.screenTimeout == option,
+                        label = stringResource(
+                            when (option) {
+                                ReaderScreenTimeout.SYSTEM_DEFAULT -> R.string.reader_screen_timeout_system
+                                ReaderScreenTimeout.TWO_MINUTES -> R.string.reader_screen_timeout_2m
+                                ReaderScreenTimeout.FIVE_MINUTES -> R.string.reader_screen_timeout_5m
+                                ReaderScreenTimeout.TEN_MINUTES -> R.string.reader_screen_timeout_10m
+                                ReaderScreenTimeout.NEVER -> R.string.reader_screen_timeout_never
+                            },
+                        ),
+                        onClick = { onScreenTimeoutChange(option) },
+                    )
+                }
             }
 
             HorizontalDivider(color = ReaderColors.DarkSurfaceVariant)

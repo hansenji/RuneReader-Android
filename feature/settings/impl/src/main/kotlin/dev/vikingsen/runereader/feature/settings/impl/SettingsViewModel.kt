@@ -7,6 +7,7 @@ import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
+import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
@@ -148,6 +149,12 @@ class SettingsViewModel(
     fun onReaderBackgroundSelected(background: ReaderBackground) {
         viewModelScope.launch {
             settingsRepository.updatePreferences { it.copy(readerBackground = background) }
+        }
+    }
+
+    fun onReaderScreenTimeoutSelected(timeout: ReaderScreenTimeout) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(readerScreenTimeout = timeout) }
         }
     }
 

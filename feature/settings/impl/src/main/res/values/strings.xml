@@ -55,6 +55,13 @@
     <string name="settings_reader_background_pure_black">Pure Black</string>
     <string name="settings_reader_background_dark_bg">Dark Slate</string>
 
+    <string name="settings_reader_screen_timeout_label">Screen Timeout</string>
+    <string name="settings_reader_screen_timeout_system">System</string>
+    <string name="settings_reader_screen_timeout_2m">2 min</string>
+    <string name="settings_reader_screen_timeout_5m">5 min</string>
+    <string name="settings_reader_screen_timeout_10m">10 min</string>
+    <string name="settings_reader_screen_timeout_never">Never</string>
+
     <string name="settings_reader_page_counter_title">Show Page Counter</string>
     <string name="settings_reader_page_counter_subtitle">Display a subtle page indicator when the HUD is hidden</string>
 

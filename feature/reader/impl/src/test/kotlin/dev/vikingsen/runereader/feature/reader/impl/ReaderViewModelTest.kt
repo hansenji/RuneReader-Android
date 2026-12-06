@@ -10,6 +10,7 @@ import dev.vikingsen.runereader.core.model.PageSource
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
 import dev.vikingsen.runereader.core.model.ReaderMode
+import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ReaderSpread
 import dev.vikingsen.runereader.core.model.ReadingProgress
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
@@ -152,7 +153,10 @@ class ReaderViewModelTest {
     fun `loads Kavita chapter, resumes saved progress, resolves pages, and starts prefetch`() = runTest {
         val info = kavitaChapterInfo(pageCount = 8)
         stubDefaults(
-            preferences = AppPreferences(defaultReaderMode = ReaderMode.RTL),
+            preferences = AppPreferences(
+                defaultReaderMode = ReaderMode.RTL,
+                readerScreenTimeout = ReaderScreenTimeout.FIVE_MINUTES,
+            ),
             initialProgress = ReadingProgress(
                 id = "kavita_101",
                 chapterId = 101,
@@ -173,6 +177,7 @@ class ReaderViewModelTest {
         assertEquals(info, state.chapterInfo)
         assertEquals(3, state.currentPage)
         assertEquals(ReaderMode.RTL, state.settings.readerMode)
+        assertEquals(ReaderScreenTimeout.FIVE_MINUTES, state.settings.screenTimeout)
         assertTrue(state.resolvedPages[3] is PageSource.KavitaStream)
         verify { offlineRepository.startPrefetch(info, 3) }
         collectJob.cancel()
@@ -429,6 +434,7 @@ class ReaderViewModelTest {
 
         vm.setFitMode(FitMode.WIDTH)
         vm.setBackground(ReaderBackground.DARK_BG)
+        vm.setScreenTimeout(ReaderScreenTimeout.NEVER)
         vm.setVolumeKeysEnabled(true)
         vm.setShowPageCounterWhenHudHidden(false)
         vm.setDoublePageMode(DoublePageMode.ALWAYS)
@@ -437,6 +443,7 @@ class ReaderViewModelTest {
         val state = vm.uiState.value as ReaderUiState.Reading
         assertEquals(FitMode.WIDTH, state.settings.fitMode)
         assertEquals(ReaderBackground.DARK_BG, state.settings.background)
+        assertEquals(ReaderScreenTimeout.NEVER, state.settings.screenTimeout)
         assertTrue(state.settings.volumeKeysEnabled)
         assertFalse(state.settings.showPageCounterWhenHudHidden)
         assertTrue(state.isDoublePageActive)

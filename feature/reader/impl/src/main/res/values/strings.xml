@@ -49,6 +49,12 @@
     <string name="reader_setting_background">Canvas Background</string>
     <string name="reader_bg_pure_black">Pure Black</string>
     <string name="reader_bg_obsidian">Obsidian</string>
+    <string name="reader_setting_screen_timeout">Screen Timeout</string>
+    <string name="reader_screen_timeout_system">System</string>
+    <string name="reader_screen_timeout_2m">2 min</string>
+    <string name="reader_screen_timeout_5m">5 min</string>
+    <string name="reader_screen_timeout_10m">10 min</string>
+    <string name="reader_screen_timeout_never">Never</string>
     <string name="reader_setting_volume_keys">Volume Keys Navigation</string>
     <string name="reader_setting_volume_keys_desc">Turn pages with volume buttons</string>
     <string name="reader_setting_page_counter">Show Page Counter</string>

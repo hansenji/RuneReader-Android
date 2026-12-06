@@ -15,6 +15,7 @@ import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.OfflineStorageStats
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
+import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -200,5 +201,46 @@ class SettingsScreenTest {
 
         assertEquals(listOf(11), removedIds)
         assertEquals(listOf(12), cancelledIds)
+    }
+
+    @Test
+    fun selectingScreenTimeoutPresetTriggersCallback() {
+        val selectedTimeouts = mutableListOf<ReaderScreenTimeout>()
+
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    uiState = SettingsUiState(authState = AuthState.LocalOnly),
+                    onSyncProgressNow = {},
+                    onReauthenticateClick = {},
+                    onSwitchServerClick = {},
+                    onConnectServerClick = {},
+                    onRequestDisconnect = {},
+                    onDismissDisconnectDialog = {},
+                    onConfirmDisconnect = {},
+                    onReaderModeSelected = {},
+                    onFitModeSelected = {},
+                    onDoublePageModeSelected = {},
+                    onCoverOffsetChanged = {},
+                    onVolumeKeysChanged = {},
+                    onReaderBackgroundSelected = {},
+                    onReaderScreenTimeoutSelected = { selectedTimeouts += it },
+                    onShowPageCounterChanged = {},
+                    onPrefetchScopeSelected = {},
+                    onPrefetchWifiOnlyChanged = {},
+                    onPrefetchCacheLimitSelected = {},
+                    onClearPrefetchCache = {},
+                    onRemovePinnedChapter = {},
+                    onCancelChapterDownload = {},
+                    onStatusMessageConsumed = {},
+                )
+            }
+        }
+
+        val timeoutLabel = context.getString(R.string.settings_reader_screen_timeout_5m)
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(timeoutLabel))
+        composeRule.onNodeWithText(timeoutLabel).performClick()
+
+        assertEquals(listOf(ReaderScreenTimeout.FIVE_MINUTES), selectedTimeouts)
     }
 }

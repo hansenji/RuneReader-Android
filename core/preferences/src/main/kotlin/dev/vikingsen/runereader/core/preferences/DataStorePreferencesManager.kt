@@ -12,6 +12,7 @@ import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
+import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -76,6 +77,7 @@ class DataStorePreferencesManager(
         val coverOffsetEnabled: Boolean = true,
         val volumeKeysEnabled: Boolean = false,
         val readerBackground: ReaderBackground = ReaderBackground.PURE_BLACK,
+        val readerScreenTimeout: ReaderScreenTimeout = ReaderScreenTimeout.SYSTEM_DEFAULT,
         val showPageCounterWhenHudHidden: Boolean = true,
         val prefetchScope: PrefetchScope = PrefetchScope.NEXT_CHAPTER,
         val prefetchWifiOnly: Boolean = true,
@@ -92,6 +94,7 @@ class DataStorePreferencesManager(
             coverOffsetEnabled = coverOffsetEnabled,
             volumeKeysEnabled = volumeKeysEnabled,
             readerBackground = readerBackground,
+            readerScreenTimeout = readerScreenTimeout,
             showPageCounterWhenHudHidden = showPageCounterWhenHudHidden,
             prefetchScope = prefetchScope,
             prefetchWifiOnly = prefetchWifiOnly,
@@ -137,6 +140,7 @@ class DataStorePreferencesManager(
             coverOffsetEnabled = coverOffsetEnabled,
             volumeKeysEnabled = volumeKeysEnabled,
             readerBackground = readerBackground,
+            readerScreenTimeout = readerScreenTimeout,
             showPageCounterWhenHudHidden = showPageCounterWhenHudHidden,
             prefetchScope = prefetchScope,
             prefetchWifiOnly = prefetchWifiOnly,

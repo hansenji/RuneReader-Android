@@ -56,6 +56,14 @@ enum class ReaderBackground {
     DARK_BG,
 }
 
+enum class ReaderScreenTimeout(val timeoutMs: Long?) {
+    SYSTEM_DEFAULT(null),
+    TWO_MINUTES(2 * 60_000L),
+    FIVE_MINUTES(5 * 60_000L),
+    TEN_MINUTES(10 * 60_000L),
+    NEVER(null),
+}
+
 enum class PrefetchScope {
     ACTIVE_CHAPTER,
     NEXT_CHAPTER,

@@ -80,6 +80,7 @@ import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
+import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 
 @Composable
 fun SettingsRouteScreen(
@@ -112,6 +113,7 @@ fun SettingsRouteScreen(
         onCoverOffsetChanged = viewModel::onCoverOffsetChanged,
         onVolumeKeysChanged = viewModel::onVolumeKeysChanged,
         onReaderBackgroundSelected = viewModel::onReaderBackgroundSelected,
+        onReaderScreenTimeoutSelected = viewModel::onReaderScreenTimeoutSelected,
         onShowPageCounterChanged = viewModel::onShowPageCounterChanged,
         onPrefetchScopeSelected = viewModel::onPrefetchScopeSelected,
         onPrefetchWifiOnlyChanged = viewModel::onPrefetchWifiOnlyChanged,
@@ -141,6 +143,7 @@ fun SettingsScreen(
     onCoverOffsetChanged: (Boolean) -> Unit,
     onVolumeKeysChanged: (Boolean) -> Unit,
     onReaderBackgroundSelected: (ReaderBackground) -> Unit,
+    onReaderScreenTimeoutSelected: (ReaderScreenTimeout) -> Unit = {},
     onShowPageCounterChanged: (Boolean) -> Unit,
     onPrefetchScopeSelected: (PrefetchScope) -> Unit,
     onPrefetchWifiOnlyChanged: (Boolean) -> Unit,
@@ -254,6 +257,7 @@ fun SettingsScreen(
                         onCoverOffsetChanged = onCoverOffsetChanged,
                         onVolumeKeysChanged = onVolumeKeysChanged,
                         onReaderBackgroundSelected = onReaderBackgroundSelected,
+                        onReaderScreenTimeoutSelected = onReaderScreenTimeoutSelected,
                         onShowPageCounterChanged = onShowPageCounterChanged,
                     )
                 }
@@ -614,6 +618,7 @@ private fun StatusBadge(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReaderDefaultsCard(
     uiState: SettingsUiState,
@@ -623,6 +628,7 @@ private fun ReaderDefaultsCard(
     onCoverOffsetChanged: (Boolean) -> Unit,
     onVolumeKeysChanged: (Boolean) -> Unit,
     onReaderBackgroundSelected: (ReaderBackground) -> Unit,
+    onReaderScreenTimeoutSelected: (ReaderScreenTimeout) -> Unit,
     onShowPageCounterChanged: (Boolean) -> Unit,
 ) {
     val prefs = uiState.preferences
@@ -687,6 +693,34 @@ private fun ReaderDefaultsCard(
                     }
                 },
             )
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_reader_screen_timeout_label),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ReaderScreenTimeout.entries.forEach { option ->
+                        val label = when (option) {
+                            ReaderScreenTimeout.SYSTEM_DEFAULT -> stringResource(R.string.settings_reader_screen_timeout_system)
+                            ReaderScreenTimeout.TWO_MINUTES -> stringResource(R.string.settings_reader_screen_timeout_2m)
+                            ReaderScreenTimeout.FIVE_MINUTES -> stringResource(R.string.settings_reader_screen_timeout_5m)
+                            ReaderScreenTimeout.TEN_MINUTES -> stringResource(R.string.settings_reader_screen_timeout_10m)
+                            ReaderScreenTimeout.NEVER -> stringResource(R.string.settings_reader_screen_timeout_never)
+                        }
+                        FilterChip(
+                            selected = prefs.readerScreenTimeout == option,
+                            onClick = { onReaderScreenTimeoutSelected(option) },
+                            label = { Text(text = label) },
+                        )
+                    }
+                }
+            }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 

@@ -8,6 +8,7 @@ import dev.vikingsen.runereader.core.model.PageSource
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
 import dev.vikingsen.runereader.core.model.ReaderMode
+import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ReaderSpread
 
 internal enum class ChapterBoundary {
@@ -22,6 +23,7 @@ internal data class ReaderSessionSettings(
     val doublePageMode: DoublePageMode = DoublePageMode.AUTO,
     val coverOffsetEnabled: Boolean = true,
     val background: ReaderBackground = ReaderBackground.PURE_BLACK,
+    val screenTimeout: ReaderScreenTimeout = ReaderScreenTimeout.SYSTEM_DEFAULT,
     val volumeKeysEnabled: Boolean = false,
     val showPageCounterWhenHudHidden: Boolean = true,
 )

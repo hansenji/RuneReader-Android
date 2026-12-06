@@ -8,6 +8,7 @@ import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
+import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.preferences.di.corePreferencesModule
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -94,6 +95,7 @@ class DataStorePreferencesManagerTest {
                 coverOffsetEnabled = false,
                 volumeKeysEnabled = true,
                 readerBackground = ReaderBackground.DARK_BG,
+                readerScreenTimeout = ReaderScreenTimeout.FIVE_MINUTES,
                 showPageCounterWhenHudHidden = false,
                 prefetchScope = PrefetchScope.NEXT_CHAPTER,
                 prefetchWifiOnly = false,
@@ -109,6 +111,7 @@ class DataStorePreferencesManagerTest {
         assertFalse(updated.coverOffsetEnabled)
         assertTrue(updated.volumeKeysEnabled)
         assertEquals(ReaderBackground.DARK_BG, updated.readerBackground)
+        assertEquals(ReaderScreenTimeout.FIVE_MINUTES, updated.readerScreenTimeout)
         assertFalse(updated.showPageCounterWhenHudHidden)
         assertEquals(PrefetchScope.NEXT_CHAPTER, updated.prefetchScope)
         assertFalse(updated.prefetchWifiOnly)

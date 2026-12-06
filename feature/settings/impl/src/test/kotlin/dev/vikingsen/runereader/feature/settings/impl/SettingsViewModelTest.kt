@@ -12,6 +12,7 @@ import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
 import dev.vikingsen.runereader.core.model.ReaderMode
+import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ReadingProgress
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
@@ -130,6 +131,7 @@ class SettingsViewModelTest {
         viewModel.onCoverOffsetChanged(false)
         viewModel.onVolumeKeysChanged(true)
         viewModel.onReaderBackgroundSelected(ReaderBackground.DARK_BG)
+        viewModel.onReaderScreenTimeoutSelected(ReaderScreenTimeout.TEN_MINUTES)
         viewModel.onShowPageCounterChanged(false)
         viewModel.onPrefetchScopeSelected(PrefetchScope.CURRENT_VOLUME)
         viewModel.onPrefetchWifiOnlyChanged(false)
@@ -144,6 +146,7 @@ class SettingsViewModelTest {
         assertFalse(prefs.coverOffsetEnabled)
         assertTrue(prefs.volumeKeysEnabled)
         assertEquals(ReaderBackground.DARK_BG, prefs.readerBackground)
+        assertEquals(ReaderScreenTimeout.TEN_MINUTES, prefs.readerScreenTimeout)
         assertFalse(prefs.showPageCounterWhenHudHidden)
         assertEquals(PrefetchScope.CURRENT_VOLUME, prefs.prefetchScope)
         assertFalse(prefs.prefetchWifiOnly)

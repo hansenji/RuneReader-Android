@@ -3,6 +3,7 @@ package dev.vikingsen.runereader.feature.reader.impl
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +54,9 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -70,7 +74,13 @@ import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
+import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.onStart
 
 @Composable
 internal fun ReaderRouteScreen(
@@ -117,6 +127,7 @@ internal fun ReaderRouteScreen(
         onCoverOffsetChange = viewModel::setCoverOffsetEnabled,
         onFitModeChange = viewModel::setFitMode,
         onBackgroundChange = viewModel::setBackground,
+        onScreenTimeoutChange = viewModel::setScreenTimeout,
         onVolumeKeysChange = viewModel::setVolumeKeysEnabled,
         onShowPageCounterChange = viewModel::setShowPageCounterWhenHudHidden,
         onSpreadSelected = viewModel::onSpreadSelected,
@@ -146,6 +157,7 @@ internal fun ReaderScreen(
     onCoverOffsetChange: (Boolean) -> Unit,
     onFitModeChange: (FitMode) -> Unit,
     onBackgroundChange: (ReaderBackground) -> Unit,
+    onScreenTimeoutChange: (ReaderScreenTimeout) -> Unit = {},
     onVolumeKeysChange: (Boolean) -> Unit,
     onShowPageCounterChange: (Boolean) -> Unit,
     onSpreadSelected: (Int) -> Unit,
@@ -166,6 +178,22 @@ internal fun ReaderScreen(
 
     ReaderSystemBarsEffect(hideSystemBars = hideSystemBars)
 
+    val interactionEvents = remember {
+        MutableSharedFlow<Unit>(
+            extraBufferCapacity = 1,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        interactionEvents.tryEmit(Unit)
+    }
+
+    ReaderScreenTimeoutEffect(
+        timeout = readingState?.settings?.screenTimeout ?: ReaderScreenTimeout.SYSTEM_DEFAULT,
+        interactionEvents = interactionEvents,
+    )
+
     val canvasColor = when (readingState?.settings?.background) {
         ReaderBackground.DARK_BG -> ReaderColors.DarkBg
         ReaderBackground.PURE_BLACK -> ReaderColors.PureBlack
@@ -181,6 +209,30 @@ internal fun ReaderScreen(
         modifier = modifier
             .fillMaxSize()
             .background(canvasColor)
+            .pointerInput(interactionEvents) {
+                awaitPointerEventScope {
+                    var lastMoveEmitTimeMs = 0L
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        when (event.type) {
+                            PointerEventType.Press,
+                            PointerEventType.Release,
+                            PointerEventType.Scroll,
+                            -> {
+                                interactionEvents.tryEmit(Unit)
+                            }
+                            PointerEventType.Move -> {
+                                val now = SystemClock.uptimeMillis()
+                                if (now - lastMoveEmitTimeMs >= POINTER_MOVE_THROTTLE_MS) {
+                                    lastMoveEmitTimeMs = now
+                                    interactionEvents.tryEmit(Unit)
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
             .onSizeChanged { size ->
                 onContainerSizeChanged(size.width, size.height)
             }
@@ -190,6 +242,7 @@ internal fun ReaderScreen(
                 if (keyEvent.type != KeyEventType.KeyDown) {
                     return@onPreviewKeyEvent false
                 }
+                interactionEvents.tryEmit(Unit)
                 if (readingState == null) {
                     if (keyEvent.key == Key.Escape) {
                         onBackClick()
@@ -341,6 +394,7 @@ internal fun ReaderScreen(
                         onCoverOffsetChange = onCoverOffsetChange,
                         onFitModeChange = onFitModeChange,
                         onBackgroundChange = onBackgroundChange,
+                        onScreenTimeoutChange = onScreenTimeoutChange,
                         onVolumeKeysChange = onVolumeKeysChange,
                         onShowPageCounterChange = onShowPageCounterChange,
                     )
@@ -715,6 +769,44 @@ private fun ReaderSystemBarsEffect(hideSystemBars: Boolean) {
     }
 }
 
+@Composable
+internal fun ReaderScreenTimeoutEffect(
+    timeout: ReaderScreenTimeout,
+    interactionEvents: Flow<Unit>,
+) {
+    val view = LocalView.current
+
+    LaunchedEffect(view, timeout, interactionEvents) {
+        when (timeout) {
+            ReaderScreenTimeout.SYSTEM_DEFAULT -> {
+                view.keepScreenOn = false
+            }
+            ReaderScreenTimeout.NEVER -> {
+                view.keepScreenOn = true
+            }
+            ReaderScreenTimeout.TWO_MINUTES,
+            ReaderScreenTimeout.FIVE_MINUTES,
+            ReaderScreenTimeout.TEN_MINUTES,
+            -> {
+                val delayMs = timeout.timeoutMs ?: return@LaunchedEffect
+                interactionEvents
+                    .onStart { emit(Unit) }
+                    .collectLatest {
+                        view.keepScreenOn = true
+                        delay(delayMs)
+                        view.keepScreenOn = false
+                    }
+            }
+        }
+    }
+
+    DisposableEffect(view) {
+        onDispose {
+            view.keepScreenOn = false
+        }
+    }
+}
+
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -722,3 +814,4 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 private const val HUD_AUTO_HIDE_DELAY_MS = 4_000L
+private const val POINTER_MOVE_THROTTLE_MS = 1_000L
