@@ -69,6 +69,27 @@ class CbzArchiveExtractor(
         }
     }
 
+    override fun readComicInfo(uriOrPath: String): Result<ComicInfoMetadata?> = runCatching {
+        val archivePath = resolveArchivePath(uriOrPath)
+        val zipFs = openZipFileSystem(archivePath)
+        val comicInfoPath = zipFs.listRecursively(ROOT_PATH)
+            .filter { entryPath ->
+                val meta = zipFs.metadataOrNull(entryPath) ?: return@filter false
+                if (!meta.isRegularFile) return@filter false
+                val entryName = entryPath.toString().trimStart('/')
+                isComicInfoName(entryName)
+            }
+            .minByOrNull { it.segments.size }
+            ?: return@runCatching null
+
+        val meta = zipFs.metadataOrNull(comicInfoPath)
+        val size = meta?.size ?: 0L
+        if (size <= 0L || size > MAX_COMIC_INFO_BYTES) return@runCatching null
+
+        val xml = zipFs.source(comicInfoPath).buffer().use { it.readUtf8() }
+        ComicInfoParser.parse(xml)
+    }
+
     private fun resolveArchivePath(uriOrPath: String): Path {
         require(uriOrPath.isNotBlank()) { "Archive URI or path must not be blank" }
 
@@ -173,8 +194,23 @@ class CbzArchiveExtractor(
     internal companion object {
         private const val CBZ_CACHE_DIR = "cbz_cache"
         private const val MAX_OPEN_ZIPS = 8
+        private const val MAX_COMIC_INFO_BYTES = 256 * 1024L
+        private const val COMIC_INFO_FILE_NAME = "ComicInfo.xml"
         private val ROOT_PATH = "/".toPath()
         private val SUPPORTED_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "avif", "gif")
+
+        internal fun isComicInfoName(entryName: String): Boolean {
+            if (entryName.isBlank() || entryName.endsWith("/") || entryName.endsWith("\\")) {
+                return false
+            }
+            val segments = entryName.split('/', '\\').filter { it.isNotEmpty() }
+            if (segments.isEmpty()) return false
+            if (segments.any { it.equals("__MACOSX", ignoreCase = true) }) return false
+
+            val fileName = segments.last()
+            if (fileName.startsWith("._")) return false
+            return fileName.equals(COMIC_INFO_FILE_NAME, ignoreCase = true)
+        }
 
         internal fun isSupportedImageName(entryName: String): Boolean {
             if (entryName.isBlank() || entryName.endsWith("/") || entryName.endsWith("\\")) {

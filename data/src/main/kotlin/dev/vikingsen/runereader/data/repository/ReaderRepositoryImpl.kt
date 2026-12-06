@@ -3,21 +3,29 @@ package dev.vikingsen.runereader.data.repository
 import dev.vikingsen.runereader.core.archive.AndroidImageBoundsDecoder
 import dev.vikingsen.runereader.core.archive.ArchivePageEntry
 import dev.vikingsen.runereader.core.archive.ArchivePageExtractor
+import dev.vikingsen.runereader.core.archive.ComicInfoMetadata
 import dev.vikingsen.runereader.core.archive.ImageBoundsDecoder
 import dev.vikingsen.runereader.core.database.dao.ChapterDao
+import dev.vikingsen.runereader.core.database.dao.LibraryDao
 import dev.vikingsen.runereader.core.database.dao.LocalComicDao
 import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
 import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
 import dev.vikingsen.runereader.core.database.dao.SeriesDao
 import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.LibraryType
 import dev.vikingsen.runereader.core.model.PageDimension
 import dev.vikingsen.runereader.core.model.PageSource
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
+import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReadingProgress
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
+import dev.vikingsen.runereader.core.network.createKavitaJson
+import dev.vikingsen.runereader.core.network.dto.ReadingProfileDto
+import dev.vikingsen.runereader.data.mapper.decodeStringList
 import dev.vikingsen.runereader.data.mapper.toDomain
 import dev.vikingsen.runereader.data.sync.ProgressSyncEngine
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
+import dev.vikingsen.runereader.domain.usecase.DetectReadingDirectionUseCase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -29,6 +37,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import okio.FileSystem
 import okio.Path.Companion.toPath
 import okio.buffer
@@ -38,11 +47,14 @@ class ReaderRepositoryImpl(
     private val remoteDataSource: KavitaRemoteDataSource,
     private val chapterDao: ChapterDao,
     private val seriesDao: SeriesDao,
+    private val libraryDao: LibraryDao,
     private val offlineCacheDao: OfflineCacheDao,
     private val readingProgressDao: ReadingProgressDao,
     private val localComicDao: LocalComicDao,
     private val archiveExtractor: ArchivePageExtractor,
     private val progressSyncEngine: ProgressSyncEngine,
+    private val detectReadingDirectionUseCase: DetectReadingDirectionUseCase = DetectReadingDirectionUseCase(),
+    private val json: Json = createKavitaJson(),
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val fileSystem: FileSystem = FileSystem.SYSTEM,
     private val imageBoundsDecoder: ImageBoundsDecoder = AndroidImageBoundsDecoder(),
@@ -85,6 +97,29 @@ class ReaderRepositoryImpl(
                     ).takeIf { it > 0 }
                 }.getOrNull()
 
+                val readingProfile = runCatching {
+                    remoteDataSource.getReadingProfile(
+                        libraryId = resolvedLibraryId,
+                        seriesId = resolvedSeriesId,
+                    )
+                }.getOrNull()
+
+                val cachedArchivePath = offlineCacheDao.getChapterArchive(chapterId)
+                    ?.filePath
+                    ?.takeIf { fileSystem.exists(it.toPath()) }
+                val comicInfo = cachedArchivePath?.let { path ->
+                    archiveExtractor.readComicInfo(path).getOrNull()
+                }
+                val cachedSeries = seriesDao.getById(resolvedSeriesId)
+
+                val detectedReaderMode = detectReadingDirection(
+                    readingProfile = readingProfile,
+                    comicInfo = comicInfo,
+                    seriesGenresJson = cachedSeries?.genresJson,
+                    seriesTagsJson = cachedSeries?.tagsJson,
+                    libraryType = LibraryType.fromKavitaInt(dto.libraryType),
+                )
+
                 dto.toDomain(
                     chapterId = chapterId,
                     fallbackSeriesId = resolvedSeriesId,
@@ -92,6 +127,7 @@ class ReaderRepositoryImpl(
                     fallbackLibraryId = resolvedLibraryId,
                     nextChapterId = nextId,
                     prevChapterId = prevId,
+                    detectedReaderMode = detectedReaderMode,
                 )
             } else {
                 loadOfflineChapterInfo(
@@ -149,6 +185,9 @@ class ReaderRepositoryImpl(
                     }
                 }.awaitAll().filterNotNull()
 
+                val comicInfo = archiveExtractor.readComicInfo(entity.uri).getOrNull()
+                val detectedReaderMode = detectReadingDirection(comicInfo = comicInfo)
+
                 Result.success(
                     ReaderChapterInfo(
                         chapterId = 0,
@@ -165,6 +204,7 @@ class ReaderRepositoryImpl(
                         isLocal = true,
                         localComicId = entity.id,
                         localUri = entity.uri,
+                        detectedReaderMode = detectedReaderMode,
                     ),
                 )
             } catch (e: CancellationException) {
@@ -320,11 +360,21 @@ class ReaderRepositoryImpl(
             }
         }
 
+        val resolvedLibraryId = cachedSeries?.libraryId ?: libraryId
+        val comicInfo = cachedArchive?.let { archiveExtractor.readComicInfo(it.filePath).getOrNull() }
+        val libraryType = libraryDao.getById(resolvedLibraryId)?.typeValue?.let { LibraryType.fromKavitaInt(it) }
+        val detectedReaderMode = detectReadingDirection(
+            comicInfo = comicInfo,
+            seriesGenresJson = cachedSeries?.genresJson,
+            seriesTagsJson = cachedSeries?.tagsJson,
+            libraryType = libraryType,
+        )
+
         return ReaderChapterInfo(
             chapterId = chapterId,
             seriesId = resolvedSeriesId,
             volumeId = resolvedVolumeId,
-            libraryId = cachedSeries?.libraryId ?: libraryId,
+            libraryId = resolvedLibraryId,
             seriesName = cachedSeries?.name ?: cachedDownload?.seriesName.orEmpty(),
             chapterTitle = cachedChapter?.title ?: cachedDownload?.chapterTitle ?: "Chapter $chapterId",
             format = cachedSeries?.formatValue?.let { ContentFormat.fromKavitaInt(it) }
@@ -334,7 +384,37 @@ class ReaderRepositoryImpl(
             nextChapterId = nextId,
             prevChapterId = prevId,
             isLocal = false,
+            detectedReaderMode = detectedReaderMode,
         )
+    }
+
+    private fun detectReadingDirection(
+        readingProfile: ReadingProfileDto? = null,
+        comicInfo: ComicInfoMetadata? = null,
+        seriesGenresJson: String? = null,
+        seriesTagsJson: String? = null,
+        libraryType: LibraryType? = null,
+    ): ReaderMode? = detectReadingDirectionUseCase(
+        DetectReadingDirectionUseCase.Input(
+            kavitaProfileMode = readingProfile?.toExplicitReaderMode(),
+            comicInfoManga = comicInfo?.manga,
+            comicInfoFormat = comicInfo?.format,
+            comicInfoGenre = comicInfo?.genre,
+            comicInfoTags = comicInfo?.tags,
+            seriesGenres = seriesGenresJson?.let { decodeStringList(json, it) }.orEmpty(),
+            seriesTags = seriesTagsJson?.let { decodeStringList(json, it) }.orEmpty(),
+            libraryType = libraryType,
+        ),
+    )
+
+    private fun ReadingProfileDto.toExplicitReaderMode(): ReaderMode? {
+        if (kind == ReadingProfileDto.KIND_DEFAULT) return null
+        if (readerMode == ReadingProfileDto.READER_MODE_WEBTOON) return ReaderMode.VERTICAL
+        return when (readingDirection) {
+            ReadingProfileDto.DIRECTION_RIGHT_TO_LEFT -> ReaderMode.RTL
+            ReadingProfileDto.DIRECTION_LEFT_TO_RIGHT -> ReaderMode.LTR
+            else -> null
+        }
     }
 
     private suspend fun getChapterArchiveEntries(

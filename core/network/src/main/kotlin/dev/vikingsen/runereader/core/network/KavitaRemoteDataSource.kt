@@ -12,6 +12,7 @@ import dev.vikingsen.runereader.core.network.dto.PaginationHeader
 import dev.vikingsen.runereader.core.network.dto.ProgressDto
 import dev.vikingsen.runereader.core.network.dto.ReadingListDto
 import dev.vikingsen.runereader.core.network.dto.ReadingListItemDto
+import dev.vikingsen.runereader.core.network.dto.ReadingProfileDto
 import dev.vikingsen.runereader.core.network.dto.RecentlyUpdatedSeriesDto
 import dev.vikingsen.runereader.core.network.dto.RefreshTokenRequest
 import dev.vikingsen.runereader.core.network.dto.SeriesDetailDto
@@ -347,6 +348,22 @@ class KavitaRemoteDataSource(
             parameter("includeDimensions", includeDimensions)
         }
         return requireSuccessBody(response)
+    }
+
+    suspend fun getReadingProfile(
+        libraryId: Int,
+        seriesId: Int,
+    ): ReadingProfileDto? {
+        if (libraryId <= 0 || seriesId <= 0) return null
+        val base = requireAuthenticatedBaseUrl()
+        val response = httpClient.get("$base/api/reading-profile/$libraryId/$seriesId")
+        if (response.status == HttpStatusCode.NotFound || response.status == HttpStatusCode.NoContent) {
+            return null
+        }
+        ensureSuccess(response)
+        val bodyText = response.bodyAsText()
+        if (bodyText.isBlank()) return null
+        return json.decodeFromString<ReadingProfileDto>(bodyText)
     }
 
     suspend fun getReaderImage(

@@ -433,11 +433,18 @@ internal class ReaderViewModel(
                             (savedProgress?.pageNum ?: 0).coerceIn(0, info.pageCount - 1)
                         }
                     }
-                    internalState.update {
-                        it.copy(
+                    val detectedMode = info.detectedReaderMode
+                    internalState.update { state ->
+                        val resolvedSettings = if (!state.hasUserCustomizedSettings && detectedMode != null) {
+                            state.settings.copy(readerMode = detectedMode)
+                        } else {
+                            state.settings
+                        }
+                        state.copy(
                             isLoading = false,
                             chapterInfo = info,
                             currentPage = startPage,
+                            settings = resolvedSettings,
                             errorMessage = null,
                             showChapterTransitionBanner = kavitaRoute?.showTransitionBanner == true,
                         )

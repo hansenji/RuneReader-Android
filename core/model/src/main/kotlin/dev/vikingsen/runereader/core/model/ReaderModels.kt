@@ -38,6 +38,7 @@ data class ReaderChapterInfo(
     val localComicId: Long? = null,
     val localUri: String? = null,
     val doublePairs: Map<String, Int> = emptyMap(),
+    val detectedReaderMode: ReaderMode? = null,
 )
 
 sealed interface PageSource {
