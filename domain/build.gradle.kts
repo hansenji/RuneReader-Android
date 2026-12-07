@@ -1,24 +1,22 @@
 plugins {
-    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.koin.compiler)
 }
 
-android {
-    namespace = "dev.vikingsen.runereader.domain"
-    compileSdk = 37
+kotlin {
+    jvm()
 
-    defaultConfig {
-        minSdk = 26
+    sourceSets {
+        commonMain.dependencies {
+            implementation(project(":core:model"))
+            implementation(libs.androidx.paging.common)
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.koin.core)
+        }
+        jvmTest.dependencies {
+            implementation(libs.junit)
+            implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.mockk)
+        }
     }
-}
-
-dependencies {
-    implementation(project(":core:model"))
-    implementation(libs.androidx.paging.common)
-    implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.koin.core)
-
-    testImplementation(libs.junit)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.mockk)
 }

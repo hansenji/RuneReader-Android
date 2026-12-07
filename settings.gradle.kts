@@ -6,7 +6,9 @@ pluginManagement {
     }
     resolutionStrategy {
         eachPlugin {
-            if (requested.id.id == "org.jetbrains.kotlin.jvm") {
+            if (requested.id.id == "org.jetbrains.kotlin.jvm" ||
+                requested.id.id == "org.jetbrains.kotlin.multiplatform"
+            ) {
                 useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}")
             }
         }

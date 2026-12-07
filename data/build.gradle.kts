@@ -1,45 +1,63 @@
 plugins {
-    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.koin.compiler)
 }
 
-android {
-    namespace = "dev.vikingsen.runereader.data"
-    compileSdk = 37
-
-    defaultConfig {
+kotlin {
+    android {
+        namespace = "dev.vikingsen.runereader.data"
+        compileSdk = 37
         minSdk = 26
+
+        androidResources {
+            enable = true
+        }
+
+        withHostTest {
+            isIncludeAndroidResources = true
+        }
     }
 
-    testOptions {
-        unitTests.isIncludeAndroidResources = true
+    jvm()
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation(project(":core:model"))
+            implementation(project(":core:preferences"))
+            implementation(project(":core:network"))
+            implementation(project(":core:database"))
+            implementation(project(":core:archive"))
+            implementation(project(":domain"))
+            implementation(libs.androidx.paging.common)
+            implementation(libs.androidx.room.runtime)
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.kotlinx.serialization.json)
+            implementation(libs.okio)
+            implementation(libs.koin.core)
+        }
+        androidMain.dependencies {
+            implementation(libs.androidx.core.ktx)
+            implementation(libs.androidx.paging.runtime)
+            implementation(libs.androidx.lifecycle.process)
+            implementation(libs.androidx.work.runtime.ktx)
+            implementation(libs.kotlinx.coroutines.android)
+            implementation(libs.koin.android)
+        }
+        jvmTest.dependencies {
+            implementation(libs.androidx.sqlite.bundled)
+            implementation(libs.junit)
+            implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.okio.fakefilesystem)
+        }
+        getByName("androidHostTest").dependencies {
+            implementation(libs.junit)
+            implementation(libs.mockk)
+            implementation(libs.robolectric)
+            implementation(libs.androidx.test.core)
+            implementation(libs.androidx.work.testing)
+            implementation(libs.okio.fakefilesystem)
+            implementation(libs.kotlinx.coroutines.test)
+        }
     }
-}
-
-dependencies {
-    implementation(project(":core:model"))
-    implementation(project(":core:preferences"))
-    implementation(project(":core:network"))
-    implementation(project(":core:database"))
-    implementation(project(":core:archive"))
-    implementation(project(":domain"))
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.paging.runtime)
-    implementation(libs.androidx.room.ktx)
-    implementation(libs.androidx.lifecycle.process)
-    implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.serialization.json)
-    implementation(libs.okio)
-    implementation(libs.koin.core)
-    implementation(libs.koin.android)
-
-    testImplementation(libs.junit)
-    testImplementation(libs.mockk)
-    testImplementation(libs.robolectric)
-    testImplementation(libs.androidx.test.core)
-    testImplementation(libs.androidx.work.testing)
-    testImplementation(libs.okio.fakefilesystem)
-    testImplementation(libs.kotlinx.coroutines.test)
 }
