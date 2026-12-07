@@ -98,4 +98,20 @@ class TinkTokenStorageTest {
 
         assertEquals(SecureTokens(), storage.getTokens())
     }
+
+    @Test
+    fun `corrupted Tink keyset in SharedPreferences resets cleanly and allows new tokens`() = runTest {
+        context.getSharedPreferences("runereader_tink_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("runereader_tink_keyset", "not-valid-hex-or-protobuf-keyset")
+            .commit()
+        File(context.filesDir, "secure_tokens.pb").writeBytes(byteArrayOf(9, 8, 7))
+
+        val storage = TinkTokenStorage(context)
+
+        assertEquals(SecureTokens(), storage.getTokens())
+        val fresh = SecureTokens(accessToken = "fresh-jwt", refreshToken = "fresh-refresh", apiKey = "fresh-key")
+        storage.saveTokens(fresh)
+        assertEquals(fresh, storage.getTokens())
+    }
 }

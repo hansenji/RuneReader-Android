@@ -38,7 +38,7 @@ import dev.vikingsen.runereader.core.database.entity.VolumeEntity
         SeriesReaderOverrideEntity::class,
     ],
     version = 3,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class RuneReaderDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+        Self-hosted Kavita servers may run over explicit http:// on arbitrary local LAN IPs,
+        .local mDNS hosts, Tailscale addresses, or custom reverse proxies (see specs/auth_spec.md).
+        Schemeless URLs default to https:// in host normalization, and HttpClientFactory disables
+        HTTPS-to-HTTP redirect downgrades.
+    -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

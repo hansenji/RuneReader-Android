@@ -14,8 +14,10 @@ import com.google.crypto.tink.RegistryConfiguration
 import com.google.crypto.tink.config.TinkConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.GeneralSecurityException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.SerializationException
@@ -97,6 +99,24 @@ class TinkTokenStorage(context: Context) : TokenStorage {
 
         private fun createAead(context: Context): Aead {
             TinkConfig.register()
+            return try {
+                buildKeysetManager(context)
+                    .keysetHandle
+                    .getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+            } catch (_: GeneralSecurityException) {
+                resetCorruptedKeyset(context)
+                buildKeysetManager(context)
+                    .keysetHandle
+                    .getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+            } catch (_: IOException) {
+                resetCorruptedKeyset(context)
+                buildKeysetManager(context)
+                    .keysetHandle
+                    .getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+            }
+        }
+
+        private fun buildKeysetManager(context: Context): AndroidKeysetManager {
             val builder = AndroidKeysetManager.Builder()
                 .withSharedPref(context, KEYSET_NAME, PREF_FILE_NAME)
                 .withKeyTemplate(KeyTemplates.get(KEY_TEMPLATE_NAME))
@@ -106,8 +126,14 @@ class TinkTokenStorage(context: Context) : TokenStorage {
                 builder.withMasterKeyUri(MASTER_KEY_URI)
             }
             return builder.build()
-                .keysetHandle
-                .getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+        }
+
+        private fun resetCorruptedKeyset(context: Context) {
+            context.getSharedPreferences(PREF_FILE_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .commit()
+            File(context.filesDir, TOKENS_FILE_NAME).delete()
         }
 
         private fun isRobolectricEnvironment(): Boolean =

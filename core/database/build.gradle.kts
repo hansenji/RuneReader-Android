@@ -12,9 +12,17 @@ android {
         minSdk = 26
     }
 
+    sourceSets {
+        getByName("test").resources.directories.add("$projectDir/schemas")
+    }
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {

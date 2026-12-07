@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Exclude AndroidKeyStore-backed Tink keyset and encrypted token payload -->
+    <exclude domain="sharedpref" path="runereader_tink_prefs.xml" />
+    <exclude domain="file" path="secure_tokens.pb" />
+    <!-- Exclude local SQLite cache and downloaded/prefetched chapter archives -->
+    <exclude domain="database" path="runereader_db" />
+    <exclude domain="file" path="offline_pages" />
+</full-backup-content>
