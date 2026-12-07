@@ -60,6 +60,15 @@ For multi-step tasks, state a brief plan:
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
+## 5. Git Worktrees for New Work
+
+**Always isolate new work in a dedicated git worktree.**
+
+- Do not make code changes directly in the primary working tree when starting a new feature, bug fix, or roadmap task.
+- Create a new worktree and branch from `main` (e.g., `git worktree add ../RuneReader-Android-<task> -b feat/<task> main`) and perform all edits, builds, and tests there.
+- Copy `local.properties` into the worktree if needed so Gradle can resolve the Android SDK and local test config.
+- Keep commits scoped to the worktree's branch, and remove the worktree (`git worktree remove <path>`) once merged or no longer needed.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
