@@ -63,6 +63,15 @@ class LibraryViewModel(
         .map { it.selectedLibraryId }
         .distinctUntilChanged()
 
+    val downloadNotificationPromptShown: StateFlow<Boolean?> = settingsRepository.observePreferences()
+        .map<_, Boolean?> { it.downloadNotificationPromptShown }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = null,
+        )
+
     private val downloadedSeriesGroupsFlow: Flow<List<DownloadedSeriesGroup>> =
         offlineRepository.observePinnedChapters().map { chapters ->
             chapters.groupBy { it.seriesId }
@@ -322,6 +331,12 @@ class LibraryViewModel(
         viewModelScope.launch {
             offlineRepository.pinSeries(seriesId)
                 .onFailure { _events.emit(LibraryEvent.ActionFailed) }
+        }
+    }
+
+    fun markDownloadNotificationPromptShown() {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(downloadNotificationPromptShown = true) }
         }
     }
 

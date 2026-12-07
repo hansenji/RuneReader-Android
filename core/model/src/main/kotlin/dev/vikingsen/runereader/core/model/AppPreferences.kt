@@ -16,4 +16,6 @@ data class AppPreferences(
     val prefetchScope: PrefetchScope = PrefetchScope.NEXT_CHAPTER,
     val prefetchWifiOnly: Boolean = true,
     val prefetchCacheLimitMb: Int = 512,
+    val downloadsWifiOnly: Boolean = false,
+    val downloadNotificationPromptShown: Boolean = false,
 )

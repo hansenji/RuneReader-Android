@@ -176,6 +176,13 @@ class SettingsViewModel(
         }
     }
 
+    fun onDownloadsWifiOnlyChanged(wifiOnly: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(downloadsWifiOnly = wifiOnly) }
+            offlineRepository.reschedulePendingDownloads()
+        }
+    }
+
     fun onPrefetchCacheLimitSelected(limitMb: Int) {
         viewModelScope.launch {
             settingsRepository.updatePreferences { it.copy(prefetchCacheLimitMb = limitMb) }

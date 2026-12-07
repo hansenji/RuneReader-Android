@@ -77,8 +77,12 @@ class PinnedDownloadWorkerTest {
     private class RecordingDownloadScheduler : PinnedDownloadScheduler {
         var scheduleCalls = 0
         var cancelCalls = 0
-        override fun scheduleDownloads() {
+        var lastWifiOnly: Boolean? = null
+        var lastReplaceExisting: Boolean? = null
+        override fun scheduleDownloads(wifiOnly: Boolean, replaceExisting: Boolean) {
             scheduleCalls++
+            lastWifiOnly = wifiOnly
+            lastReplaceExisting = replaceExisting
         }
 
         override fun cancelDownloads() {
@@ -120,6 +124,7 @@ class PinnedDownloadWorkerTest {
             remoteDataSource = remoteDataSource,
             storageHelper = storageHelper,
             archiveDownloader = archiveDownloader,
+            preferencesManager = prefs,
             downloadScheduler = fakeScheduler,
             clock = { currentTime },
         )
@@ -486,6 +491,40 @@ class PinnedDownloadWorkerTest {
         scheduler.cancelDownloads()
         val afterCancel = wm.getWorkInfosForUniqueWork(WorkManagerPinnedDownloadScheduler.UNIQUE_WORK_NAME).get()
         assertEquals(WorkInfo.State.CANCELLED, afterCancel.first().state)
+    }
+
+    @Test
+    fun `WorkManagerPinnedDownloadScheduler uses UNMETERED constraint when wifiOnly is true and replaces on update`() {
+        val scheduler = WorkManagerPinnedDownloadScheduler(context)
+        val wm = WorkManager.getInstance(context)
+
+        scheduler.scheduleDownloads(wifiOnly = true)
+        val unmetered = wm.getWorkInfosForUniqueWork(WorkManagerPinnedDownloadScheduler.UNIQUE_WORK_NAME).get()
+        assertEquals(1, unmetered.size)
+        assertEquals(NetworkType.UNMETERED, unmetered.first().constraints.requiredNetworkType)
+
+        scheduler.scheduleDownloads(wifiOnly = false, replaceExisting = true)
+        val replaced = wm.getWorkInfosForUniqueWork(WorkManagerPinnedDownloadScheduler.UNIQUE_WORK_NAME).get()
+        val active = replaced.filter { it.state == WorkInfo.State.ENQUEUED }
+        assertEquals(1, active.size)
+        assertEquals(NetworkType.CONNECTED, active.first().constraints.requiredNetworkType)
+    }
+
+    @Test
+    fun `pinChapter and reschedulePendingDownloads use downloadsWifiOnly independently from prefetchWifiOnly`() = runTest {
+        prefs.updatePreferences { it.copy(prefetchWifiOnly = true, downloadsWifiOnly = false) }
+        downloadManager.pinChapter(chapterId = 951, seriesId = 95, volumeId = 950)
+        assertEquals(false, fakeScheduler.lastWifiOnly)
+        assertEquals(false, fakeScheduler.lastReplaceExisting)
+
+        prefs.updatePreferences { it.copy(prefetchWifiOnly = false, downloadsWifiOnly = true) }
+        downloadManager.reschedulePendingDownloads()
+        assertEquals(true, fakeScheduler.lastWifiOnly)
+        assertEquals(true, fakeScheduler.lastReplaceExisting)
+
+        downloadManager.pinChapter(chapterId = 952, seriesId = 95, volumeId = 950)
+        assertEquals(true, fakeScheduler.lastWifiOnly)
+        assertEquals(false, fakeScheduler.lastReplaceExisting)
     }
 
     @Test

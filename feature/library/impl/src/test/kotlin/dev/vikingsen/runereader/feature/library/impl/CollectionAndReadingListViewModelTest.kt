@@ -1,5 +1,6 @@
 package dev.vikingsen.runereader.feature.library.impl
 
+import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
@@ -8,6 +9,7 @@ import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.domain.network.NetworkMonitor
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.domain.repository.SettingsRepository
 import dev.vikingsen.runereader.feature.library.impl.ui.CollectionDetailViewModel
 import dev.vikingsen.runereader.feature.library.impl.ui.ReadingListDetailViewModel
 import io.mockk.coEvery
@@ -35,6 +37,7 @@ class CollectionAndReadingListViewModelTest {
     fun `CollectionDetailViewModel loads collection series and merges download status`() = runTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
         val offlineRepository: OfflineRepository = mockk(relaxed = true)
+        val settingsRepository: SettingsRepository = mockk(relaxed = true)
         val networkMonitor: NetworkMonitor = mockk(relaxed = true)
 
         val series = Series(
@@ -61,6 +64,7 @@ class CollectionAndReadingListViewModelTest {
                 ),
             ),
         )
+        every { settingsRepository.observePreferences() } returns MutableStateFlow(AppPreferences())
         every { networkMonitor.isOnline } returns MutableStateFlow(true)
 
         val viewModel = CollectionDetailViewModel(
@@ -68,6 +72,7 @@ class CollectionAndReadingListViewModelTest {
             title = "Favorites",
             libraryRepository = libraryRepository,
             offlineRepository = offlineRepository,
+            settingsRepository = settingsRepository,
             networkMonitor = networkMonitor,
         )
         val job = launch { viewModel.uiState.collect {} }

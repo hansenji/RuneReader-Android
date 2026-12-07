@@ -1,5 +1,6 @@
 package dev.vikingsen.runereader.feature.library.impl
 
+import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.Chapter
 import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.DownloadStatus
@@ -10,6 +11,7 @@ import dev.vikingsen.runereader.domain.model.SeriesDetail
 import dev.vikingsen.runereader.domain.network.NetworkMonitor
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.domain.repository.SettingsRepository
 import dev.vikingsen.runereader.feature.library.impl.ui.SeriesDetailTab
 import dev.vikingsen.runereader.feature.library.impl.ui.SeriesDetailViewModel
 import io.mockk.coEvery
@@ -124,6 +126,9 @@ class SeriesDetailViewModelTest {
         seriesId: Int = 1,
         libraryRepository: LibraryRepository = mockk(relaxed = true),
         offlineRepository: OfflineRepository = mockk(relaxed = true),
+        settingsRepository: SettingsRepository = mockk<SettingsRepository>(relaxed = true).also {
+            every { it.observePreferences() } returns MutableStateFlow(AppPreferences())
+        },
         networkMonitor: NetworkMonitor = mockk(relaxed = true),
     ): SeriesDetailViewModel {
         every { offlineRepository.observeDownloadStates() } returns downloadStatesFlow
@@ -134,6 +139,7 @@ class SeriesDetailViewModelTest {
             seriesId = seriesId,
             libraryRepository = libraryRepository,
             offlineRepository = offlineRepository,
+            settingsRepository = settingsRepository,
             networkMonitor = networkMonitor,
         )
     }
@@ -250,6 +256,33 @@ class SeriesDetailViewModelTest {
 
         assertFalse(viewModel.uiState.value.hasError)
         assertEquals("Test Manga", viewModel.uiState.value.detail?.series?.name)
+        job.cancel()
+    }
+
+    @Test
+    fun `markDownloadNotificationPromptShown persists via SettingsRepository`() = runTest {
+        val libraryRepository: LibraryRepository = mockk(relaxed = true)
+        coEvery { libraryRepository.getSeriesDetail(1) } returns Result.success(sampleDetail())
+        val prefsFlow = MutableStateFlow(AppPreferences())
+        val settingsRepository = object : SettingsRepository {
+            override fun observePreferences() = prefsFlow
+            override suspend fun updatePreferences(transform: (AppPreferences) -> AppPreferences) {
+                prefsFlow.value = transform(prefsFlow.value)
+            }
+        }
+
+        val viewModel = createViewModel(
+            libraryRepository = libraryRepository,
+            settingsRepository = settingsRepository,
+        )
+        val job = launch { viewModel.downloadNotificationPromptShown.collect {} }
+        advanceUntilIdle()
+        assertEquals(false, viewModel.downloadNotificationPromptShown.value)
+
+        viewModel.markDownloadNotificationPromptShown()
+        advanceUntilIdle()
+        assertEquals(true, viewModel.downloadNotificationPromptShown.value)
+        assertTrue(prefsFlow.value.downloadNotificationPromptShown)
         job.cancel()
     }
 }

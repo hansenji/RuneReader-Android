@@ -100,6 +100,8 @@ class DataStorePreferencesManagerTest {
                 prefetchScope = PrefetchScope.NEXT_CHAPTER,
                 prefetchWifiOnly = false,
                 prefetchCacheLimitMb = 1024,
+                downloadsWifiOnly = true,
+                downloadNotificationPromptShown = true,
             )
         }
 
@@ -116,6 +118,8 @@ class DataStorePreferencesManagerTest {
         assertEquals(PrefetchScope.NEXT_CHAPTER, updated.prefetchScope)
         assertFalse(updated.prefetchWifiOnly)
         assertEquals(1024, updated.prefetchCacheLimitMb)
+        assertTrue(updated.downloadsWifiOnly)
+        assertTrue(updated.downloadNotificationPromptShown)
     }
 
     @Test

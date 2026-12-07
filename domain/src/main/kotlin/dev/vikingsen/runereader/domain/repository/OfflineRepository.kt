@@ -23,6 +23,8 @@ interface OfflineRepository {
 
     suspend fun cancelDownload(chapterId: Int)
 
+    suspend fun reschedulePendingDownloads()
+
     fun observeDownloadStates(): Flow<Map<Int, DownloadStatus>>
 
     fun observePinnedChapters(): Flow<List<PinnedChapterSummary>>

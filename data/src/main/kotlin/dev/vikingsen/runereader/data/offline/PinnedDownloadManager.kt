@@ -8,6 +8,7 @@ import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.network.KavitaHttpException
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.network.UnauthenticatedException
+import dev.vikingsen.runereader.core.preferences.PreferencesManager
 import dev.vikingsen.runereader.data.mapper.toEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +48,7 @@ internal class PinnedDownloadManager(
     private val remoteDataSource: KavitaRemoteDataSource,
     private val storageHelper: OfflineStorageHelper,
     private val archiveDownloader: ChapterArchiveDownloader,
+    private val preferencesManager: PreferencesManager? = null,
     private val downloadScheduler: PinnedDownloadScheduler = NoOpPinnedDownloadScheduler,
     private val executeInlineWhenNoScheduler: Boolean = downloadScheduler === NoOpPinnedDownloadScheduler,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
@@ -77,7 +79,7 @@ internal class PinnedDownloadManager(
                     volumeId = volumeId,
                 )
                 if (queued) {
-                    downloadScheduler.scheduleDownloads()
+                    downloadScheduler.scheduleDownloads(wifiOnly = isDownloadsWifiOnly())
                 }
                 Result.success(Unit)
             } catch (e: CancellationException) {
@@ -117,7 +119,7 @@ internal class PinnedDownloadManager(
                     if (queued) enqueuedAny = true
                 }
                 if (enqueuedAny) {
-                    downloadScheduler.scheduleDownloads()
+                    downloadScheduler.scheduleDownloads(wifiOnly = isDownloadsWifiOnly())
                 }
             }
         }
@@ -149,7 +151,7 @@ internal class PinnedDownloadManager(
                     if (queued) enqueuedAny = true
                 }
                 if (enqueuedAny) {
-                    downloadScheduler.scheduleDownloads()
+                    downloadScheduler.scheduleDownloads(wifiOnly = isDownloadsWifiOnly())
                 }
             }
         }
@@ -160,9 +162,21 @@ internal class PinnedDownloadManager(
 
     suspend fun resumePendingDownloadsIfAny() {
         if (hasPendingDownloads()) {
-            downloadScheduler.scheduleDownloads()
+            downloadScheduler.scheduleDownloads(wifiOnly = isDownloadsWifiOnly())
         }
     }
+
+    suspend fun reschedulePendingDownloads() {
+        if (hasPendingDownloads()) {
+            downloadScheduler.scheduleDownloads(
+                wifiOnly = isDownloadsWifiOnly(),
+                replaceExisting = true,
+            )
+        }
+    }
+
+    private suspend fun isDownloadsWifiOnly(): Boolean =
+        preferencesManager?.getPreferences()?.downloadsWifiOnly ?: false
 
     suspend fun processPendingDownloads(
         onProgressUpdate: suspend (DownloadNotificationState) -> Unit = {},

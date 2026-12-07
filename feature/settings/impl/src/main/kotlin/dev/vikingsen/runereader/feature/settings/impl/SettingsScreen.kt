@@ -68,6 +68,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -117,6 +119,7 @@ fun SettingsRouteScreen(
         onShowPageCounterChanged = viewModel::onShowPageCounterChanged,
         onPrefetchScopeSelected = viewModel::onPrefetchScopeSelected,
         onPrefetchWifiOnlyChanged = viewModel::onPrefetchWifiOnlyChanged,
+        onDownloadsWifiOnlyChanged = viewModel::onDownloadsWifiOnlyChanged,
         onPrefetchCacheLimitSelected = viewModel::onPrefetchCacheLimitSelected,
         onClearPrefetchCache = viewModel::onClearPrefetchCache,
         onRemovePinnedChapter = viewModel::onRemovePinnedChapter,
@@ -147,6 +150,7 @@ fun SettingsScreen(
     onShowPageCounterChanged: (Boolean) -> Unit,
     onPrefetchScopeSelected: (PrefetchScope) -> Unit,
     onPrefetchWifiOnlyChanged: (Boolean) -> Unit,
+    onDownloadsWifiOnlyChanged: (Boolean) -> Unit = {},
     onPrefetchCacheLimitSelected: (Int) -> Unit,
     onClearPrefetchCache: () -> Unit,
     onRemovePinnedChapter: (Int) -> Unit,
@@ -269,6 +273,7 @@ fun SettingsScreen(
                         uiState = uiState,
                         onPrefetchScopeSelected = onPrefetchScopeSelected,
                         onPrefetchWifiOnlyChanged = onPrefetchWifiOnlyChanged,
+                        onDownloadsWifiOnlyChanged = onDownloadsWifiOnlyChanged,
                         onPrefetchCacheLimitSelected = onPrefetchCacheLimitSelected,
                         onClearPrefetchCache = onClearPrefetchCache,
                     )
@@ -754,6 +759,7 @@ private fun OfflineStorageCard(
     uiState: SettingsUiState,
     onPrefetchScopeSelected: (PrefetchScope) -> Unit,
     onPrefetchWifiOnlyChanged: (Boolean) -> Unit,
+    onDownloadsWifiOnlyChanged: (Boolean) -> Unit,
     onPrefetchCacheLimitSelected: (Int) -> Unit,
     onClearPrefetchCache: () -> Unit,
 ) {
@@ -798,6 +804,13 @@ private fun OfflineStorageCard(
                 subtitle = stringResource(R.string.settings_prefetch_wifi_only_subtitle),
                 checked = prefs.prefetchWifiOnly,
                 onCheckedChange = onPrefetchWifiOnlyChanged,
+            )
+
+            SwitchSettingRow(
+                title = stringResource(R.string.settings_downloads_wifi_only_title),
+                subtitle = stringResource(R.string.settings_downloads_wifi_only_subtitle),
+                checked = prefs.downloadsWifiOnly,
+                onCheckedChange = onDownloadsWifiOnlyChanged,
             )
 
             SegmentedOptionGroup(
@@ -1029,6 +1042,7 @@ private fun SwitchSettingRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            modifier = Modifier.semantics { contentDescription = title },
         )
     }
 }

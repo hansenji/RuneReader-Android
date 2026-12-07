@@ -10,6 +10,7 @@ import dev.vikingsen.runereader.domain.model.SeriesDetail
 import dev.vikingsen.runereader.domain.network.NetworkMonitor
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -17,6 +18,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -46,6 +49,7 @@ class SeriesDetailViewModel(
     private val seriesId: Int,
     private val libraryRepository: LibraryRepository,
     private val offlineRepository: OfflineRepository,
+    private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor,
 ) : ViewModel() {
 
@@ -58,6 +62,15 @@ class SeriesDetailViewModel(
 
     private val _events = MutableSharedFlow<SeriesDetailEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<SeriesDetailEvent> = _events.asSharedFlow()
+
+    val downloadNotificationPromptShown: StateFlow<Boolean?> = settingsRepository.observePreferences()
+        .map<_, Boolean?> { it.downloadNotificationPromptShown }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = null,
+        )
 
     private val statusBundleFlow = combine(
         isLoadingFlow,
@@ -176,6 +189,12 @@ class SeriesDetailViewModel(
     fun cancelChapterDownload(chapterId: Int) {
         viewModelScope.launch {
             offlineRepository.cancelDownload(chapterId)
+        }
+    }
+
+    fun markDownloadNotificationPromptShown() {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(downloadNotificationPromptShown = true) }
         }
     }
 

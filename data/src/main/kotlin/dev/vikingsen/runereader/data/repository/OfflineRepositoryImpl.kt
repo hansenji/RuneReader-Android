@@ -52,6 +52,10 @@ internal class OfflineRepositoryImpl(
         downloadManager.cancelDownload(chapterId)
     }
 
+    override suspend fun reschedulePendingDownloads() {
+        downloadManager.reschedulePendingDownloads()
+    }
+
     override fun observeDownloadStates(): Flow<Map<Int, DownloadStatus>> =
         offlineCacheDao.observeAllChapterDownloads().map { downloads ->
             downloads.associate { it.chapterId to it.toDownloadStatus() }

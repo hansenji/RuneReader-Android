@@ -243,4 +243,47 @@ class SettingsScreenTest {
 
         assertEquals(listOf(ReaderScreenTimeout.FIVE_MINUTES), selectedTimeouts)
     }
+
+    @Test
+    fun togglingDownloadsWifiOnlyTriggersIndependentCallback() {
+        val downloadsWifiValues = mutableListOf<Boolean>()
+        val prefetchWifiValues = mutableListOf<Boolean>()
+
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    uiState = SettingsUiState(authState = AuthState.LocalOnly),
+                    onSyncProgressNow = {},
+                    onReauthenticateClick = {},
+                    onSwitchServerClick = {},
+                    onConnectServerClick = {},
+                    onRequestDisconnect = {},
+                    onDismissDisconnectDialog = {},
+                    onConfirmDisconnect = {},
+                    onReaderModeSelected = {},
+                    onFitModeSelected = {},
+                    onDoublePageModeSelected = {},
+                    onCoverOffsetChanged = {},
+                    onVolumeKeysChanged = {},
+                    onReaderBackgroundSelected = {},
+                    onShowPageCounterChanged = {},
+                    onPrefetchScopeSelected = {},
+                    onPrefetchWifiOnlyChanged = { prefetchWifiValues += it },
+                    onDownloadsWifiOnlyChanged = { downloadsWifiValues += it },
+                    onPrefetchCacheLimitSelected = {},
+                    onClearPrefetchCache = {},
+                    onRemovePinnedChapter = {},
+                    onCancelChapterDownload = {},
+                    onStatusMessageConsumed = {},
+                )
+            }
+        }
+
+        val downloadsTitle = context.getString(R.string.settings_downloads_wifi_only_title)
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(downloadsTitle))
+        composeRule.onNodeWithContentDescription(downloadsTitle).performClick()
+
+        assertEquals(listOf(true), downloadsWifiValues)
+        assertEquals(emptyList<Boolean>(), prefetchWifiValues)
+    }
 }

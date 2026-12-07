@@ -56,6 +56,7 @@ import dev.vikingsen.runereader.feature.library.impl.R
 import dev.vikingsen.runereader.feature.library.impl.ui.components.ComicCard
 import dev.vikingsen.runereader.feature.library.impl.ui.components.ItemActionBottomSheet
 import dev.vikingsen.runereader.feature.library.impl.ui.components.SheetActionItem
+import dev.vikingsen.runereader.feature.library.impl.ui.components.rememberDownloadWithNotificationPrompt
 
 @Composable
 fun CollectionDetailScreen(
@@ -65,8 +66,13 @@ fun CollectionDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val downloadNotificationPromptShown by viewModel.downloadNotificationPromptShown.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    val runWithNotificationPrompt = rememberDownloadWithNotificationPrompt(
+        hasPrompted = downloadNotificationPromptShown,
+        onMarkPrompted = viewModel::markDownloadNotificationPromptShown,
+    )
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -86,7 +92,9 @@ fun CollectionDetailScreen(
         onOpenSeries = onOpenSeries,
         onToggleWantToRead = viewModel::toggleWantToRead,
         onMarkSeriesRead = viewModel::markSeriesRead,
-        onDownloadSeries = viewModel::downloadSeries,
+        onDownloadSeries = { seriesId ->
+            runWithNotificationPrompt { viewModel.downloadSeries(seriesId) }
+        },
         onRemoveSeriesDownload = viewModel::removeSeriesDownload,
         onResetSeriesProgress = viewModel::resetSeriesProgress,
         modifier = modifier,

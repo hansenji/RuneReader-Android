@@ -73,6 +73,9 @@
     <string name="settings_prefetch_wifi_only_title">Prefetch on Wi-Fi Only</string>
     <string name="settings_prefetch_wifi_only_subtitle">Pause background page prefetching on metered networks</string>
 
+    <string name="settings_downloads_wifi_only_title">Download on Wi-Fi Only</string>
+    <string name="settings_downloads_wifi_only_subtitle">Wait for an unmetered Wi-Fi network for pinned offline downloads</string>
+
     <string name="settings_prefetch_limit_label">Prefetch Cache Limit</string>
     <string name="settings_prefetch_limit_option">%1$d MB</string>
     <string name="settings_prefetch_cache_usage">Prefetch cache: %1$s / %2$d MB</string>

@@ -102,6 +102,7 @@ val dataModule = module {
             remoteDataSource = get(),
             storageHelper = get(),
             archiveDownloader = get(),
+            preferencesManager = get(),
             downloadScheduler = get(),
         )
     }

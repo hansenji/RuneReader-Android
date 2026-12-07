@@ -103,6 +103,11 @@
     <string name="action_sheet_delete_local">Delete Local Comic</string>
     <string name="action_failed">Action could not be completed.</string>
 
+    <string name="download_notifications_dialog_title">Download Notifications</string>
+    <string name="download_notifications_dialog_message">Allow notifications to see background download progress and cancel downloads from your notification shade.</string>
+    <string name="download_notifications_dialog_allow">Allow</string>
+    <string name="download_notifications_dialog_not_now">Not now</string>
+
     <string name="collection_detail_empty">No series in this collection.</string>
     <string name="collection_detail_error">Unable to load collection series.</string>
     <string name="reading_list_detail_empty">No items in this reading list.</string>

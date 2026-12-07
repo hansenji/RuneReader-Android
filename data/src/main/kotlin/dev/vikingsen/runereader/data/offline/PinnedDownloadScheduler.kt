@@ -10,12 +10,12 @@ import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
 
 interface PinnedDownloadScheduler {
-    fun scheduleDownloads()
+    fun scheduleDownloads(wifiOnly: Boolean = false, replaceExisting: Boolean = false)
     fun cancelDownloads()
 }
 
 object NoOpPinnedDownloadScheduler : PinnedDownloadScheduler {
-    override fun scheduleDownloads() = Unit
+    override fun scheduleDownloads(wifiOnly: Boolean, replaceExisting: Boolean) = Unit
     override fun cancelDownloads() = Unit
 }
 
@@ -23,10 +23,11 @@ class WorkManagerPinnedDownloadScheduler(
     private val context: Context,
 ) : PinnedDownloadScheduler {
 
-    override fun scheduleDownloads() {
+    override fun scheduleDownloads(wifiOnly: Boolean, replaceExisting: Boolean) {
         runCatching {
+            val networkType = if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
             val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .setRequiredNetworkType(networkType)
                 .build()
 
             val request = OneTimeWorkRequestBuilder<PinnedDownloadWorker>()
@@ -34,8 +35,14 @@ class WorkManagerPinnedDownloadScheduler(
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
                 .build()
 
+            val policy = if (replaceExisting) {
+                ExistingWorkPolicy.REPLACE
+            } else {
+                ExistingWorkPolicy.APPEND_OR_REPLACE
+            }
+
             WorkManager.getInstance(context)
-                .enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+                .enqueueUniqueWork(UNIQUE_WORK_NAME, policy, request)
         }
     }
 

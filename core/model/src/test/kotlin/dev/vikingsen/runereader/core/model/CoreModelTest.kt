@@ -109,6 +109,8 @@ class CoreModelTest {
         assertEquals(PrefetchScope.NEXT_CHAPTER, prefs.prefetchScope)
         assertTrue(prefs.prefetchWifiOnly)
         assertEquals(512, prefs.prefetchCacheLimitMb)
+        assertFalse(prefs.downloadsWifiOnly)
+        assertFalse(prefs.downloadNotificationPromptShown)
     }
 
     @Test

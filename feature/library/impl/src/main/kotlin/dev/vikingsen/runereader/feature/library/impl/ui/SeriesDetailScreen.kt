@@ -101,6 +101,7 @@ import dev.vikingsen.runereader.feature.library.impl.ui.components.CoverArtwork
 import dev.vikingsen.runereader.feature.library.impl.ui.components.ItemActionBottomSheet
 import dev.vikingsen.runereader.feature.library.impl.ui.components.LibraryColors
 import dev.vikingsen.runereader.feature.library.impl.ui.components.SheetActionItem
+import dev.vikingsen.runereader.feature.library.impl.ui.components.rememberDownloadWithNotificationPrompt
 
 @Composable
 fun SeriesDetailScreen(
@@ -110,8 +111,13 @@ fun SeriesDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val downloadNotificationPromptShown by viewModel.downloadNotificationPromptShown.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    val runWithNotificationPrompt = rememberDownloadWithNotificationPrompt(
+        hasPrompted = downloadNotificationPromptShown,
+        onMarkPrompted = viewModel::markDownloadNotificationPromptShown,
+    )
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -131,11 +137,17 @@ fun SeriesDetailScreen(
         onSelectTab = viewModel::selectTab,
         onToggleSynopsis = viewModel::toggleSynopsisExpanded,
         onToggleWantToRead = viewModel::toggleWantToRead,
-        onDownloadSeries = viewModel::downloadSeries,
+        onDownloadSeries = {
+            runWithNotificationPrompt { viewModel.downloadSeries() }
+        },
         onRemoveSeriesDownload = viewModel::removeSeriesDownload,
-        onDownloadVolume = viewModel::downloadVolume,
+        onDownloadVolume = { volumeId ->
+            runWithNotificationPrompt { viewModel.downloadVolume(volumeId) }
+        },
         onRemoveVolumeDownload = viewModel::removeVolumeDownload,
-        onDownloadChapter = viewModel::downloadChapter,
+        onDownloadChapter = { chapterId, volumeId ->
+            runWithNotificationPrompt { viewModel.downloadChapter(chapterId, volumeId) }
+        },
         onRemoveChapterDownload = viewModel::removeChapterDownload,
         onCancelChapterDownload = viewModel::cancelChapterDownload,
         onMarkSeriesRead = viewModel::markSeriesRead,

@@ -136,6 +136,7 @@ class SettingsViewModelTest {
         viewModel.onShowPageCounterChanged(false)
         viewModel.onPrefetchScopeSelected(PrefetchScope.CURRENT_VOLUME)
         viewModel.onPrefetchWifiOnlyChanged(false)
+        viewModel.onDownloadsWifiOnlyChanged(true)
         viewModel.onPrefetchCacheLimitSelected(2048)
 
         advanceUntilIdle()
@@ -151,8 +152,10 @@ class SettingsViewModelTest {
         assertFalse(prefs.showPageCounterWhenHudHidden)
         assertEquals(PrefetchScope.CURRENT_VOLUME, prefs.prefetchScope)
         assertFalse(prefs.prefetchWifiOnly)
+        assertTrue(prefs.downloadsWifiOnly)
         assertEquals(2048, prefs.prefetchCacheLimitMb)
         assertEquals(1, offlineRepository.evictToLimitCalls)
+        assertEquals(1, offlineRepository.reschedulePendingDownloadsCalls)
 
         collectorJob.cancel()
     }
@@ -305,6 +308,7 @@ class SettingsViewModelTest {
 
         var clearPrefetchCalls = 0
         var evictToLimitCalls = 0
+        var reschedulePendingDownloadsCalls = 0
         val removedChapterIds = mutableListOf<Int>()
         val cancelledChapterIds = mutableListOf<Int>()
 
@@ -329,6 +333,10 @@ class SettingsViewModelTest {
         override suspend fun cancelDownload(chapterId: Int) {
             cancelledChapterIds += chapterId
             pinnedChaptersFlow.update { list -> list.filterNot { it.chapterId == chapterId } }
+        }
+
+        override suspend fun reschedulePendingDownloads() {
+            reschedulePendingDownloadsCalls++
         }
 
         override fun observeDownloadStates(): Flow<Map<Int, DownloadStatus>> = MutableStateFlow(emptyMap())

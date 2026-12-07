@@ -99,6 +99,7 @@ import dev.vikingsen.runereader.feature.library.impl.ui.components.CoverArtwork
 import dev.vikingsen.runereader.feature.library.impl.ui.components.ItemActionBottomSheet
 import dev.vikingsen.runereader.feature.library.impl.ui.components.LibraryColors
 import dev.vikingsen.runereader.feature.library.impl.ui.components.SheetActionItem
+import dev.vikingsen.runereader.feature.library.impl.ui.components.rememberDownloadWithNotificationPrompt
 import okio.Path.Companion.toPath
 
 private val CBZ_MIME_TYPES = arrayOf(
@@ -118,9 +119,14 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val downloadNotificationPromptShown by viewModel.downloadNotificationPromptShown.collectAsStateWithLifecycle()
     val pagedSeries = viewModel.pagedSeries.collectAsLazyPagingItems()
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    val runWithNotificationPrompt = rememberDownloadWithNotificationPrompt(
+        hasPrompted = downloadNotificationPromptShown,
+        onMarkPrompted = viewModel::markDownloadNotificationPromptShown,
+    )
 
     val openDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -161,7 +167,9 @@ fun LibraryScreen(
         onOpenSettings = onOpenSettings,
         onToggleWantToRead = viewModel::toggleWantToRead,
         onMarkSeriesRead = viewModel::markSeriesRead,
-        onDownloadSeries = viewModel::downloadSeries,
+        onDownloadSeries = { seriesId ->
+            runWithNotificationPrompt { viewModel.downloadSeries(seriesId) }
+        },
         onRemoveSeriesDownload = viewModel::removeSeriesDownload,
         onResetSeriesProgress = viewModel::resetSeriesProgress,
         onDeleteLocalComic = viewModel::deleteLocalComic,

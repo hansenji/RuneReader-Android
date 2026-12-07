@@ -82,6 +82,8 @@ class DataStorePreferencesManager(
         val prefetchScope: PrefetchScope = PrefetchScope.NEXT_CHAPTER,
         val prefetchWifiOnly: Boolean = true,
         val prefetchCacheLimitMb: Int = 512,
+        val downloadsWifiOnly: Boolean = false,
+        val downloadNotificationPromptShown: Boolean = false,
     ) {
         fun toModel(): AppPreferences = AppPreferences(
             serverUrl = serverUrl,
@@ -99,6 +101,8 @@ class DataStorePreferencesManager(
             prefetchScope = prefetchScope,
             prefetchWifiOnly = prefetchWifiOnly,
             prefetchCacheLimitMb = prefetchCacheLimitMb,
+            downloadsWifiOnly = downloadsWifiOnly,
+            downloadNotificationPromptShown = downloadNotificationPromptShown,
         )
     }
 
@@ -145,6 +149,8 @@ class DataStorePreferencesManager(
             prefetchScope = prefetchScope,
             prefetchWifiOnly = prefetchWifiOnly,
             prefetchCacheLimitMb = prefetchCacheLimitMb,
+            downloadsWifiOnly = downloadsWifiOnly,
+            downloadNotificationPromptShown = downloadNotificationPromptShown,
         )
     }
 }

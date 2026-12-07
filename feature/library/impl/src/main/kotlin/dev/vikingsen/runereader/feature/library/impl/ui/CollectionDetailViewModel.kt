@@ -8,6 +8,7 @@ import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.domain.network.NetworkMonitor
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.domain.repository.SettingsRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -38,6 +40,7 @@ class CollectionDetailViewModel(
     private val title: String,
     private val libraryRepository: LibraryRepository,
     private val offlineRepository: OfflineRepository,
+    private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor,
 ) : ViewModel() {
 
@@ -48,6 +51,15 @@ class CollectionDetailViewModel(
 
     private val _events = MutableSharedFlow<CollectionDetailEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<CollectionDetailEvent> = _events.asSharedFlow()
+
+    val downloadNotificationPromptShown: StateFlow<Boolean?> = settingsRepository.observePreferences()
+        .map<_, Boolean?> { it.downloadNotificationPromptShown }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = null,
+        )
 
     private val seriesDownloadStatusFlow = offlineRepository.observePinnedChapters().map { list ->
         list.groupBy { it.seriesId }.mapValues { (_, chapters) ->
@@ -115,6 +127,12 @@ class CollectionDetailViewModel(
         viewModelScope.launch {
             offlineRepository.pinSeries(seriesId)
                 .onFailure { _events.emit(CollectionDetailEvent.ActionFailed) }
+        }
+    }
+
+    fun markDownloadNotificationPromptShown() {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(downloadNotificationPromptShown = true) }
         }
     }
 
