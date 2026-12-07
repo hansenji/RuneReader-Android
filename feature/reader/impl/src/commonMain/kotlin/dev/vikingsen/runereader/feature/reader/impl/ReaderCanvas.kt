@@ -1,0 +1,945 @@
+package dev.vikingsen.runereader.feature.reader.impl
+
+import dev.vikingsen.runereader.feature.reader.impl.resources.*
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.outlined.BrokenImage
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import coil3.compose.SubcomposeAsyncImage
+import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.PageDimension
+import dev.vikingsen.runereader.core.model.PageSource
+import dev.vikingsen.runereader.core.model.ReaderMode
+import dev.vikingsen.runereader.core.model.ReaderSpread
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+private const val MIN_ZOOM = 1f
+private const val MAX_ZOOM = 4f
+private const val DOUBLE_TAP_ZOOM = 2.2f
+private const val ZOOM_ACTIVE_EPSILON = 1.01f
+
+@Composable
+internal fun PagedComicReader(
+    state: ReaderUiState.Reading,
+    onSpreadSelected: (Int) -> Unit,
+    onRequestPage: (Int) -> Unit,
+    onToggleHud: () -> Unit,
+    onNextPage: () -> Unit,
+    onPreviousPage: () -> Unit,
+    onOpenNextChapter: () -> Unit,
+    onOpenPreviousChapter: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isRtl = state.settings.readerMode == ReaderMode.RTL
+    val hasPrevSlot = state.chapterInfo.prevChapterId != null
+    val hasNextSlot = state.chapterInfo.nextChapterId != null
+    val prevOffset = if (hasPrevSlot) 1 else 0
+    val totalPagerItems = prevOffset + state.spreads.size + (if (hasNextSlot) 1 else 0)
+
+    val targetPagerIndex = (prevOffset + state.currentSpreadIndex)
+        .coerceIn(0, (totalPagerItems - 1).coerceAtLeast(0))
+
+    val pagerState = rememberPagerState(
+        initialPage = targetPagerIndex,
+        pageCount = { totalPagerItems },
+    )
+
+    var lastSpreadCount by remember { mutableIntStateOf(state.spreads.size) }
+    var lastReaderMode by remember { mutableStateOf(state.settings.readerMode) }
+    var currentPageScale by remember { mutableFloatStateOf(MIN_ZOOM) }
+    var isSyncingPager by remember { mutableStateOf(false) }
+
+    val latestSpreads by rememberUpdatedState(state.spreads)
+    val latestPrevOffset by rememberUpdatedState(prevOffset)
+    val latestHasPrevSlot by rememberUpdatedState(hasPrevSlot)
+    val latestHasNextSlot by rememberUpdatedState(hasNextSlot)
+    val latestOnOpenPreviousChapter by rememberUpdatedState(onOpenPreviousChapter)
+    val latestOnOpenNextChapter by rememberUpdatedState(onOpenNextChapter)
+    val latestOnSpreadSelected by rememberUpdatedState(onSpreadSelected)
+
+    LaunchedEffect(targetPagerIndex, totalPagerItems, state.spreads.size, state.settings.readerMode) {
+        val layoutChanged = lastSpreadCount != state.spreads.size || lastReaderMode != state.settings.readerMode
+        lastSpreadCount = state.spreads.size
+        lastReaderMode = state.settings.readerMode
+
+        if (targetPagerIndex != pagerState.currentPage && (layoutChanged || !pagerState.isScrollInProgress)) {
+            isSyncingPager = true
+            try {
+                if (layoutChanged || abs(targetPagerIndex - pagerState.currentPage) > 2) {
+                    pagerState.scrollToPage(targetPagerIndex)
+                } else {
+                    pagerState.animateScrollToPage(targetPagerIndex)
+                }
+            } finally {
+                isSyncingPager = false
+            }
+        }
+    }
+
+    LaunchedEffect(pagerState) {
+        snapshotFlow {
+            if (isSyncingPager) null else pagerState.settledPage
+        }
+            .distinctUntilChanged()
+            .collect { settled ->
+                if (settled == null) return@collect
+                currentPageScale = MIN_ZOOM
+                val spreads = latestSpreads
+                val currentPrevOffset = latestPrevOffset
+                when {
+                    latestHasPrevSlot && settled == 0 -> latestOnOpenPreviousChapter()
+                    latestHasNextSlot && settled == currentPrevOffset + spreads.size ->
+                        latestOnOpenNextChapter()
+                    spreads.isNotEmpty() -> {
+                        val spreadIdx = (settled - currentPrevOffset).coerceIn(0, spreads.lastIndex)
+                        latestOnSpreadSelected(spreadIdx)
+                    }
+                }
+            }
+    }
+
+    HorizontalPager(
+        state = pagerState,
+        modifier = modifier.fillMaxSize(),
+        reverseLayout = isRtl,
+        userScrollEnabled = currentPageScale <= ZOOM_ACTIVE_EPSILON,
+        beyondViewportPageCount = 1,
+    ) { pagerIndex ->
+        when {
+            hasPrevSlot && pagerIndex == 0 -> {
+                ChapterTransitionLoadingPage(
+                    isNextChapter = false,
+                    onTapCanvas = onToggleHud,
+                )
+            }
+            hasNextSlot && pagerIndex == prevOffset + state.spreads.size -> {
+                ChapterTransitionLoadingPage(
+                    isNextChapter = true,
+                    onTapCanvas = onToggleHud,
+                )
+            }
+            else -> {
+                val spreadIndex = (pagerIndex - prevOffset).coerceIn(0, state.spreads.lastIndex)
+                val spread = state.spreads[spreadIndex]
+                val isSettledActive = pagerState.settledPage == pagerIndex
+
+                ZoomablePagedSpread(
+                    spread = spread,
+                    fitMode = state.settings.fitMode,
+                    isRtl = isRtl,
+                    resolvedPages = state.resolvedPages,
+                    isSettledPage = isSettledActive,
+                    onRequestPage = onRequestPage,
+                    onScaleChanged = { scale ->
+                        if (pagerState.currentPage == pagerIndex) {
+                            currentPageScale = scale
+                        }
+                    },
+                    onTapLeft = {
+                        if (isRtl) onNextPage() else onPreviousPage()
+                    },
+                    onTapCenter = onToggleHud,
+                    onTapRight = {
+                        if (isRtl) onPreviousPage() else onNextPage()
+                    },
+                    onSwipePastLeftEdge = {
+                        if (isRtl) onNextPage() else onPreviousPage()
+                    },
+                    onSwipePastRightEdge = {
+                        if (isRtl) onPreviousPage() else onNextPage()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZoomablePagedSpread(
+    spread: ReaderSpread,
+    fitMode: FitMode,
+    isRtl: Boolean,
+    resolvedPages: Map<Int, PageSource>,
+    isSettledPage: Boolean,
+    onRequestPage: (Int) -> Unit,
+    onScaleChanged: (Float) -> Unit,
+    onTapLeft: () -> Unit,
+    onTapCenter: () -> Unit,
+    onTapRight: () -> Unit,
+    onSwipePastLeftEdge: () -> Unit,
+    onSwipePastRightEdge: () -> Unit,
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val scaleAnim = remember { Animatable(MIN_ZOOM) }
+    val offsetAnim = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val edgeHandoffThresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
+
+    LaunchedEffect(isSettledPage) {
+        if (!isSettledPage && (scaleAnim.value > MIN_ZOOM || offsetAnim.value != Offset.Zero)) {
+            scaleAnim.snapTo(MIN_ZOOM)
+            offsetAnim.snapTo(Offset.Zero)
+            onScaleChanged(MIN_ZOOM)
+        }
+    }
+
+    LaunchedEffect(spread) {
+        when (spread) {
+            is ReaderSpread.Single -> onRequestPage(spread.pageIndex)
+            is ReaderSpread.Double -> {
+                onRequestPage(spread.leadingPageIndex)
+                onRequestPage(spread.trailingPageIndex)
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .onSizeChanged { containerSize = it }
+            .pointerInput(isRtl, containerSize) {
+                detectTapGestures(
+                    onTap = { tapOffset ->
+                        val width = containerSize.width.coerceAtLeast(1)
+                        val fraction = tapOffset.x / width.toFloat()
+                        when {
+                            fraction < 0.25f -> onTapLeft()
+                            fraction > 0.75f -> onTapRight()
+                            else -> onTapCenter()
+                        }
+                    },
+                    onDoubleTap = { tapOffset ->
+                        coroutineScope.launch {
+                            if (scaleAnim.value > 1.05f) {
+                                launch { scaleAnim.animateTo(MIN_ZOOM, tween(220)) }
+                                launch { offsetAnim.animateTo(Offset.Zero, tween(220)) }
+                                onScaleChanged(MIN_ZOOM)
+                            } else {
+                                val targetScale = DOUBLE_TAP_ZOOM
+                                val center = Offset(
+                                    containerSize.width / 2f,
+                                    containerSize.height / 2f,
+                                )
+                                val rawOffset = (center - tapOffset) * (targetScale - 1f)
+                                val clamped = clampPanOffset(rawOffset, targetScale, containerSize)
+                                onScaleChanged(targetScale)
+                                launch { scaleAnim.animateTo(targetScale, tween(220)) }
+                                launch { offsetAnim.animateTo(clamped, tween(220)) }
+                            }
+                        }
+                    },
+                )
+            }
+            .pointerInput(isRtl, containerSize, edgeHandoffThresholdPx) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var overscrollX = 0f
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressedCount = event.changes.count { it.pressed }
+                        if (pressedCount == 0) break
+
+                        if (pressedCount >= 2) {
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            val newScale = (scaleAnim.value * zoomChange).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                            val newOffset = if (newScale <= ZOOM_ACTIVE_EPSILON) {
+                                Offset.Zero
+                            } else {
+                                clampPanOffset(offsetAnim.value + panChange, newScale, containerSize)
+                            }
+                            coroutineScope.launch {
+                                scaleAnim.snapTo(newScale)
+                                offsetAnim.snapTo(newOffset)
+                            }
+                            onScaleChanged(newScale)
+                            event.changes.forEach { it.consume() }
+                        } else if (scaleAnim.value > ZOOM_ACTIVE_EPSILON) {
+                            val panChange = event.calculatePan()
+                            val maxX = maxHorizontalPan(scaleAnim.value, containerSize)
+                            val maxY = maxVerticalPan(scaleAnim.value, containerSize)
+                            val candidateX = offsetAnim.value.x + panChange.x
+                            val clampedY = (offsetAnim.value.y + panChange.y).coerceIn(-maxY, maxY)
+
+                            val nextX = when {
+                                candidateX > maxX -> {
+                                    overscrollX += (candidateX - maxX)
+                                    maxX
+                                }
+                                candidateX < -maxX -> {
+                                    overscrollX += (candidateX + maxX)
+                                    -maxX
+                                }
+                                else -> {
+                                    overscrollX = 0f
+                                    candidateX
+                                }
+                            }
+
+                            coroutineScope.launch {
+                                offsetAnim.snapTo(Offset(nextX, clampedY))
+                            }
+                            event.changes.forEach { change ->
+                                if (change.positionChanged()) change.consume()
+                            }
+
+                            if (overscrollX > edgeHandoffThresholdPx) {
+                                coroutineScope.launch {
+                                    scaleAnim.snapTo(MIN_ZOOM)
+                                    offsetAnim.snapTo(Offset.Zero)
+                                }
+                                onScaleChanged(MIN_ZOOM)
+                                onSwipePastLeftEdge()
+                                break
+                            } else if (overscrollX < -edgeHandoffThresholdPx) {
+                                coroutineScope.launch {
+                                    scaleAnim.snapTo(MIN_ZOOM)
+                                    offsetAnim.snapTo(Offset.Zero)
+                                }
+                                onScaleChanged(MIN_ZOOM)
+                                onSwipePastRightEdge()
+                                break
+                            }
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        val zoomModifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = scaleAnim.value
+                scaleY = scaleAnim.value
+                translationX = offsetAnim.value.x
+                translationY = offsetAnim.value.y
+            }
+
+        when (spread) {
+            is ReaderSpread.Single -> {
+                val source = resolvedPages[spread.pageIndex]
+                SinglePageContent(
+                    pageIndex = spread.pageIndex,
+                    pageSource = source,
+                    fitMode = fitMode,
+                    isZoomed = scaleAnim.value > ZOOM_ACTIVE_EPSILON,
+                    modifier = zoomModifier,
+                )
+            }
+            is ReaderSpread.Double -> {
+                val leftIndex = if (isRtl) spread.trailingPageIndex else spread.leadingPageIndex
+                val rightIndex = if (isRtl) spread.leadingPageIndex else spread.trailingPageIndex
+
+                Row(
+                    modifier = zoomModifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        ComicPageImage(
+                            pageIndex = leftIndex,
+                            pageSource = resolvedPages[leftIndex],
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.CenterEnd,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        ComicPageImage(
+                            pageIndex = rightIndex,
+                            pageSource = resolvedPages[rightIndex],
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.CenterStart,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SinglePageContent(
+    pageIndex: Int,
+    pageSource: PageSource?,
+    fitMode: FitMode,
+    isZoomed: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    when (fitMode) {
+        FitMode.SCREEN -> {
+            Box(
+                modifier = modifier,
+                contentAlignment = Alignment.Center,
+            ) {
+                ComicPageImage(
+                    pageIndex = pageIndex,
+                    pageSource = pageSource,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        FitMode.WIDTH -> {
+            Box(
+                modifier = modifier.verticalScroll(
+                    state = rememberScrollState(),
+                    enabled = !isZoomed,
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                ComicPageImage(
+                    pageIndex = pageIndex,
+                    pageSource = pageSource,
+                    contentScale = ContentScale.FillWidth,
+                    alignment = Alignment.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        FitMode.HEIGHT -> {
+            Box(
+                modifier = modifier,
+                contentAlignment = Alignment.Center,
+            ) {
+                ComicPageImage(
+                    pageIndex = pageIndex,
+                    pageSource = pageSource,
+                    contentScale = ContentScale.FillHeight,
+                    alignment = Alignment.Center,
+                    modifier = Modifier.fillMaxHeight(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun VerticalWebtoonReader(
+    state: ReaderUiState.Reading,
+    onVisiblePageChanged: (Int) -> Unit,
+    onRequestPage: (Int) -> Unit,
+    onToggleHud: () -> Unit,
+    onOpenNextChapter: () -> Unit,
+    onOpenPreviousChapter: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val hasPrevChapter = state.chapterInfo.prevChapterId != null
+    val hasNextChapter = state.chapterInfo.nextChapterId != null
+    val initialIndex = state.currentPage.coerceIn(0, (state.totalPages - 1).coerceAtLeast(0))
+    val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+
+    val dimensionsByPage = remember(state.chapterInfo.pageDimensions) {
+        state.chapterInfo.pageDimensions.associateBy { it.pageNumber }
+    }
+
+    val coroutineScope = rememberCoroutineScope()
+    val scaleAnim = remember { Animatable(MIN_ZOOM) }
+    val offsetXAnim = remember { Animatable(0f) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var lastProgrammaticTarget by remember { mutableIntStateOf(state.currentPage) }
+
+    val triggerThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+    val maxPullPx = triggerThresholdPx * 1.4f
+    var pullOffsetPx by remember { mutableFloatStateOf(0f) }
+    var snapBackJob by remember { mutableStateOf<Job?>(null) }
+
+    val latestHasPrevChapter by rememberUpdatedState(hasPrevChapter)
+    val latestHasNextChapter by rememberUpdatedState(hasNextChapter)
+    val latestOnOpenPreviousChapter by rememberUpdatedState(onOpenPreviousChapter)
+    val latestOnOpenNextChapter by rememberUpdatedState(onOpenNextChapter)
+
+    val overscrollConnection = remember(lazyListState, triggerThresholdPx, maxPullPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || pullOffsetPx == 0f) {
+                    return Offset.Zero
+                }
+                if (pullOffsetPx > 0f && available.y < 0f) {
+                    snapBackJob?.cancel()
+                    val prev = pullOffsetPx
+                    val next = (prev + available.y * 0.5f).coerceAtLeast(0f)
+                    pullOffsetPx = next
+                    val consumedY = (next - prev) / 0.5f
+                    return Offset(0f, consumedY)
+                }
+                if (pullOffsetPx < 0f && available.y > 0f) {
+                    snapBackJob?.cancel()
+                    val prev = pullOffsetPx
+                    val next = (prev + available.y * 0.5f).coerceAtMost(0f)
+                    pullOffsetPx = next
+                    val consumedY = (next - prev) / 0.5f
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (source != NestedScrollSource.UserInput || scaleAnim.value > ZOOM_ACTIVE_EPSILON) {
+                    return Offset.Zero
+                }
+                if (available.y > 0f && latestHasPrevChapter && !lazyListState.canScrollBackward) {
+                    snapBackJob?.cancel()
+                    pullOffsetPx = (pullOffsetPx + available.y * 0.5f).coerceAtMost(maxPullPx)
+                    return Offset(0f, available.y)
+                }
+                if (available.y < 0f && latestHasNextChapter && !lazyListState.canScrollForward) {
+                    snapBackJob?.cancel()
+                    pullOffsetPx = (pullOffsetPx + available.y * 0.5f).coerceAtLeast(-maxPullPx)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                val currentPull = pullOffsetPx
+                if (currentPull == 0f) return Velocity.Zero
+
+                if (currentPull >= triggerThresholdPx && latestHasPrevChapter) {
+                    pullOffsetPx = 0f
+                    latestOnOpenPreviousChapter()
+                    return available
+                }
+                if (currentPull <= -triggerThresholdPx && latestHasNextChapter) {
+                    pullOffsetPx = 0f
+                    latestOnOpenNextChapter()
+                    return available
+                }
+
+                snapBackJob?.cancel()
+                snapBackJob = coroutineScope.launch {
+                    animate(
+                        initialValue = currentPull,
+                        targetValue = 0f,
+                        animationSpec = tween(180),
+                    ) { value, _ ->
+                        pullOffsetPx = value
+                    }
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    LaunchedEffect(state.currentPage) {
+        val targetListIndex = state.currentPage.coerceIn(0, (state.totalPages - 1).coerceAtLeast(0))
+        if (!lazyListState.isScrollInProgress && state.currentPage != lastProgrammaticTarget) {
+            lastProgrammaticTarget = state.currentPage
+            lazyListState.scrollToItem(targetListIndex)
+        }
+    }
+
+    LaunchedEffect(lazyListState, state.totalPages) {
+        snapshotFlow {
+            val layoutInfo = lazyListState.layoutInfo
+            val visibleItems = layoutInfo.visibleItemsInfo
+            if (visibleItems.isEmpty()) return@snapshotFlow null
+            val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+            val centered = visibleItems.minByOrNull { item ->
+                val itemCenter = item.offset + item.size / 2
+                abs(itemCenter - viewportCenter)
+            } ?: return@snapshotFlow null
+            centered.index.takeIf { it in 0 until state.totalPages }
+        }
+            .distinctUntilChanged()
+            .collect { visiblePage ->
+                if (visiblePage != null && visiblePage != state.currentPage) {
+                    lastProgrammaticTarget = visiblePage
+                    onVisiblePageChanged(visiblePage)
+                }
+            }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .nestedScroll(overscrollConnection)
+            .onSizeChanged { containerSize = it }
+            .pointerInput(containerSize) {
+                detectTapGestures(
+                    onTap = { onToggleHud() },
+                    onDoubleTap = { tapOffset ->
+                        coroutineScope.launch {
+                            if (scaleAnim.value > 1.05f) {
+                                launch { scaleAnim.animateTo(MIN_ZOOM, tween(220)) }
+                                launch { offsetXAnim.animateTo(0f, tween(220)) }
+                            } else {
+                                val targetScale = DOUBLE_TAP_ZOOM
+                                val centerX = containerSize.width / 2f
+                                val rawX = (centerX - tapOffset.x) * (targetScale - 1f)
+                                val maxX = maxHorizontalPan(targetScale, containerSize)
+                                launch { scaleAnim.animateTo(targetScale, tween(220)) }
+                                launch { offsetXAnim.animateTo(rawX.coerceIn(-maxX, maxX), tween(220)) }
+                            }
+                        }
+                    },
+                )
+            }
+            .pointerInput(containerSize) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressedCount = event.changes.count { it.pressed }
+                        if (pressedCount == 0) break
+
+                        if (pressedCount >= 2) {
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            val newScale = (scaleAnim.value * zoomChange).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                            val maxX = maxHorizontalPan(newScale, containerSize)
+                            val newX = if (newScale <= ZOOM_ACTIVE_EPSILON) {
+                                0f
+                            } else {
+                                (offsetXAnim.value + panChange.x).coerceIn(-maxX, maxX)
+                            }
+                            coroutineScope.launch {
+                                scaleAnim.snapTo(newScale)
+                                offsetXAnim.snapTo(newX)
+                            }
+                            if (panChange.y != 0f) {
+                                lazyListState.dispatchRawDelta(-panChange.y)
+                            }
+                            event.changes.forEach { it.consume() }
+                        } else if (scaleAnim.value > ZOOM_ACTIVE_EPSILON) {
+                            val panChange = event.calculatePan()
+                            val maxX = maxHorizontalPan(scaleAnim.value, containerSize)
+                            val newX = (offsetXAnim.value + panChange.x).coerceIn(-maxX, maxX)
+                            coroutineScope.launch {
+                                offsetXAnim.snapTo(newX)
+                            }
+                            if (panChange.y != 0f) {
+                                lazyListState.dispatchRawDelta(-panChange.y)
+                            }
+                            event.changes.forEach { change ->
+                                if (change.positionChanged()) change.consume()
+                            }
+                        }
+                    }
+                }
+            },
+    ) {
+        LazyColumn(
+            state = lazyListState,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scaleAnim.value
+                    scaleY = scaleAnim.value
+                    translationX = offsetXAnim.value
+                },
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+            userScrollEnabled = scaleAnim.value <= ZOOM_ACTIVE_EPSILON,
+        ) {
+            items(
+                count = state.totalPages,
+                key = { pageIdx -> "webtoon_page_$pageIdx" },
+            ) { pageIndex ->
+                LaunchedEffect(pageIndex) {
+                    onRequestPage(pageIndex)
+                }
+                val dim: PageDimension? = dimensionsByPage[pageIndex]
+                val pageModifier = if (dim != null && dim.width > 0 && dim.height > 0) {
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(dim.width.toFloat() / dim.height.toFloat())
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 240.dp)
+                }
+                ComicPageImage(
+                    pageIndex = pageIndex,
+                    pageSource = state.resolvedPages[pageIndex],
+                    contentScale = ContentScale.FillWidth,
+                    alignment = Alignment.Center,
+                    modifier = pageModifier,
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = pullOffsetPx > 8f && hasPrevChapter,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                    ),
+                )
+                .padding(top = 16.dp),
+        ) {
+            VerticalOverscrollIndicator(
+                isNextChapter = false,
+                isReadyToRelease = pullOffsetPx >= triggerThresholdPx,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = pullOffsetPx < -8f && hasNextChapter,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                    ),
+                )
+                .padding(bottom = 16.dp),
+        ) {
+            VerticalOverscrollIndicator(
+                isNextChapter = true,
+                isReadyToRelease = pullOffsetPx <= -triggerThresholdPx,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ComicPageImage(
+    pageIndex: Int,
+    pageSource: PageSource?,
+    contentScale: ContentScale,
+    alignment: Alignment,
+    modifier: Modifier = Modifier,
+) {
+    if (pageSource == null) {
+        Box(
+            modifier = modifier,
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(28.dp),
+                color = ReaderColors.RuneCyan,
+                strokeWidth = 2.5.dp,
+            )
+        }
+        return
+    }
+
+    SubcomposeAsyncImage(
+        model = pageSource.toCoilModel(),
+        contentDescription = stringResource(Res.string.reader_page_image_cd, pageIndex + 1),
+        contentScale = contentScale,
+        alignment = alignment,
+        modifier = modifier,
+        loading = {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    color = ReaderColors.RuneCyan,
+                    strokeWidth = 2.5.dp,
+                )
+            }
+        },
+        error = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.BrokenImage,
+                    contentDescription = stringResource(Res.string.reader_page_image_cd, pageIndex + 1),
+                    tint = ReaderColors.TextMuted,
+                    modifier = Modifier.size(40.dp),
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun ChapterTransitionLoadingPage(
+    isNextChapter: Boolean,
+    onTapCanvas: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { onTapCanvas() })
+            }
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(28.dp),
+                color = ReaderColors.RuneCyan,
+                strokeWidth = 2.5.dp,
+            )
+            Text(
+                text = stringResource(
+                    if (isNextChapter) {
+                        Res.string.reader_loading_next_chapter
+                    } else {
+                        Res.string.reader_loading_prev_chapter
+                    },
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = ReaderColors.TextSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VerticalOverscrollIndicator(
+    isNextChapter: Boolean,
+    isReadyToRelease: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val accentColor = if (isReadyToRelease) ReaderColors.RuneCyan else ReaderColors.TextPrimary
+    val labelRes = when {
+        isNextChapter && isReadyToRelease -> Res.string.reader_release_next_chapter
+        isNextChapter -> Res.string.reader_pull_next_chapter
+        isReadyToRelease -> Res.string.reader_release_prev_chapter
+        else -> Res.string.reader_pull_prev_chapter
+    }
+    Surface(
+        modifier = modifier.border(
+            width = 1.dp,
+            color = if (isReadyToRelease) ReaderColors.RuneCyan else ReaderColors.HudBorder,
+            shape = RoundedCornerShape(16.dp),
+        ),
+        shape = RoundedCornerShape(16.dp),
+        color = ReaderColors.PillScrim,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = if (isNextChapter) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(labelRes),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = accentColor,
+            )
+        }
+    }
+}
+
+private fun maxHorizontalPan(scale: Float, size: IntSize): Float =
+    ((size.width * (scale - 1f)) / 2f).coerceAtLeast(0f)
+
+private fun maxVerticalPan(scale: Float, size: IntSize): Float =
+    ((size.height * (scale - 1f)) / 2f).coerceAtLeast(0f)
+
+private fun clampPanOffset(offset: Offset, scale: Float, size: IntSize): Offset {
+    val maxX = maxHorizontalPan(scale, size)
+    val maxY = maxVerticalPan(scale, size)
+    return Offset(
+        x = offset.x.coerceIn(-maxX, maxX),
+        y = offset.y.coerceIn(-maxY, maxY),
+    )
+}

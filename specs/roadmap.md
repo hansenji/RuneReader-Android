@@ -18,7 +18,7 @@ This document captures planned post-v1 enhancements and evolutionary tracks for 
 Building on the Okio migration and platform-decoupling refactor (`7102f82`–`829d1b5`):
 
 - [x] **Convert Shared Modules to KMP** — Migrated `:core:model`, `:domain`, `:core:archive`, `:core:network`, `:core:preferences`, `:core:database` (Room KMP + `BundledSQLiteDriver`), and `:data` to Kotlin Multiplatform (`android` + `jvm`), with Tink JVM `0600` keyset token storage, ImageIO bounds decoding, and full Koin/Room/CBZ JVM test coverage.
-- [ ] **Desktop (JVM / Compose Multiplatform) Target** — Share 80%+ of business logic and UI across Android and Desktop.
+- [x] **Desktop (JVM / Compose Multiplatform) Target** — Migrated all 10 feature modules (`:feature:*:api`, `:feature:*:impl`) to KMP (`android` + `jvm`) with Compose Multiplatform UI & Resources, extracted the shared adaptive app shell, theme, Navigation 3 host, Koin modules, and Coil 3 `ImageLoader` into `:composeApp`, and added the `:desktopApp` Compose Multiplatform Desktop entrypoint with native AWT CBZ file picker, CLI file-open support, and desktop packaging configuration.
 
 ---
 

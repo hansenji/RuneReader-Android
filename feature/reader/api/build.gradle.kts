@@ -1,19 +1,15 @@
 plugins {
-    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.serialization)
 }
 
-android {
-    namespace = "dev.vikingsen.runereader.feature.reader.api"
-    compileSdk = 37
+kotlin {
+    jvm()
 
-    defaultConfig {
-        minSdk = 26
+    sourceSets {
+        commonMain.dependencies {
+            implementation(project(":core:model"))
+            api(libs.androidx.navigation3.runtime)
+        }
     }
-}
-
-dependencies {
-    implementation(project(":core:model"))
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.navigation3.runtime)
 }

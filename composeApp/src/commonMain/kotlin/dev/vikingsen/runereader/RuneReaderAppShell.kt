@@ -1,0 +1,334 @@
+package dev.vikingsen.runereader
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocalLibrary
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LocalLibrary
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import androidx.savedstate.serialization.SavedStateConfiguration
+import dev.vikingsen.runereader.composeapp.resources.Res
+import dev.vikingsen.runereader.composeapp.resources.nav_home
+import dev.vikingsen.runereader.composeapp.resources.nav_library
+import dev.vikingsen.runereader.composeapp.resources.nav_settings
+import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.feature.home.api.HomeRoute
+import dev.vikingsen.runereader.feature.home.impl.navigation.homeEntries
+import dev.vikingsen.runereader.feature.library.api.CollectionDetailRoute
+import dev.vikingsen.runereader.feature.library.api.LibraryRoute
+import dev.vikingsen.runereader.feature.library.api.ReadingListDetailRoute
+import dev.vikingsen.runereader.feature.library.api.SeriesDetailRoute
+import dev.vikingsen.runereader.feature.library.impl.libraryEntries
+import dev.vikingsen.runereader.feature.login.api.LoginRoute
+import dev.vikingsen.runereader.feature.login.impl.loginEntries
+import dev.vikingsen.runereader.feature.reader.api.ReaderRoute
+import dev.vikingsen.runereader.feature.reader.impl.readerEntries
+import dev.vikingsen.runereader.feature.settings.api.SettingsRoute
+import dev.vikingsen.runereader.feature.settings.impl.navigation.settingsEntries
+import dev.vikingsen.runereader.theme.DarkBg
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.serialization.modules.SerializersModule
+import kotlinx.serialization.modules.polymorphic
+import kotlinx.serialization.modules.subclass
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
+
+private enum class TopLevelDestination(
+    val route: NavKey,
+    val labelRes: StringResource,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+) {
+    HOME(
+        route = HomeRoute,
+        labelRes = Res.string.nav_home,
+        selectedIcon = Icons.Filled.Home,
+        unselectedIcon = Icons.Outlined.Home,
+    ),
+    LIBRARY(
+        route = LibraryRoute(),
+        labelRes = Res.string.nav_library,
+        selectedIcon = Icons.Filled.LocalLibrary,
+        unselectedIcon = Icons.Outlined.LocalLibrary,
+    ),
+    SETTINGS(
+        route = SettingsRoute,
+        labelRes = Res.string.nav_settings,
+        selectedIcon = Icons.Filled.Settings,
+        unselectedIcon = Icons.Outlined.Settings,
+    ),
+}
+
+val RuneReaderSavedStateConfiguration = SavedStateConfiguration {
+    serializersModule = SerializersModule {
+        polymorphic(NavKey::class) {
+            subclass(LoginRoute::class)
+            subclass(HomeRoute::class)
+            subclass(LibraryRoute::class)
+            subclass(SeriesDetailRoute::class)
+            subclass(CollectionDetailRoute::class)
+            subclass(ReadingListDetailRoute::class)
+            subclass(ReaderRoute.KavitaChapter::class)
+            subclass(ReaderRoute.LocalComic::class)
+            subclass(SettingsRoute::class)
+        }
+    }
+}
+
+@Composable
+fun RuneReaderAppShell(
+    authState: AuthState,
+    sessionExpiredEvents: Flow<Unit> = emptyFlow(),
+    navEvents: Flow<AppNavEvent> = emptyFlow(),
+    initialRouteOverride: NavKey? = null,
+) {
+    if (authState is AuthState.Loading && initialRouteOverride == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(DarkBg),
+        )
+        return
+    }
+
+    val initialRoute = initialRouteOverride ?: when (authState) {
+        AuthState.Unauthenticated -> LoginRoute(isReauth = false)
+        AuthState.LocalOnly,
+        is AuthState.Authenticated,
+        AuthState.Loading,
+        -> HomeRoute
+    }
+
+    val backStack = rememberNavBackStack(RuneReaderSavedStateConfiguration, initialRoute)
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(sessionExpiredEvents) {
+        sessionExpiredEvents.collect {
+            if (backStack.lastOrNull() !is LoginRoute) {
+                backStack.add(LoginRoute(isReauth = true))
+            }
+        }
+    }
+
+    LaunchedEffect(navEvents) {
+        navEvents.collect { event ->
+            when (event) {
+                is AppNavEvent.OpenLocalComic -> {
+                    if (backStack.lastOrNull() is ReaderRoute) {
+                        backStack.removeLastOrNull()
+                    }
+                    backStack.add(event.route)
+                }
+                is AppNavEvent.ShowError -> {
+                    snackbarHostState.showSnackbar(getString(event.messageRes))
+                }
+            }
+        }
+    }
+
+    RuneReaderNavHost(
+        backStack = backStack,
+        snackbarHostState = snackbarHostState,
+    )
+}
+
+@Composable
+fun RuneReaderNavHost(
+    backStack: NavBackStack<NavKey>,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+) {
+    val currentRoute = backStack.lastOrNull()
+    val rootRoute = backStack.firstOrNull()
+    val showTopLevelChrome = currentRoute !is LoginRoute && currentRoute !is ReaderRoute
+
+    val layoutType = if (showTopLevelChrome) {
+        NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+    } else {
+        NavigationSuiteType.None
+    }
+
+    val destinationLabels = TopLevelDestination.entries.associateWith { destination ->
+        stringResource(destination.labelRes)
+    }
+
+    NavigationSuiteScaffold(
+        layoutType = layoutType,
+        navigationSuiteItems = {
+            TopLevelDestination.entries.forEach { destination ->
+                val selected = when (destination) {
+                    TopLevelDestination.HOME -> rootRoute == HomeRoute
+                    TopLevelDestination.LIBRARY -> rootRoute is LibraryRoute
+                    TopLevelDestination.SETTINGS -> rootRoute == SettingsRoute
+                }
+                val label = destinationLabels.getValue(destination)
+                item(
+                    selected = selected,
+                    onClick = {
+                        if (selected) {
+                            while (backStack.size > 1) {
+                                backStack.removeLastOrNull()
+                            }
+                        } else {
+                            backStack.clear()
+                            backStack.add(destination.route)
+                        }
+                    },
+                    icon = {
+                        Icon(
+                            imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                            contentDescription = label,
+                        )
+                    },
+                    label = { Text(text = label) },
+                )
+            }
+        },
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            NavDisplay(
+                backStack = backStack,
+                onBack = {
+                    if (backStack.size > 1) {
+                        backStack.removeLastOrNull()
+                    }
+                },
+                entryDecorators = listOf(
+                    rememberSaveableStateHolderNavEntryDecorator(),
+                    rememberViewModelStoreNavEntryDecorator(),
+                ),
+                entryProvider = entryProvider {
+                    loginEntries(
+                        onLoginSuccess = { isReauth ->
+                            if (isReauth && backStack.size > 1) {
+                                backStack.removeLastOrNull()
+                            } else {
+                                backStack.clear()
+                                backStack.add(HomeRoute)
+                            }
+                        },
+                        onLocalOnly = {
+                            backStack.clear()
+                            backStack.add(HomeRoute)
+                        },
+                        onNavigateBack = {
+                            if (backStack.size > 1) {
+                                backStack.removeLastOrNull()
+                            }
+                        },
+                    )
+                    homeEntries(
+                        onOpenSeries = { seriesId ->
+                            backStack.add(SeriesDetailRoute(seriesId))
+                        },
+                        onOpenChapter = { chapterId, seriesId, volumeId, libraryId ->
+                            backStack.add(
+                                ReaderRoute.KavitaChapter(
+                                    chapterId = chapterId,
+                                    seriesId = seriesId,
+                                    volumeId = volumeId,
+                                    libraryId = libraryId,
+                                ),
+                            )
+                        },
+                        onOpenLocalComic = { localComicId ->
+                            backStack.add(ReaderRoute.LocalComic(localComicId))
+                        },
+                        onOpenCollection = { collectionId, title ->
+                            backStack.add(CollectionDetailRoute(collectionId, title))
+                        },
+                        onOpenReadingList = { readingListId, title ->
+                            backStack.add(ReadingListDetailRoute(readingListId, title))
+                        },
+                        onOpenSettings = {
+                            backStack.clear()
+                            backStack.add(SettingsRoute)
+                        },
+                    )
+                    libraryEntries(
+                        onOpenSeries = { seriesId ->
+                            backStack.add(SeriesDetailRoute(seriesId))
+                        },
+                        onOpenChapter = { chapterId, seriesId, volumeId, libraryId ->
+                            backStack.add(
+                                ReaderRoute.KavitaChapter(
+                                    chapterId = chapterId,
+                                    seriesId = seriesId,
+                                    volumeId = volumeId,
+                                    libraryId = libraryId,
+                                ),
+                            )
+                        },
+                        onOpenLocalComic = { localComicId ->
+                            backStack.add(ReaderRoute.LocalComic(localComicId))
+                        },
+                        onNavigateBack = {
+                            if (backStack.size > 1) {
+                                backStack.removeLastOrNull()
+                            }
+                        },
+                        onOpenSettings = {
+                            backStack.clear()
+                            backStack.add(SettingsRoute)
+                        },
+                    )
+                    readerEntries(
+                        onNavigateBack = {
+                            if (backStack.size > 1) {
+                                backStack.removeLastOrNull()
+                            }
+                        },
+                        onOpenChapter = { chapterRoute ->
+                            if (backStack.lastOrNull() is ReaderRoute) {
+                                backStack.removeLastOrNull()
+                            }
+                            backStack.add(chapterRoute)
+                        },
+                    )
+                    settingsEntries(
+                        onOpenLogin = { isReauth ->
+                            backStack.add(LoginRoute(isReauth = isReauth))
+                        },
+                    )
+                },
+            )
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+            )
+        }
+    }
+}
