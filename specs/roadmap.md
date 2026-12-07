@@ -13,28 +13,43 @@ This document captures planned post-v1 enhancements and evolutionary tracks for 
 
 ---
 
-## Track 2: v2 Multi-Format Expansion
-
-Domain models (`ContentFormat.EPUB`, `ContentFormat.PDF`, `ReadingProgress.locator`) and the reader format gate are already in place:
-
-- [ ] **PDF Reader** — Support PDF chapters via Kavita (`extractPdf=true`) and/or native local rendering (`PdfRenderer` / AndroidX PDF), reusing the existing comic canvas and fit/zoom controls.
-- [ ] **EPUB / Light Novel Reader** — Add a reflowable EPUB reader (e.g., Readium Kotlin Toolkit or Kavita's `/api/Book/*` endpoints) with typography/margin/theme controls, table of contents, and `bookScrollId` progress sync.
-- [ ] **Native Local CBR (RAR5) & CB7 Support** — Add additional archive extractors behind `ArchivePageExtractor` in `:core:archive` so local device CBR/CB7 files work offline without Kavita.
-
----
-
-## Track 3: Kotlin Multiplatform (KMP) Expansion
+## Track 2: Kotlin Multiplatform (KMP) Expansion
 
 Building on the Okio migration and platform-decoupling refactor (`7102f82`–`829d1b5`):
 
 - [ ] **Convert Shared Modules to KMP** — Migrate `:core:model`, `:domain`, `:core:archive`, `:core:network`, `:core:preferences`, `:core:database` (Room KMP), and `:data` to Kotlin Multiplatform.
-- [ ] **Desktop (JVM / Compose Multiplatform) & iOS Targets** — Share 80%+ of business logic and UI across Android, Desktop, and iOS.
+- [ ] **Desktop (JVM / Compose Multiplatform) Target** — Share 80%+ of business logic and UI across Android and Desktop.
 
 ---
 
-## Track 4: Power-User Reader & Ecosystem Polish
+## Track 3: v2 Multi-Format Expansion
+
+Domain models (`ContentFormat.EPUB`, `ContentFormat.PDF`, `ReadingProgress.locator`) and the reader format gate are already in place:
+
+- [ ] **PDF Reader** — Support PDF chapters via native local rendering (`PdfRenderer` / AndroidX PDF on Android, JVM PDF renderer on Desktop), reusing the existing comic canvas and fit/zoom controls.
+- [ ] **EPUB / Light Novel Reader** — Add a locally rendered reflowable EPUB reader (e.g., Readium Kotlin Toolkit or local EPUB renderer) with typography/margin/theme controls, table of contents, and progress sync.
+
+---
+
+## Track 4: Multi-Server & OPDS Support
+
+- [ ] **Multi-Server Profiles & Switching** — Support configuring multiple server profiles with quick switching, isolated per-server credentials/tokens, and server-scoped caches, downloads, and reading state.
+- [ ] **OPDS Catalog Client (OPDS 1.2 / 2.0)** — Browse, search, and paginate OPDS feeds (Atom XML and OPDS 2.0 JSON), support authenticated catalogs, and stream or download acquisitions into the reader and offline library.
+- [ ] **KOSync Progress Sync** — Integrate the KOSync protocol (KOReader / Kobo reader sync, e.g., via Calibre-Web-Automated) to sync reading progress across devices for OPDS and local books.
+- [ ] **Unified Source Abstraction** — Generalize repository and domain contracts so Kavita servers, OPDS catalogs, and local files share a consistent library, download, and reading experience.
+
+---
+
+## Track 5: Power-User Reader & Ecosystem Polish
 
 - [ ] **Kavita Bookmarks & Page Actions** — Integrate `/api/Reader/bookmark`, `/api/Reader/unbookmark`, and `/api/Reader/all-bookmarks`, plus a Bookmarks gallery and page save/share.
 - [ ] **Visual Reading Enhancements** — Automatic margin/whitespace cropping, custom brightness, grayscale/e-ink contrast filters (for Boox / e-ink Android tablets), and customizable tap-zone layouts.
 - [ ] **Local Folder Sync & Grouping** — Watch a SAF directory tree instead of importing `.cbz` files individually, group local issues into series using folder structure or `ComicInfo.xml` metadata (`ComicInfoParser`), and support seamless auto-advance across local issues.
-- [ ] **Ecosystem & Android Platform Integration** — Multi-server / OPDS support, an "On Deck" Glance home-screen widget, dynamic app shortcuts, and editable Kavita Reading Lists & Collections.
+- [ ] **Native Local CBR (RAR5) & CB7 Support** — Add additional archive extractors behind `ArchivePageExtractor` in `:core:archive` so local device CBR/CB7 files work offline without Kavita.
+- [ ] **Ecosystem & Android Platform Integration** — An "On Deck" Glance home-screen widget, dynamic app shortcuts, and editable Kavita Reading Lists & Collections.
+
+---
+
+## Track 6: iOS Expansion
+
+- [ ] **iOS Target (Compose Multiplatform / Kotlin/Native)** — Bring the shared KMP business logic and Compose Multiplatform UI to iOS, including iOS-specific storage, credential storage (Keychain), and file handling.
