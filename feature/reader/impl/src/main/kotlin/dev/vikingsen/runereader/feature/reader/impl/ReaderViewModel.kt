@@ -288,6 +288,7 @@ internal class ReaderViewModel(
         openNextChapter(
             startPosition = ChapterStartPosition.FIRST_PAGE,
             showTransitionBanner = true,
+            markCompleted = true,
         )
     }
 
@@ -301,6 +302,7 @@ internal class ReaderViewModel(
     fun openNextChapter(
         startPosition: ChapterStartPosition = ChapterStartPosition.RESUME,
         showTransitionBanner: Boolean = false,
+        markCompleted: Boolean = false,
     ) {
         val state = internalState.value
         val info = state.chapterInfo ?: return
@@ -309,7 +311,7 @@ internal class ReaderViewModel(
         isTransitioningChapter = true
         viewModelScope.launch {
             lastOverrideWriteJob?.join()
-            saveProgressInternal(state, immediate = true)
+            saveProgressInternal(state, immediate = true, forceCompleted = markCompleted)
             effectChannel.send(
                 ReaderEffect.OpenChapter(
                     chapterId = nextId,
@@ -358,6 +360,7 @@ internal class ReaderViewModel(
     }
 
     fun onReaderStop() {
+        if (isTransitioningChapter) return
         val state = internalState.value
         viewModelScope.launch {
             lastOverrideWriteJob?.join()
@@ -549,6 +552,7 @@ internal class ReaderViewModel(
         state: InternalState,
         immediate: Boolean,
         overrideSpread: ReaderSpread? = null,
+        forceCompleted: Boolean = false,
     ) {
         val info = state.chapterInfo ?: return
         if (!info.format.isComicReadable || info.pageCount <= 0) return
@@ -557,8 +561,14 @@ internal class ReaderViewModel(
         val spread = overrideSpread ?: spreads.getOrNull(
             computeReaderSpreadsUseCase.spreadIndexForPage(spreads, state.currentPage),
         )
-        val isCompleted = state.currentPage >= info.pageCount - 1 ||
+        val isCompleted = forceCompleted ||
+            state.currentPage >= info.pageCount - 1 ||
             (spread is ReaderSpread.Double && spread.trailingPageIndex >= info.pageCount - 1)
+        val savedPageNum = if (forceCompleted) {
+            maxOf(state.currentPage, info.pageCount - 1)
+        } else {
+            state.currentPage
+        }
 
         val progress = ReadingProgress(
             id = if (info.isLocal) {
@@ -571,7 +581,7 @@ internal class ReaderViewModel(
             seriesId = info.seriesId.takeIf { it > 0 },
             volumeId = info.volumeId.takeIf { it > 0 },
             libraryId = info.libraryId.takeIf { it > 0 },
-            pageNum = state.currentPage,
+            pageNum = savedPageNum,
             totalPages = info.pageCount,
             updatedAtEpochMs = clock(),
             isDirty = !info.isLocal,

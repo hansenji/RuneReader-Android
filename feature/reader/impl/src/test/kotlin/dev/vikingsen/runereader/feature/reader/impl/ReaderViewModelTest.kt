@@ -832,4 +832,79 @@ class ReaderViewModelTest {
         }
         collectJob.cancel()
     }
+
+    @Test
+    fun `autoAdvanceToNextChapter marks chapter completed even when currentPage is before last page`() = runTest {
+        val info = kavitaChapterInfo(chapterId = 101, pageCount = 5, nextChapterId = 102)
+        stubDefaults(preferences = AppPreferences(defaultReaderMode = ReaderMode.VERTICAL))
+        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
+        val effects = mutableListOf<ReaderEffect>()
+        val stateJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        val effectsJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.effects.collect { effects += it }
+        }
+        advanceUntilIdle()
+
+        val savedProgressSlot = slot<ReadingProgress>()
+        val immediateSlot = slot<Boolean>()
+        coEvery { readerRepository.saveProgress(capture(savedProgressSlot), capture(immediateSlot)) } just runs
+
+        // Simulate webtoon viewport centered on page 3 (second-to-last) before pulling past bottom
+        vm.onVerticalVisiblePageChanged(3)
+        advanceUntilIdle()
+        assertFalse(savedProgressSlot.captured.isCompleted)
+
+        vm.autoAdvanceToNextChapter()
+        advanceUntilIdle()
+
+        assertEquals(4, savedProgressSlot.captured.pageNum)
+        assertTrue(savedProgressSlot.captured.isCompleted)
+        assertTrue(immediateSlot.captured)
+        assertEquals(
+            ReaderEffect.OpenChapter(
+                chapterId = 102,
+                seriesId = 10,
+                volumeId = 20,
+                libraryId = 30,
+                startPosition = ChapterStartPosition.FIRST_PAGE,
+                showTransitionBanner = true,
+            ),
+            effects.single(),
+        )
+
+        effectsJob.cancel()
+        stateJob.cancel()
+    }
+
+    @Test
+    fun `manual openNextChapter mid-chapter does not mark chapter completed`() = runTest {
+        val info = kavitaChapterInfo(chapterId = 101, pageCount = 5, nextChapterId = 102)
+        stubDefaults(preferences = AppPreferences(defaultDoublePageMode = DoublePageMode.OFF))
+        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
+        val stateJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        val savedProgressSlot = slot<ReadingProgress>()
+        val immediateSlot = slot<Boolean>()
+        coEvery { readerRepository.saveProgress(capture(savedProgressSlot), capture(immediateSlot)) } just runs
+
+        vm.goToPage(1)
+        advanceUntilIdle()
+        vm.openNextChapter()
+        advanceUntilIdle()
+
+        assertEquals(1, savedProgressSlot.captured.pageNum)
+        assertFalse(savedProgressSlot.captured.isCompleted)
+        assertTrue(immediateSlot.captured)
+
+        stateJob.cancel()
+    }
 }

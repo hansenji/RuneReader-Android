@@ -128,6 +128,106 @@ class ProgressSyncEngineAndReaderTest {
     }
 
     @Test
+    fun `completed chapter progress updates local chapter pagesRead and remote pageNum to totalPages`() = runTest {
+        db.chapterDao().upsertAll(
+            listOf(
+                ChapterEntity(
+                    id = 205,
+                    volumeId = 2,
+                    seriesId = 20,
+                    number = "1",
+                    minNumber = 1f,
+                    maxNumber = 1f,
+                    range = "1",
+                    title = "Chapter 1",
+                    pages = 20,
+                    pagesRead = 0,
+                    isSpecial = false,
+                    fileCount = 1,
+                    lastReadingProgressUtcEpochMs = 0L,
+                ),
+            ),
+        )
+        coEvery { remoteDataSource.saveProgress(any()) } returns Unit
+
+        readerRepo.saveProgress(
+            ReadingProgress(
+                id = ReadingProgressEntity.kavitaKey(205),
+                chapterId = 205,
+                seriesId = 20,
+                volumeId = 2,
+                libraryId = 1,
+                pageNum = 19,
+                totalPages = 20,
+                updatedAtEpochMs = nowMs,
+                isCompleted = true,
+            ),
+            immediate = true,
+        )
+
+        assertEquals(20, db.chapterDao().getById(205)?.pagesRead)
+        coVerify(exactly = 1) {
+            remoteDataSource.saveProgress(
+                match { it.chapterId == 205 && it.pageNum == 20 },
+            )
+        }
+        val row = db.readingProgressDao().getByChapterId(205)!!
+        assertTrue(row.isCompleted)
+        assertFalse(row.isDirty)
+    }
+
+    @Test
+    fun `offline completed chapter flushes pageNum equal to totalPages on reconnect`() = runTest {
+        db.chapterDao().upsertAll(
+            listOf(
+                ChapterEntity(
+                    id = 206,
+                    volumeId = 2,
+                    seriesId = 20,
+                    number = "2",
+                    minNumber = 2f,
+                    maxNumber = 2f,
+                    range = "2",
+                    title = "Chapter 2",
+                    pages = 15,
+                    pagesRead = 0,
+                    isSpecial = false,
+                    fileCount = 1,
+                    lastReadingProgressUtcEpochMs = 0L,
+                ),
+            ),
+        )
+        coEvery { remoteDataSource.saveProgress(any()) } throws IOException("Offline")
+
+        readerRepo.saveProgress(
+            ReadingProgress(
+                id = ReadingProgressEntity.kavitaKey(206),
+                chapterId = 206,
+                seriesId = 20,
+                volumeId = 2,
+                libraryId = 1,
+                pageNum = 14,
+                totalPages = 15,
+                updatedAtEpochMs = nowMs,
+                isCompleted = true,
+            ),
+            immediate = true,
+        )
+
+        assertEquals(15, db.chapterDao().getById(206)?.pagesRead)
+        assertTrue(db.readingProgressDao().getByChapterId(206)!!.isDirty)
+
+        coEvery { remoteDataSource.saveProgress(any()) } returns Unit
+        assertEquals(Result.success(1), readerRepo.flushDirtyProgress())
+        coVerify(exactly = 2) {
+            remoteDataSource.saveProgress(
+                match { it.chapterId == 206 && it.pageNum == 15 },
+            )
+        }
+        assertFalse(db.readingProgressDao().getByChapterId(206)!!.isDirty)
+    }
+
+    @Test
     fun `conflict resolution prefers dirty local progress when flush fails or server is older`() = runTest {
         // Local dirty progress at page 14, timestamp 2024-01-02T00:00:00Z
         val localTs = 1_704_153_600_000L

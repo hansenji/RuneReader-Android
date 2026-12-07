@@ -212,7 +212,7 @@ class ProgressSyncEngine(
         val chapterId = entity.chapterId ?: return
         chapterDao.updatePagesRead(
             chapterId = chapterId,
-            pagesRead = entity.pageNum,
+            pagesRead = entity.effectiveKavitaPagesRead(),
             updatedAtEpochMs = entity.updatedAtEpochMs,
         )
     }
@@ -235,9 +235,12 @@ class ProgressSyncEngine(
         }
     }
 
+    private fun ReadingProgressEntity.effectiveKavitaPagesRead(): Int =
+        if (isCompleted && totalPages > 0) totalPages else pageNum
+
     private fun ReadingProgressEntity.toProgressDto(resolvedChapterId: Int): ProgressDto = ProgressDto(
         chapterId = resolvedChapterId,
-        pageNum = pageNum,
+        pageNum = effectiveKavitaPagesRead(),
         volumeId = volumeId ?: 0,
         seriesId = seriesId ?: 0,
         libraryId = libraryId ?: 0,
