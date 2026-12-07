@@ -143,6 +143,7 @@ class OfflineAndPageResolverTest {
             offlineCacheDao = db.offlineCacheDao(),
             readingProgressDao = db.readingProgressDao(),
             localComicDao = db.localComicDao(),
+            seriesReaderOverrideDao = db.seriesReaderOverrideDao(),
             archiveExtractor = archiveExtractor,
             progressSyncEngine = syncEngine,
             clock = { currentTime },

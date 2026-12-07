@@ -15,6 +15,23 @@ data class ReadingProgress(
     val isCompleted: Boolean = false,
 )
 
+data class SeriesReaderOverride(
+    val id: String,
+    val seriesId: Int? = null,
+    val localComicId: Long? = null,
+    val readerMode: ReaderMode? = null,
+    val fitMode: FitMode? = null,
+    val doublePageMode: DoublePageMode? = null,
+    val coverOffsetEnabled: Boolean? = null,
+    val updatedAtEpochMs: Long = 0L,
+) {
+    val hasAnyOverride: Boolean
+        get() = readerMode != null ||
+            fitMode != null ||
+            doublePageMode != null ||
+            coverOffsetEnabled != null
+}
+
 data class PageDimension(
     val pageNumber: Int,
     val width: Int,

@@ -11,6 +11,7 @@ import dev.vikingsen.runereader.core.database.entity.LocalComicEntity
 import dev.vikingsen.runereader.core.database.entity.OfflinePageCacheEntity
 import dev.vikingsen.runereader.core.database.entity.ReadingProgressEntity
 import dev.vikingsen.runereader.core.database.entity.SeriesEntity
+import dev.vikingsen.runereader.core.database.entity.SeriesReaderOverrideEntity
 import dev.vikingsen.runereader.core.database.entity.VolumeEntity
 import dev.vikingsen.runereader.core.database.di.coreDatabaseModule
 import dev.vikingsen.runereader.core.model.DownloadStatus
@@ -437,6 +438,15 @@ class RuneReaderDatabaseTest {
                 isDirty = true,
             ),
         )
+        db.seriesReaderOverrideDao().upsert(
+            SeriesReaderOverrideEntity(
+                id = SeriesReaderOverrideEntity.kavitaKey(10),
+                seriesId = 10,
+                readerModeValue = "RTL",
+                fitModeValue = "WIDTH",
+                updatedAtEpochMs = 500L,
+            ),
+        )
 
         val localId = db.localComicDao().upsertPreservingId(
             LocalComicEntity(
@@ -456,6 +466,15 @@ class RuneReaderDatabaseTest {
                 updatedAtEpochMs = 950L,
             ),
         )
+        db.seriesReaderOverrideDao().upsert(
+            SeriesReaderOverrideEntity(
+                id = SeriesReaderOverrideEntity.localKey(localId),
+                localComicId = localId,
+                readerModeValue = "VERTICAL",
+                coverOffsetEnabled = false,
+                updatedAtEpochMs = 950L,
+            ),
+        )
 
         db.clearKavitaUserData()
 
@@ -468,14 +487,135 @@ class RuneReaderDatabaseTest {
         assertNull(db.offlineCacheDao().getChapterDownload(1000))
         assertNull(db.readingProgressDao().getByChapterId(1000))
         assertTrue(db.readingProgressDao().getDirtyProgress().isEmpty())
+        assertNull(db.seriesReaderOverrideDao().getBySeriesId(10))
 
-        // Local comics and local reading progress MUST survive
+        // Local comics, local reading progress, and local reader overrides MUST survive
         val survivingLocal = db.localComicDao().getById(localId)
         assertNotNull(survivingLocal)
         assertEquals("My Local Comic", survivingLocal?.title)
         val survivingLocalProgress = db.readingProgressDao().getByLocalComicId(localId)
         assertNotNull(survivingLocalProgress)
         assertEquals(15, survivingLocalProgress?.pageNum)
+        val survivingLocalOverride = db.seriesReaderOverrideDao().getByLocalComicId(localId)
+        assertNotNull(survivingLocalOverride)
+        assertEquals("VERTICAL", survivingLocalOverride?.readerModeValue)
+        assertEquals(false, survivingLocalOverride?.coverOffsetEnabled)
+    }
+
+    @Test
+    fun `seriesReaderOverrideDao supports CRUD, observe, and targeted deletes`() = runTest {
+        val dao = db.seriesReaderOverrideDao()
+        val kavitaOverride = SeriesReaderOverrideEntity(
+            id = SeriesReaderOverrideEntity.kavitaKey(42),
+            seriesId = 42,
+            readerModeValue = "RTL",
+            fitModeValue = "WIDTH",
+            doublePageModeValue = "ALWAYS",
+            coverOffsetEnabled = false,
+            updatedAtEpochMs = 1000L,
+        )
+        dao.upsert(kavitaOverride)
+        assertEquals(kavitaOverride, dao.getBySeriesId(42))
+        assertEquals(kavitaOverride, dao.observeBySeriesId(42).first())
+
+        val updated = kavitaOverride.copy(readerModeValue = "VERTICAL", updatedAtEpochMs = 2000L)
+        dao.upsert(updated)
+        assertEquals(updated, dao.getBySeriesId(42))
+
+        val localOverride = SeriesReaderOverrideEntity(
+            id = SeriesReaderOverrideEntity.localKey(9L),
+            localComicId = 9L,
+            fitModeValue = "HEIGHT",
+            updatedAtEpochMs = 1500L,
+        )
+        dao.upsert(localOverride)
+        assertEquals(localOverride, dao.getByLocalComicId(9L))
+        assertEquals(localOverride, dao.observeByLocalComicId(9L).first())
+
+        dao.deleteBySeriesId(42)
+        assertNull(dao.getBySeriesId(42))
+        assertNotNull(dao.getByLocalComicId(9L))
+
+        dao.deleteByLocalComicId(9L)
+        assertNull(dao.getByLocalComicId(9L))
+    }
+
+    @Test
+    fun `MIGRATION_2_3 creates series_reader_override schema matching Room expectations`() = runTest {
+        val dbName = "migration_2_3_test.db"
+        context.deleteDatabase(dbName)
+
+        // Create a version-2 database file with all v2 tables and a sample library row
+        val v2File = context.getDatabasePath(dbName)
+        v2File.parentFile?.mkdirs()
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(v2File, null).use { sqlite ->
+            sqlite.execSQL(
+                "CREATE TABLE IF NOT EXISTS `libraries` (`id` INTEGER NOT NULL, `name` TEXT NOT NULL, `typeValue` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+            sqlite.execSQL(
+                "CREATE TABLE IF NOT EXISTS `series` (`id` INTEGER NOT NULL, `libraryId` INTEGER NOT NULL, `libraryName` TEXT, `name` TEXT NOT NULL, `localizedName` TEXT, `sortName` TEXT, `summary` TEXT, `formatValue` INTEGER NOT NULL, `pages` INTEGER NOT NULL, `pagesRead` INTEGER NOT NULL, `minNumber` REAL NOT NULL, `maxNumber` REAL NOT NULL, `publicationStatus` INTEGER NOT NULL, `genresJson` TEXT NOT NULL, `tagsJson` TEXT NOT NULL, `writersJson` TEXT NOT NULL, `isWantToRead` INTEGER NOT NULL, `lastModifiedEpochMs` INTEGER NOT NULL, `sortIndex` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_series_libraryId` ON `series` (`libraryId`)")
+            sqlite.execSQL(
+                "CREATE TABLE IF NOT EXISTS `volumes` (`id` INTEGER NOT NULL, `seriesId` INTEGER NOT NULL, `number` INTEGER NOT NULL, `minNumber` REAL NOT NULL, `maxNumber` REAL NOT NULL, `name` TEXT NOT NULL, `pages` INTEGER NOT NULL, `pagesRead` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`seriesId`) REFERENCES `series`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_volumes_seriesId` ON `volumes` (`seriesId`)")
+            sqlite.execSQL(
+                "CREATE TABLE IF NOT EXISTS `chapters` (`id` INTEGER NOT NULL, `volumeId` INTEGER NOT NULL, `seriesId` INTEGER NOT NULL, `number` TEXT NOT NULL, `minNumber` REAL NOT NULL, `maxNumber` REAL NOT NULL, `range` TEXT NOT NULL, `title` TEXT NOT NULL, `pages` INTEGER NOT NULL, `pagesRead` INTEGER NOT NULL, `isSpecial` INTEGER NOT NULL, `fileCount` INTEGER NOT NULL, `lastReadingProgressUtcEpochMs` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_chapters_volumeId` ON `chapters` (`volumeId`)")
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_chapters_seriesId` ON `chapters` (`seriesId`)")
+            sqlite.execSQL(
+                "CREATE TABLE IF NOT EXISTS `reading_progress` (`id` TEXT NOT NULL, `chapterId` INTEGER, `localComicId` INTEGER, `seriesId` INTEGER, `volumeId` INTEGER, `libraryId` INTEGER, `pageNum` INTEGER NOT NULL, `totalPages` INTEGER NOT NULL, `locator` TEXT, `updatedAtEpochMs` INTEGER NOT NULL, `isDirty` INTEGER NOT NULL, `isCompleted` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_progress_chapterId` ON `reading_progress` (`chapterId`)")
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_progress_localComicId` ON `reading_progress` (`localComicId`)")
+            sqlite.execSQL(
+                "CREATE TABLE IF NOT EXISTS `offline_page_cache` (`chapterId` INTEGER NOT NULL, `pageNumber` INTEGER NOT NULL, `seriesId` INTEGER NOT NULL, `volumeId` INTEGER NOT NULL, `filePath` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `lastAccessedAtEpochMs` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL, PRIMARY KEY(`chapterId`, `pageNumber`))",
+            )
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_offline_page_cache_seriesId` ON `offline_page_cache` (`seriesId`)")
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_offline_page_cache_volumeId` ON `offline_page_cache` (`volumeId`)")
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_offline_page_cache_lastAccessedAtEpochMs` ON `offline_page_cache` (`lastAccessedAtEpochMs`)")
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_offline_page_cache_isPinned` ON `offline_page_cache` (`isPinned`)")
+            sqlite.execSQL(
+                "CREATE TABLE IF NOT EXISTS `offline_chapter_archive` (`chapterId` INTEGER NOT NULL, `seriesId` INTEGER NOT NULL, `volumeId` INTEGER NOT NULL, `filePath` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `pageCount` INTEGER NOT NULL, `lastAccessedAtEpochMs` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL, PRIMARY KEY(`chapterId`))",
+            )
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_offline_chapter_archive_seriesId` ON `offline_chapter_archive` (`seriesId`)")
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_offline_chapter_archive_volumeId` ON `offline_chapter_archive` (`volumeId`)")
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_offline_chapter_archive_lastAccessedAtEpochMs` ON `offline_chapter_archive` (`lastAccessedAtEpochMs`)")
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_offline_chapter_archive_isPinned` ON `offline_chapter_archive` (`isPinned`)")
+            sqlite.execSQL(
+                "CREATE TABLE IF NOT EXISTS `chapter_downloads` (`chapterId` INTEGER NOT NULL, `seriesId` INTEGER NOT NULL, `volumeId` INTEGER NOT NULL, `seriesName` TEXT NOT NULL, `chapterTitle` TEXT NOT NULL, `statusValue` TEXT NOT NULL, `totalPages` INTEGER NOT NULL, `downloadedPages` INTEGER NOT NULL, `updatedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`chapterId`))",
+            )
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_chapter_downloads_seriesId` ON `chapter_downloads` (`seriesId`)")
+            sqlite.execSQL("CREATE INDEX IF NOT EXISTS `index_chapter_downloads_volumeId` ON `chapter_downloads` (`volumeId`)")
+            sqlite.execSQL(
+                "CREATE TABLE IF NOT EXISTS `local_comics` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `uri` TEXT NOT NULL, `title` TEXT NOT NULL, `pageCount` INTEGER NOT NULL, `coverCachePath` TEXT, `lastOpenedAtEpochMs` INTEGER NOT NULL, `createdAtEpochMs` INTEGER NOT NULL)",
+            )
+            sqlite.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_local_comics_uri` ON `local_comics` (`uri`)")
+            sqlite.execSQL("INSERT INTO `libraries` (`id`, `name`, `typeValue`) VALUES (1, 'Manga', 0)")
+            sqlite.version = 2
+        }
+
+        val migratedDb = Room.databaseBuilder(context, RuneReaderDatabase::class.java, dbName)
+            .addMigrations(RuneReaderDatabase.MIGRATION_1_2, RuneReaderDatabase.MIGRATION_2_3)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            // Room verifies full schema integrity on first query
+            assertEquals(listOf(LibraryEntity(1, "Manga", 0)), migratedDb.libraryDao().getAll())
+            val override = SeriesReaderOverrideEntity(
+                id = SeriesReaderOverrideEntity.kavitaKey(77),
+                seriesId = 77,
+                readerModeValue = "RTL",
+                updatedAtEpochMs = 42L,
+            )
+            migratedDb.seriesReaderOverrideDao().upsert(override)
+            assertEquals(override, migratedDb.seriesReaderOverrideDao().getBySeriesId(77))
+        } finally {
+            migratedDb.close()
+            context.deleteDatabase(dbName)
+        }
     }
 
     @Test
@@ -494,6 +634,7 @@ class RuneReaderDatabaseTest {
         assertNotNull(koin.get<dev.vikingsen.runereader.core.database.dao.ReadingProgressDao>())
         assertNotNull(koin.get<dev.vikingsen.runereader.core.database.dao.OfflineCacheDao>())
         assertNotNull(koin.get<dev.vikingsen.runereader.core.database.dao.LocalComicDao>())
+        assertNotNull(koin.get<dev.vikingsen.runereader.core.database.dao.SeriesReaderOverrideDao>())
         providedDb.close()
     }
 

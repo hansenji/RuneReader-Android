@@ -14,6 +14,7 @@ import dev.vikingsen.runereader.core.model.ReaderChapterInfo
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ReadingProgress
+import dev.vikingsen.runereader.core.model.SeriesReaderOverride
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
@@ -368,5 +369,17 @@ class SettingsViewModelTest {
         override suspend fun saveProgress(progress: ReadingProgress, immediate: Boolean) = Unit
 
         override suspend fun flushDirtyProgress(): Result<Int> = flushResult
+
+        override suspend fun getSeriesReaderOverride(
+            seriesId: Int?,
+            localComicId: Long?,
+        ): SeriesReaderOverride? = null
+
+        override suspend fun saveSeriesReaderOverride(override: SeriesReaderOverride) = Unit
+
+        override suspend fun clearSeriesReaderOverride(
+            seriesId: Int?,
+            localComicId: Long?,
+        ) = Unit
     }
 }

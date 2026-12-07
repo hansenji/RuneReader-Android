@@ -11,10 +11,14 @@ import dev.vikingsen.runereader.core.database.entity.LocalComicEntity
 import dev.vikingsen.runereader.core.database.entity.OfflinePageCacheEntity
 import dev.vikingsen.runereader.core.database.entity.ReadingProgressEntity
 import dev.vikingsen.runereader.core.database.entity.SeriesEntity
+import dev.vikingsen.runereader.core.database.entity.SeriesReaderOverrideEntity
 import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.DoublePageMode
+import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.LibraryType
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReadingProgress
+import dev.vikingsen.runereader.core.model.SeriesReaderOverride
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.network.dto.ChapterInfoDto
 import dev.vikingsen.runereader.core.network.dto.ProgressDto
@@ -32,6 +36,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -77,6 +82,7 @@ class ProgressSyncEngineAndReaderTest {
             offlineCacheDao = db.offlineCacheDao(),
             readingProgressDao = db.readingProgressDao(),
             localComicDao = db.localComicDao(),
+            seriesReaderOverrideDao = db.seriesReaderOverrideDao(),
             archiveExtractor = CbzArchiveExtractor(context),
             progressSyncEngine = syncEngine,
             clock = { nowMs },
@@ -489,6 +495,73 @@ class ProgressSyncEngineAndReaderTest {
             assertEquals("Unexpected page count for $fileName", expectedPages, info.pageCount)
             assertEquals("Expected decoded bounds for all pages of $fileName", expectedPages, info.pageDimensions.size)
         }
+    }
+
+    @Test
+    fun `seriesReaderOverride saves, loads, updates, clears, and handles empty or unknown values`() = runTest {
+        assertNull(readerRepo.getSeriesReaderOverride(seriesId = 10))
+
+        val initial = SeriesReaderOverride(
+            id = "",
+            seriesId = 10,
+            readerMode = ReaderMode.RTL,
+            fitMode = FitMode.WIDTH,
+            doublePageMode = DoublePageMode.ALWAYS,
+            coverOffsetEnabled = false,
+        )
+        readerRepo.saveSeriesReaderOverride(initial)
+
+        val loaded = readerRepo.getSeriesReaderOverride(seriesId = 10)!!
+        assertEquals(SeriesReaderOverrideEntity.kavitaKey(10), loaded.id)
+        assertEquals(10, loaded.seriesId)
+        assertEquals(ReaderMode.RTL, loaded.readerMode)
+        assertEquals(FitMode.WIDTH, loaded.fitMode)
+        assertEquals(DoublePageMode.ALWAYS, loaded.doublePageMode)
+        assertEquals(false, loaded.coverOffsetEnabled)
+        assertEquals(nowMs, loaded.updatedAtEpochMs)
+
+        // Saving an override with all nullable fields cleared removes the row
+        readerRepo.saveSeriesReaderOverride(
+            SeriesReaderOverride(id = loaded.id, seriesId = 10),
+        )
+        assertNull(readerRepo.getSeriesReaderOverride(seriesId = 10))
+        assertNull(db.seriesReaderOverrideDao().getBySeriesId(10))
+
+        // Local comic override round-trips and clears independently
+        val localOverride = SeriesReaderOverride(
+            id = "",
+            localComicId = 55L,
+            readerMode = ReaderMode.VERTICAL,
+            fitMode = FitMode.HEIGHT,
+        )
+        readerRepo.saveSeriesReaderOverride(localOverride)
+        val loadedLocal = readerRepo.getSeriesReaderOverride(localComicId = 55L)!!
+        assertEquals(SeriesReaderOverrideEntity.localKey(55L), loadedLocal.id)
+        assertEquals(ReaderMode.VERTICAL, loadedLocal.readerMode)
+        assertEquals(FitMode.HEIGHT, loadedLocal.fitMode)
+        assertNull(loadedLocal.doublePageMode)
+        assertNull(loadedLocal.coverOffsetEnabled)
+
+        readerRepo.clearSeriesReaderOverride(localComicId = 55L)
+        assertNull(readerRepo.getSeriesReaderOverride(localComicId = 55L))
+
+        // Unknown enum values in DB decode safely to null without throwing
+        db.seriesReaderOverrideDao().upsert(
+            SeriesReaderOverrideEntity(
+                id = SeriesReaderOverrideEntity.kavitaKey(99),
+                seriesId = 99,
+                readerModeValue = "FUTURE_MODE",
+                fitModeValue = "WIDTH",
+                doublePageModeValue = "UNKNOWN_SPREAD",
+                coverOffsetEnabled = true,
+                updatedAtEpochMs = nowMs,
+            ),
+        )
+        val resilient = readerRepo.getSeriesReaderOverride(seriesId = 99)!!
+        assertNull(resilient.readerMode)
+        assertEquals(FitMode.WIDTH, resilient.fitMode)
+        assertNull(resilient.doublePageMode)
+        assertEquals(true, resilient.coverOffsetEnabled)
     }
 
     private fun locateTestFixturesDir(): File? {

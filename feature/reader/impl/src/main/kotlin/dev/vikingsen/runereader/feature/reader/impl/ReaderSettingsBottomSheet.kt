@@ -24,6 +24,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -42,11 +43,14 @@ import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 @Composable
 internal fun ReaderSettingsBottomSheet(
     settings: ReaderSessionSettings,
+    hasSeriesOverrides: Boolean = false,
+    isLocalComic: Boolean = false,
     onDismiss: () -> Unit,
     onReaderModeChange: (ReaderMode) -> Unit,
     onDoublePageModeChange: (DoublePageMode) -> Unit,
     onCoverOffsetChange: (Boolean) -> Unit,
     onFitModeChange: (FitMode) -> Unit,
+    onResetSeriesOverrides: () -> Unit = {},
     onBackgroundChange: (ReaderBackground) -> Unit,
     onScreenTimeoutChange: (ReaderScreenTimeout) -> Unit,
     onVolumeKeysChange: (Boolean) -> Unit,
@@ -95,12 +99,43 @@ internal fun ReaderSettingsBottomSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(
-                text = stringResource(R.string.reader_settings_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = ReaderColors.TextPrimary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.reader_settings_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = ReaderColors.TextPrimary,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (isLocalComic) {
+                                R.string.reader_settings_comic_override_hint
+                            } else {
+                                R.string.reader_settings_series_override_hint
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ReaderColors.TextMuted,
+                    )
+                }
+                if (hasSeriesOverrides) {
+                    TextButton(onClick = onResetSeriesOverrides) {
+                        Text(
+                            text = stringResource(R.string.reader_settings_reset_overrides),
+                            color = ReaderColors.RuneCyan,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
 
             SettingSectionTitle(text = stringResource(R.string.reader_setting_mode))
             ChipRow {

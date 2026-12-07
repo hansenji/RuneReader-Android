@@ -333,6 +333,7 @@ class ChallengerDataRegressionTest {
             context = context,
             localComicDao = db.localComicDao(),
             readingProgressDao = db.readingProgressDao(),
+            seriesReaderOverrideDao = db.seriesReaderOverrideDao(),
             archiveExtractor = CbzArchiveExtractor(context),
         )
 

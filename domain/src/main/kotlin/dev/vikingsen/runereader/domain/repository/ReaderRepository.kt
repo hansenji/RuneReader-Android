@@ -3,6 +3,7 @@ package dev.vikingsen.runereader.domain.repository
 import dev.vikingsen.runereader.core.model.PageSource
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
 import dev.vikingsen.runereader.core.model.ReadingProgress
+import dev.vikingsen.runereader.core.model.SeriesReaderOverride
 import kotlinx.coroutines.flow.Flow
 
 interface ReaderRepository {
@@ -25,4 +26,16 @@ interface ReaderRepository {
     suspend fun saveProgress(progress: ReadingProgress, immediate: Boolean = false)
 
     suspend fun flushDirtyProgress(): Result<Int>
+
+    suspend fun getSeriesReaderOverride(
+        seriesId: Int? = null,
+        localComicId: Long? = null,
+    ): SeriesReaderOverride?
+
+    suspend fun saveSeriesReaderOverride(override: SeriesReaderOverride)
+
+    suspend fun clearSeriesReaderOverride(
+        seriesId: Int? = null,
+        localComicId: Long? = null,
+    )
 }

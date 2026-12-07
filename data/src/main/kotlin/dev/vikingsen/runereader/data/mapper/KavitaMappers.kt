@@ -6,11 +6,14 @@ import dev.vikingsen.runereader.core.database.entity.LibraryEntity
 import dev.vikingsen.runereader.core.database.entity.LocalComicEntity
 import dev.vikingsen.runereader.core.database.entity.ReadingProgressEntity
 import dev.vikingsen.runereader.core.database.entity.SeriesEntity
+import dev.vikingsen.runereader.core.database.entity.SeriesReaderOverrideEntity
 import dev.vikingsen.runereader.core.database.entity.VolumeEntity
 import dev.vikingsen.runereader.core.model.Chapter
 import dev.vikingsen.runereader.core.model.Collection
 import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.DownloadStatus
+import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.Library
 import dev.vikingsen.runereader.core.model.LibraryType
 import dev.vikingsen.runereader.core.model.LocalComic
@@ -21,6 +24,7 @@ import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.ReadingListItem
 import dev.vikingsen.runereader.core.model.ReadingProgress
 import dev.vikingsen.runereader.core.model.Series
+import dev.vikingsen.runereader.core.model.SeriesReaderOverride
 import dev.vikingsen.runereader.core.model.Volume
 import dev.vikingsen.runereader.core.network.dto.AppUserCollectionDto
 import dev.vikingsen.runereader.core.network.dto.ChapterDto
@@ -301,6 +305,38 @@ internal fun LocalComicEntity.toDomain(currentPage: Int = 0): LocalComic = Local
     createdAtEpochMs = createdAtEpochMs,
     currentPage = currentPage,
 )
+
+internal fun SeriesReaderOverrideEntity.toDomain(): SeriesReaderOverride = SeriesReaderOverride(
+    id = id,
+    seriesId = seriesId,
+    localComicId = localComicId,
+    readerMode = readerModeValue?.let { raw -> runCatching { ReaderMode.valueOf(raw) }.getOrNull() },
+    fitMode = fitModeValue?.let { raw -> runCatching { FitMode.valueOf(raw) }.getOrNull() },
+    doublePageMode = doublePageModeValue?.let { raw -> runCatching { DoublePageMode.valueOf(raw) }.getOrNull() },
+    coverOffsetEnabled = coverOffsetEnabled,
+    updatedAtEpochMs = updatedAtEpochMs,
+)
+
+internal fun SeriesReaderOverride.toEntity(
+    updatedAtOverride: Long = updatedAtEpochMs,
+): SeriesReaderOverrideEntity {
+    val resolvedId = when {
+        id.isNotBlank() -> id
+        seriesId != null -> SeriesReaderOverrideEntity.kavitaKey(seriesId!!)
+        localComicId != null -> SeriesReaderOverrideEntity.localKey(localComicId!!)
+        else -> error("SeriesReaderOverride requires either seriesId or localComicId")
+    }
+    return SeriesReaderOverrideEntity(
+        id = resolvedId,
+        seriesId = seriesId,
+        localComicId = localComicId,
+        readerModeValue = readerMode?.name,
+        fitModeValue = fitMode?.name,
+        doublePageModeValue = doublePageMode?.name,
+        coverOffsetEnabled = coverOffsetEnabled,
+        updatedAtEpochMs = updatedAtOverride,
+    )
+}
 
 internal fun ChapterInfoDto.toDomain(
     chapterId: Int,

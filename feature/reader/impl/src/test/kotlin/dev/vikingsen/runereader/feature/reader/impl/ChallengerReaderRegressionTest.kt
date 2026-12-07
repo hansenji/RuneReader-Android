@@ -265,6 +265,7 @@ class ChallengerReaderRegressionTest {
             ),
         )
         every { readerRepo.observeProgress(any(), any()) } returns flowOf(null)
+        coEvery { readerRepo.getSeriesReaderOverride(any(), any()) } returns null
         coEvery { readerRepo.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
         coEvery { readerRepo.saveProgress(any(), any()) } just runs
         every { offlineRepo.startPrefetch(any(), any()) } just runs
@@ -633,5 +634,55 @@ class ChallengerReaderRegressionTest {
         composeRule.mainClock.advanceTimeBy(2_100L)
         composeRule.waitForIdle()
         assertTrue("Chapter transition banner should auto-dismiss after 2 seconds", dismissed)
+    }
+
+    @Test
+    fun `settings sheet shows Reset action when series overrides exist and invokes callback`() {
+        var resetClicks = 0
+        val state = makeReadingState(
+            readerMode = ReaderMode.RTL,
+            doublePageMode = DoublePageMode.OFF,
+            currentPage = 0,
+            isHudVisible = true,
+        ).copy(
+            isSettingsSheetVisible = true,
+            hasSeriesOverrides = true,
+        )
+
+        composeRule.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                ReaderScreen(
+                    uiState = state,
+                    onBackClick = {},
+                    onRetry = {},
+                    onContainerSizeChanged = { _, _ -> },
+                    onToggleHud = {},
+                    onSetHudVisible = {},
+                    onSetSettingsSheetVisible = {},
+                    onCycleReadingMode = {},
+                    onReaderModeChange = {},
+                    onDoublePageModeChange = {},
+                    onCoverOffsetChange = {},
+                    onFitModeChange = {},
+                    onResetSeriesOverrides = { resetClicks++ },
+                    onBackgroundChange = {},
+                    onVolumeKeysChange = {},
+                    onShowPageCounterChange = {},
+                    onSpreadSelected = {},
+                    onGoToPage = {},
+                    onVerticalVisiblePageChanged = {},
+                    onNextPage = {},
+                    onPreviousPage = {},
+                    onOpenNextChapter = {},
+                    onOpenPreviousChapter = {},
+                    onRequestPage = {},
+                )
+            }
+        }
+
+        val resetLabel = context.getString(R.string.reader_settings_reset_overrides)
+        composeRule.onNodeWithText(resetLabel).assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, resetClicks)
     }
 }

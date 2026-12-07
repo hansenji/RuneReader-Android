@@ -32,6 +32,9 @@
     <string name="reader_release_prev_chapter">Release for previous chapter</string>
 
     <string name="reader_settings_title">Reader Settings</string>
+    <string name="reader_settings_series_override_hint">Layout settings are saved for this series</string>
+    <string name="reader_settings_comic_override_hint">Layout settings are saved for this comic</string>
+    <string name="reader_settings_reset_overrides">Reset</string>
     <string name="reader_setting_mode">Reading Mode</string>
     <string name="reader_mode_ltr">Left to Right</string>
     <string name="reader_mode_rtl">Right to Left</string>

@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import dev.vikingsen.runereader.core.archive.ArchivePageExtractor
 import dev.vikingsen.runereader.core.database.dao.LocalComicDao
 import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
+import dev.vikingsen.runereader.core.database.dao.SeriesReaderOverrideDao
 import dev.vikingsen.runereader.core.database.entity.LocalComicEntity
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.data.mapper.toDomain
@@ -34,6 +35,7 @@ class LocalComicRepositoryImpl(
     private val context: Context,
     private val localComicDao: LocalComicDao,
     private val readingProgressDao: ReadingProgressDao,
+    private val seriesReaderOverrideDao: SeriesReaderOverrideDao,
     private val archiveExtractor: ArchivePageExtractor,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val storageProvider: AppStorageProvider = AndroidAppStorageProvider(context),
@@ -140,6 +142,7 @@ class LocalComicRepositoryImpl(
                 }
             }
             readingProgressDao.deleteByLocalComicId(id)
+            seriesReaderOverrideDao.deleteByLocalComicId(id)
             localComicDao.deleteById(id)
         }
     }

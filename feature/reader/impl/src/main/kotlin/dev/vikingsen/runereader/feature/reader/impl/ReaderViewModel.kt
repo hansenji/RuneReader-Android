@@ -12,6 +12,7 @@ import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ReaderSpread
 import dev.vikingsen.runereader.core.model.ReadingProgress
+import dev.vikingsen.runereader.core.model.SeriesReaderOverride
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
@@ -32,6 +33,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.time.Clock
 
 internal class ReaderViewModel(
@@ -48,17 +51,22 @@ internal class ReaderViewModel(
         val errorMessage: String? = null,
         val chapterInfo: ReaderChapterInfo? = null,
         val currentPage: Int = 0,
+        val basePreferences: AppPreferences = AppPreferences(),
         val settings: ReaderSessionSettings = ReaderSessionSettings(),
+        val seriesOverride: SeriesReaderOverride? = null,
         val isContainerWide: Boolean = false,
         val isHudVisible: Boolean = false,
         val isSettingsSheetVisible: Boolean = false,
         val showChapterTransitionBanner: Boolean = false,
-        val hasUserCustomizedSettings: Boolean = false,
+        val hasUserEditedOverride: Boolean = false,
+        val hasUserEditedSessionPrefs: Boolean = false,
     )
 
     private val internalState = MutableStateFlow(InternalState())
     private val resolvedPages = MutableStateFlow<Map<Int, PageSource>>(emptyMap())
     private val inFlightPages = mutableSetOf<Int>()
+    private val overrideWriteMutex = Mutex()
+    private var lastOverrideWriteJob: Job? = null
     private var loadJob: Job? = null
     private var isTransitioningChapter = false
 
@@ -124,38 +132,47 @@ internal class ReaderViewModel(
     }
 
     fun setReaderMode(mode: ReaderMode) {
-        internalState.update { state ->
-            state.copy(
-                settings = state.settings.copy(readerMode = mode),
-                hasUserCustomizedSettings = true,
-            )
-        }
+        updateSeriesOverride { it.copy(readerMode = mode) }
     }
 
     fun setDoublePageMode(mode: DoublePageMode) {
-        internalState.update { state ->
-            state.copy(
-                settings = state.settings.copy(doublePageMode = mode),
-                hasUserCustomizedSettings = true,
-            )
-        }
+        updateSeriesOverride { it.copy(doublePageMode = mode) }
     }
 
     fun setCoverOffsetEnabled(enabled: Boolean) {
-        internalState.update { state ->
-            state.copy(
-                settings = state.settings.copy(coverOffsetEnabled = enabled),
-                hasUserCustomizedSettings = true,
-            )
-        }
+        updateSeriesOverride { it.copy(coverOffsetEnabled = enabled) }
     }
 
     fun setFitMode(mode: FitMode) {
+        updateSeriesOverride { it.copy(fitMode = mode) }
+    }
+
+    fun resetSeriesOverrides() {
+        var targetToClear: Pair<Int?, Long?>? = null
         internalState.update { state ->
+            val target = resolveOverrideTarget(state.chapterInfo)
+            if (target.first != null || target.second != null) {
+                targetToClear = target
+            }
             state.copy(
-                settings = state.settings.copy(fitMode = mode),
-                hasUserCustomizedSettings = true,
+                seriesOverride = null,
+                hasUserEditedOverride = true,
+                settings = resolveSessionSettings(
+                    prefs = state.basePreferences,
+                    detectedReaderMode = state.chapterInfo?.detectedReaderMode,
+                    override = null,
+                    existingSettings = state.settings,
+                    preserveSessionPrefs = true,
+                ),
             )
+        }
+        targetToClear?.let { (seriesId, localComicId) ->
+            enqueueOverrideWrite {
+                readerRepository.clearSeriesReaderOverride(
+                    seriesId = seriesId,
+                    localComicId = localComicId,
+                )
+            }
         }
     }
 
@@ -163,7 +180,7 @@ internal class ReaderViewModel(
         internalState.update { state ->
             state.copy(
                 settings = state.settings.copy(background = background),
-                hasUserCustomizedSettings = true,
+                hasUserEditedSessionPrefs = true,
             )
         }
     }
@@ -172,7 +189,7 @@ internal class ReaderViewModel(
         internalState.update { state ->
             state.copy(
                 settings = state.settings.copy(screenTimeout = timeout),
-                hasUserCustomizedSettings = true,
+                hasUserEditedSessionPrefs = true,
             )
         }
     }
@@ -181,7 +198,7 @@ internal class ReaderViewModel(
         internalState.update { state ->
             state.copy(
                 settings = state.settings.copy(volumeKeysEnabled = enabled),
-                hasUserCustomizedSettings = true,
+                hasUserEditedSessionPrefs = true,
             )
         }
     }
@@ -190,7 +207,7 @@ internal class ReaderViewModel(
         internalState.update { state ->
             state.copy(
                 settings = state.settings.copy(showPageCounterWhenHudHidden = enabled),
-                hasUserCustomizedSettings = true,
+                hasUserEditedSessionPrefs = true,
             )
         }
     }
@@ -291,6 +308,7 @@ internal class ReaderViewModel(
         if (isTransitioningChapter) return
         isTransitioningChapter = true
         viewModelScope.launch {
+            lastOverrideWriteJob?.join()
             saveProgressInternal(state, immediate = true)
             effectChannel.send(
                 ReaderEffect.OpenChapter(
@@ -315,6 +333,7 @@ internal class ReaderViewModel(
         if (isTransitioningChapter) return
         isTransitioningChapter = true
         viewModelScope.launch {
+            lastOverrideWriteJob?.join()
             saveProgressInternal(state, immediate = true)
             effectChannel.send(
                 ReaderEffect.OpenChapter(
@@ -332,6 +351,7 @@ internal class ReaderViewModel(
     fun navigateBack() {
         val state = internalState.value
         viewModelScope.launch {
+            lastOverrideWriteJob?.join()
             saveProgressInternal(state, immediate = true)
             effectChannel.send(ReaderEffect.NavigateBack)
         }
@@ -340,6 +360,7 @@ internal class ReaderViewModel(
     fun onReaderStop() {
         val state = internalState.value
         viewModelScope.launch {
+            lastOverrideWriteJob?.join()
             saveProgressInternal(state, immediate = true)
         }
     }
@@ -386,11 +407,17 @@ internal class ReaderViewModel(
                 .getOrDefault(AppPreferences())
 
             internalState.update { state ->
-                if (state.hasUserCustomizedSettings) {
-                    state
-                } else {
-                    state.copy(settings = prefs.toSessionSettings())
-                }
+                val resolved = resolveSessionSettings(
+                    prefs = prefs,
+                    detectedReaderMode = state.chapterInfo?.detectedReaderMode,
+                    override = if (state.hasUserEditedOverride) state.seriesOverride else null,
+                    existingSettings = state.settings,
+                    preserveSessionPrefs = state.hasUserEditedSessionPrefs,
+                )
+                state.copy(
+                    basePreferences = prefs,
+                    settings = resolved,
+                )
             }
 
             val result = when (route) {
@@ -433,17 +460,34 @@ internal class ReaderViewModel(
                             (savedProgress?.pageNum ?: 0).coerceIn(0, info.pageCount - 1)
                         }
                     }
-                    val detectedMode = info.detectedReaderMode
+                    val persistedOverride = if (internalState.value.hasUserEditedOverride) {
+                        internalState.value.seriesOverride
+                    } else {
+                        runCatching {
+                            readerRepository.getSeriesReaderOverride(
+                                seriesId = if (info.isLocal) null else info.seriesId.takeIf { it > 0 },
+                                localComicId = info.localComicId,
+                            )
+                        }.getOrNull()
+                    }
                     internalState.update { state ->
-                        val resolvedSettings = if (!state.hasUserCustomizedSettings && detectedMode != null) {
-                            state.settings.copy(readerMode = detectedMode)
+                        val activeOverride = if (state.hasUserEditedOverride) {
+                            state.seriesOverride
                         } else {
-                            state.settings
+                            persistedOverride
                         }
+                        val resolvedSettings = resolveSessionSettings(
+                            prefs = state.basePreferences,
+                            detectedReaderMode = info.detectedReaderMode,
+                            override = activeOverride,
+                            existingSettings = state.settings,
+                            preserveSessionPrefs = state.hasUserEditedSessionPrefs,
+                        )
                         state.copy(
                             isLoading = false,
                             chapterInfo = info,
                             currentPage = startPage,
+                            seriesOverride = activeOverride,
                             settings = resolvedSettings,
                             errorMessage = null,
                             showChapterTransitionBanner = kavitaRoute?.showTransitionBanner == true,
@@ -568,6 +612,7 @@ internal class ReaderViewModel(
             currentPage = clampedPage,
             currentSpreadIndex = spreadIndex,
             settings = settings,
+            hasSeriesOverrides = seriesOverride?.hasAnyOverride == true,
             isDoublePageActive = doubleActive,
             isHudVisible = isHudVisible,
             isSettingsSheetVisible = isSettingsSheetVisible,
@@ -575,6 +620,95 @@ internal class ReaderViewModel(
             showChapterTransitionBanner = showChapterTransitionBanner,
         )
     }
+
+    private fun updateSeriesOverride(
+        transform: (SeriesReaderOverride) -> SeriesReaderOverride,
+    ) {
+        var toPersist: SeriesReaderOverride? = null
+        internalState.update { state ->
+            val (seriesId, localComicId) = resolveOverrideTarget(state.chapterInfo)
+            val overrideId = when {
+                seriesId != null -> "kavita_series_$seriesId"
+                localComicId != null -> "local_$localComicId"
+                else -> ""
+            }
+            val base = state.seriesOverride ?: SeriesReaderOverride(
+                id = overrideId,
+                seriesId = seriesId,
+                localComicId = localComicId,
+            )
+            val updated = transform(base).copy(
+                id = overrideId,
+                seriesId = seriesId,
+                localComicId = localComicId,
+                updatedAtEpochMs = clock(),
+            )
+            if (seriesId != null || localComicId != null) {
+                toPersist = updated
+            }
+            state.copy(
+                seriesOverride = updated,
+                hasUserEditedOverride = true,
+                settings = resolveSessionSettings(
+                    prefs = state.basePreferences,
+                    detectedReaderMode = state.chapterInfo?.detectedReaderMode,
+                    override = updated,
+                    existingSettings = state.settings,
+                    preserveSessionPrefs = true,
+                ),
+            )
+        }
+        toPersist?.let { overrideToSave ->
+            enqueueOverrideWrite {
+                readerRepository.saveSeriesReaderOverride(overrideToSave)
+            }
+        }
+    }
+
+    private fun resolveOverrideTarget(info: ReaderChapterInfo?): Pair<Int?, Long?> = when {
+        info != null && info.isLocal -> null to info.localComicId
+        info != null && info.seriesId > 0 -> info.seriesId to null
+        route is ReaderRoute.LocalComic -> null to route.localComicId
+        route is ReaderRoute.KavitaChapter && route.seriesId > 0 -> route.seriesId to null
+        else -> null to null
+    }
+
+    private fun enqueueOverrideWrite(block: suspend () -> Unit) {
+        val previous = lastOverrideWriteJob
+        lastOverrideWriteJob = viewModelScope.launch {
+            previous?.join()
+            overrideWriteMutex.withLock {
+                try {
+                    block()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // Best-effort persistence; session state remains applied
+                }
+            }
+        }
+    }
+
+    private fun resolveSessionSettings(
+        prefs: AppPreferences,
+        detectedReaderMode: ReaderMode?,
+        override: SeriesReaderOverride?,
+        existingSettings: ReaderSessionSettings,
+        preserveSessionPrefs: Boolean,
+    ): ReaderSessionSettings = ReaderSessionSettings(
+        readerMode = override?.readerMode ?: detectedReaderMode ?: prefs.defaultReaderMode,
+        fitMode = override?.fitMode ?: prefs.defaultFitMode,
+        doublePageMode = override?.doublePageMode ?: prefs.defaultDoublePageMode,
+        coverOffsetEnabled = override?.coverOffsetEnabled ?: prefs.coverOffsetEnabled,
+        background = if (preserveSessionPrefs) existingSettings.background else prefs.readerBackground,
+        screenTimeout = if (preserveSessionPrefs) existingSettings.screenTimeout else prefs.readerScreenTimeout,
+        volumeKeysEnabled = if (preserveSessionPrefs) existingSettings.volumeKeysEnabled else prefs.volumeKeysEnabled,
+        showPageCounterWhenHudHidden = if (preserveSessionPrefs) {
+            existingSettings.showPageCounterWhenHudHidden
+        } else {
+            prefs.showPageCounterWhenHudHidden
+        },
+    )
 
     private fun computeSpreads(
         info: ReaderChapterInfo,
@@ -605,17 +739,6 @@ internal class ReaderViewModel(
             DoublePageMode.OFF -> false
         }
     }
-
-    private fun AppPreferences.toSessionSettings(): ReaderSessionSettings = ReaderSessionSettings(
-        readerMode = defaultReaderMode,
-        fitMode = defaultFitMode,
-        doublePageMode = defaultDoublePageMode,
-        coverOffsetEnabled = coverOffsetEnabled,
-        background = readerBackground,
-        screenTimeout = readerScreenTimeout,
-        volumeKeysEnabled = volumeKeysEnabled,
-        showPageCounterWhenHudHidden = showPageCounterWhenHudHidden,
-    )
 
     companion object {
         private const val PRE_RESOLVE_BEHIND = 2

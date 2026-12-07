@@ -7,7 +7,7 @@ This document captures planned post-v1 enhancements and evolutionary tracks for 
 ## Track 1: v1.1 Hardening & Release Readiness
 
 - [x] **Background Downloads via WorkManager + Foreground Notification** — Persistent Room-backed queue executed by `PinnedDownloadWorker` (`DATA_SYNC` foreground service) with cancel action, process-death resumption, and proportional CBZ streaming progress.
-- [ ] **Persisted Per-Series Reader Overrides** — Persist per-series reading mode, fit mode, cover offset, and double-page settings in Room (and optionally sync with Kavita Reading Profiles) rather than holding `ReaderSessionSettings` only in memory per session.
+- [x] **Persisted Per-Series Reader Overrides** — Room-backed `series_reader_override` table (`MIGRATION_2_3`) persisting per-series (Kavita `seriesId`) and per-local-comic (`localComicId`) reading mode, fit mode, cover offset, and double-page settings with precedence over auto-detection/global defaults, logout/delete cleanup, and one-tap Reset in `ReaderSettingsBottomSheet`. (Optional Kavita Reading Profile write-back remains deferred.)
 - [ ] **Release & Database Migration Safety** — Enable Room `exportSchema = true` with automated schema migration tests, enable R8 (`isMinifyEnabled = true`) for release builds, and verify ProGuard/R8 rules for Ktor, Koin, and `kotlinx.serialization`.
 - [ ] **Optional Download Preferences** — Add a dedicated `downloadsWifiOnly` setting (independent from `prefetchWifiOnly`) and an optional one-time `POST_NOTIFICATIONS` prompt on Android 13+ when starting the first download.
 

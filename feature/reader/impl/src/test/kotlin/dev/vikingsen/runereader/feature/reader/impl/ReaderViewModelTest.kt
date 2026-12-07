@@ -13,6 +13,7 @@ import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ReaderSpread
 import dev.vikingsen.runereader.core.model.ReadingProgress
+import dev.vikingsen.runereader.core.model.SeriesReaderOverride
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
@@ -79,9 +80,13 @@ class ReaderViewModelTest {
     private fun stubDefaults(
         preferences: AppPreferences = AppPreferences(),
         initialProgress: ReadingProgress? = null,
+        initialOverride: SeriesReaderOverride? = null,
     ) {
         every { settingsRepository.observePreferences() } returns flowOf(preferences)
         every { readerRepository.observeProgress(any(), any()) } returns flowOf(initialProgress)
+        coEvery { readerRepository.getSeriesReaderOverride(any(), any()) } returns initialOverride
+        coEvery { readerRepository.saveSeriesReaderOverride(any()) } just runs
+        coEvery { readerRepository.clearSeriesReaderOverride(any(), any()) } just runs
         coEvery { readerRepository.saveProgress(any(), any()) } just runs
         every { offlineRepository.startPrefetch(any(), any()) } just runs
         coEvery { readerRepository.resolvePage(any(), any()) } answers {
@@ -634,6 +639,197 @@ class ReaderViewModelTest {
 
         val state = vm.uiState.value as ReaderUiState.Reading
         assertEquals(ReaderMode.RTL, state.settings.readerMode)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `persisted series override takes precedence over detectedReaderMode and global defaults`() = runTest {
+        val info = kavitaChapterInfo(detectedReaderMode = ReaderMode.RTL)
+        stubDefaults(
+            preferences = AppPreferences(
+                defaultReaderMode = ReaderMode.LTR,
+                defaultFitMode = FitMode.SCREEN,
+                defaultDoublePageMode = DoublePageMode.AUTO,
+                coverOffsetEnabled = true,
+            ),
+            initialOverride = SeriesReaderOverride(
+                id = "kavita_series_10",
+                seriesId = 10,
+                readerMode = ReaderMode.VERTICAL,
+                fitMode = FitMode.WIDTH,
+                doublePageMode = DoublePageMode.OFF,
+                coverOffsetEnabled = false,
+            ),
+        )
+        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        val state = vm.uiState.value as ReaderUiState.Reading
+        assertTrue(state.hasSeriesOverrides)
+        assertEquals(ReaderMode.VERTICAL, state.settings.readerMode)
+        assertEquals(FitMode.WIDTH, state.settings.fitMode)
+        assertEquals(DoublePageMode.OFF, state.settings.doublePageMode)
+        assertFalse(state.settings.coverOffsetEnabled)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `partial series override preserves detectedReaderMode and global defaults for unset fields`() = runTest {
+        val info = kavitaChapterInfo(detectedReaderMode = ReaderMode.RTL)
+        stubDefaults(
+            preferences = AppPreferences(
+                defaultReaderMode = ReaderMode.LTR,
+                defaultFitMode = FitMode.SCREEN,
+                defaultDoublePageMode = DoublePageMode.ALWAYS,
+                coverOffsetEnabled = true,
+            ),
+            initialOverride = SeriesReaderOverride(
+                id = "kavita_series_10",
+                seriesId = 10,
+                fitMode = FitMode.HEIGHT,
+                coverOffsetEnabled = false,
+            ),
+        )
+        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        val state = vm.uiState.value as ReaderUiState.Reading
+        assertTrue(state.hasSeriesOverrides)
+        assertEquals(ReaderMode.RTL, state.settings.readerMode) // from detectedReaderMode
+        assertEquals(FitMode.HEIGHT, state.settings.fitMode) // from override
+        assertEquals(DoublePageMode.ALWAYS, state.settings.doublePageMode) // from global defaults
+        assertFalse(state.settings.coverOffsetEnabled) // from override
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `layout setters persist per-series override while session-only setters do not`() = runTest {
+        val info = kavitaChapterInfo(detectedReaderMode = ReaderMode.LTR)
+        stubDefaults()
+        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+
+        val savedOverrides = mutableListOf<SeriesReaderOverride>()
+        coEvery { readerRepository.saveSeriesReaderOverride(capture(savedOverrides)) } just runs
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        // Session-only preferences must NOT create a series override
+        vm.setBackground(ReaderBackground.DARK_BG)
+        vm.setScreenTimeout(ReaderScreenTimeout.TEN_MINUTES)
+        vm.setVolumeKeysEnabled(true)
+        vm.setShowPageCounterWhenHudHidden(false)
+        advanceUntilIdle()
+
+        assertTrue(savedOverrides.isEmpty())
+        assertFalse((vm.uiState.value as ReaderUiState.Reading).hasSeriesOverrides)
+
+        // Per-series layout overrides persist cumulatively
+        vm.setReaderMode(ReaderMode.RTL)
+        vm.setFitMode(FitMode.WIDTH)
+        vm.setDoublePageMode(DoublePageMode.ALWAYS)
+        vm.setCoverOffsetEnabled(false)
+        advanceUntilIdle()
+
+        assertEquals(4, savedOverrides.size)
+        val latest = savedOverrides.last()
+        assertEquals("kavita_series_10", latest.id)
+        assertEquals(10, latest.seriesId)
+        assertEquals(null, latest.localComicId)
+        assertEquals(ReaderMode.RTL, latest.readerMode)
+        assertEquals(FitMode.WIDTH, latest.fitMode)
+        assertEquals(DoublePageMode.ALWAYS, latest.doublePageMode)
+        assertEquals(false, latest.coverOffsetEnabled)
+        assertEquals(1_700_000_000_000L, latest.updatedAtEpochMs)
+        assertTrue((vm.uiState.value as ReaderUiState.Reading).hasSeriesOverrides)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `resetSeriesOverrides clears persisted override and restores detected and default settings`() = runTest {
+        val info = kavitaChapterInfo(detectedReaderMode = ReaderMode.RTL)
+        stubDefaults(
+            preferences = AppPreferences(
+                defaultReaderMode = ReaderMode.LTR,
+                defaultFitMode = FitMode.SCREEN,
+                defaultDoublePageMode = DoublePageMode.AUTO,
+                coverOffsetEnabled = true,
+            ),
+            initialOverride = SeriesReaderOverride(
+                id = "kavita_series_10",
+                seriesId = 10,
+                readerMode = ReaderMode.VERTICAL,
+                fitMode = FitMode.WIDTH,
+                doublePageMode = DoublePageMode.OFF,
+                coverOffsetEnabled = false,
+            ),
+        )
+        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        vm.setBackground(ReaderBackground.DARK_BG)
+        vm.resetSeriesOverrides()
+        advanceUntilIdle()
+
+        val state = vm.uiState.value as ReaderUiState.Reading
+        assertFalse(state.hasSeriesOverrides)
+        assertEquals(ReaderMode.RTL, state.settings.readerMode)
+        assertEquals(FitMode.SCREEN, state.settings.fitMode)
+        assertEquals(DoublePageMode.AUTO, state.settings.doublePageMode)
+        assertTrue(state.settings.coverOffsetEnabled)
+        assertEquals(ReaderBackground.DARK_BG, state.settings.background)
+        coVerify(exactly = 1) {
+            readerRepository.clearSeriesReaderOverride(seriesId = 10, localComicId = null)
+        }
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `local comic overrides persist and clear keyed by localComicId`() = runTest {
+        val info = localComicInfo(localComicId = 42L)
+        stubDefaults()
+        coEvery { readerRepository.loadLocalComic(42L) } returns Result.success(info)
+
+        val savedSlot = slot<SeriesReaderOverride>()
+        coEvery { readerRepository.saveSeriesReaderOverride(capture(savedSlot)) } just runs
+
+        val vm = createViewModel(ReaderRoute.LocalComic(42L))
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        vm.setFitMode(FitMode.HEIGHT)
+        advanceUntilIdle()
+
+        assertEquals("local_42", savedSlot.captured.id)
+        assertEquals(null, savedSlot.captured.seriesId)
+        assertEquals(42L, savedSlot.captured.localComicId)
+        assertEquals(FitMode.HEIGHT, savedSlot.captured.fitMode)
+
+        vm.resetSeriesOverrides()
+        advanceUntilIdle()
+        coVerify(exactly = 1) {
+            readerRepository.clearSeriesReaderOverride(seriesId = null, localComicId = 42L)
+        }
         collectJob.cancel()
     }
 }

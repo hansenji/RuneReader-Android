@@ -12,7 +12,10 @@ val coreDatabaseModule = module {
             RuneReaderDatabase::class.java,
             RuneReaderDatabase.DATABASE_NAME,
         )
-            .addMigrations(RuneReaderDatabase.MIGRATION_1_2)
+            .addMigrations(
+                RuneReaderDatabase.MIGRATION_1_2,
+                RuneReaderDatabase.MIGRATION_2_3,
+            )
             .build()
     }
     single { get<RuneReaderDatabase>().libraryDao() }
@@ -22,4 +25,5 @@ val coreDatabaseModule = module {
     single { get<RuneReaderDatabase>().readingProgressDao() }
     single { get<RuneReaderDatabase>().offlineCacheDao() }
     single { get<RuneReaderDatabase>().localComicDao() }
+    single { get<RuneReaderDatabase>().seriesReaderOverrideDao() }
 }

@@ -7,6 +7,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import dev.vikingsen.runereader.core.archive.CbzArchiveExtractor
 import dev.vikingsen.runereader.core.database.RuneReaderDatabase
+import dev.vikingsen.runereader.core.database.entity.SeriesReaderOverrideEntity
 import dev.vikingsen.runereader.data.repository.LocalComicRepositoryImpl
 import io.mockk.every
 import io.mockk.spyk
@@ -16,6 +17,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -74,6 +76,7 @@ class LocalComicRepositoryImplTest {
             context = spyContext,
             localComicDao = db.localComicDao(),
             readingProgressDao = db.readingProgressDao(),
+            seriesReaderOverrideDao = db.seriesReaderOverrideDao(),
             archiveExtractor = CbzArchiveExtractor(spyContext),
             clock = { 5_000L },
         )
@@ -94,9 +97,21 @@ class LocalComicRepositoryImplTest {
         assertEquals(1, observed.size)
         assertEquals(imported.id, observed.first().id)
 
-        // Delete removes DB row, copied archive, and cover
+        // Save a reader override for this local comic and ensure delete cleans it up too
+        db.seriesReaderOverrideDao().upsert(
+            SeriesReaderOverrideEntity(
+                id = SeriesReaderOverrideEntity.localKey(imported.id),
+                localComicId = imported.id,
+                readerModeValue = "RTL",
+                updatedAtEpochMs = 5_000L,
+            ),
+        )
+        assertNotNull(db.seriesReaderOverrideDao().getByLocalComicId(imported.id))
+
+        // Delete removes DB row, reader override, copied archive, and cover
         repo.deleteLocalComic(imported.id)
         assertTrue(repo.observeLocalComics().first().isEmpty())
+        assertNull(db.seriesReaderOverrideDao().getByLocalComicId(imported.id))
         assertFalse(File(copiedPath).exists())
         assertFalse(File(imported.coverCachePath!!).exists())
 
@@ -117,6 +132,7 @@ class LocalComicRepositoryImplTest {
             context = context,
             localComicDao = db.localComicDao(),
             readingProgressDao = db.readingProgressDao(),
+            seriesReaderOverrideDao = db.seriesReaderOverrideDao(),
             archiveExtractor = CbzArchiveExtractor(context),
             clock = { 10_000L },
         )

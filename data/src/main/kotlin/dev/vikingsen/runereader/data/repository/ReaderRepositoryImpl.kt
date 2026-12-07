@@ -11,6 +11,7 @@ import dev.vikingsen.runereader.core.database.dao.LocalComicDao
 import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
 import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
 import dev.vikingsen.runereader.core.database.dao.SeriesDao
+import dev.vikingsen.runereader.core.database.dao.SeriesReaderOverrideDao
 import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.LibraryType
 import dev.vikingsen.runereader.core.model.PageDimension
@@ -18,11 +19,13 @@ import dev.vikingsen.runereader.core.model.PageSource
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReadingProgress
+import dev.vikingsen.runereader.core.model.SeriesReaderOverride
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.network.createKavitaJson
 import dev.vikingsen.runereader.core.network.dto.ReadingProfileDto
 import dev.vikingsen.runereader.data.mapper.decodeStringList
 import dev.vikingsen.runereader.data.mapper.toDomain
+import dev.vikingsen.runereader.data.mapper.toEntity
 import dev.vikingsen.runereader.data.sync.ProgressSyncEngine
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
 import dev.vikingsen.runereader.domain.usecase.DetectReadingDirectionUseCase
@@ -51,6 +54,7 @@ class ReaderRepositoryImpl(
     private val offlineCacheDao: OfflineCacheDao,
     private val readingProgressDao: ReadingProgressDao,
     private val localComicDao: LocalComicDao,
+    private val seriesReaderOverrideDao: SeriesReaderOverrideDao,
     private val archiveExtractor: ArchivePageExtractor,
     private val progressSyncEngine: ProgressSyncEngine,
     private val detectReadingDirectionUseCase: DetectReadingDirectionUseCase = DetectReadingDirectionUseCase(),
@@ -291,6 +295,44 @@ class ReaderRepositoryImpl(
 
     override suspend fun flushDirtyProgress(): Result<Int> =
         progressSyncEngine.flushDirtyProgress()
+
+    override suspend fun getSeriesReaderOverride(
+        seriesId: Int?,
+        localComicId: Long?,
+    ): SeriesReaderOverride? = withContext(Dispatchers.IO) {
+        val entity = when {
+            seriesId != null && seriesId > 0 -> seriesReaderOverrideDao.getBySeriesId(seriesId)
+            localComicId != null -> seriesReaderOverrideDao.getByLocalComicId(localComicId)
+            else -> null
+        }
+        entity?.toDomain()?.takeIf { it.hasAnyOverride }
+    }
+
+    override suspend fun saveSeriesReaderOverride(override: SeriesReaderOverride) {
+        withContext(Dispatchers.IO) {
+            if (!override.hasAnyOverride) {
+                clearSeriesReaderOverride(
+                    seriesId = override.seriesId,
+                    localComicId = override.localComicId,
+                )
+                return@withContext
+            }
+            val now = if (override.updatedAtEpochMs > 0L) override.updatedAtEpochMs else clock()
+            seriesReaderOverrideDao.upsert(override.toEntity(updatedAtOverride = now))
+        }
+    }
+
+    override suspend fun clearSeriesReaderOverride(
+        seriesId: Int?,
+        localComicId: Long?,
+    ) {
+        withContext(Dispatchers.IO) {
+            when {
+                seriesId != null && seriesId > 0 -> seriesReaderOverrideDao.deleteBySeriesId(seriesId)
+                localComicId != null -> seriesReaderOverrideDao.deleteByLocalComicId(localComicId)
+            }
+        }
+    }
 
     private suspend fun loadOfflineChapterInfo(
         chapterId: Int,

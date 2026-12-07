@@ -131,6 +131,7 @@ internal fun ReaderRouteScreen(
         onDoublePageModeChange = viewModel::setDoublePageMode,
         onCoverOffsetChange = viewModel::setCoverOffsetEnabled,
         onFitModeChange = viewModel::setFitMode,
+        onResetSeriesOverrides = viewModel::resetSeriesOverrides,
         onBackgroundChange = viewModel::setBackground,
         onScreenTimeoutChange = viewModel::setScreenTimeout,
         onVolumeKeysChange = viewModel::setVolumeKeysEnabled,
@@ -163,6 +164,7 @@ internal fun ReaderScreen(
     onDoublePageModeChange: (DoublePageMode) -> Unit,
     onCoverOffsetChange: (Boolean) -> Unit,
     onFitModeChange: (FitMode) -> Unit,
+    onResetSeriesOverrides: () -> Unit = {},
     onBackgroundChange: (ReaderBackground) -> Unit,
     onScreenTimeoutChange: (ReaderScreenTimeout) -> Unit = {},
     onVolumeKeysChange: (Boolean) -> Unit,
@@ -403,6 +405,8 @@ internal fun ReaderScreen(
                 if (uiState.isSettingsSheetVisible) {
                     ReaderSettingsBottomSheet(
                         settings = uiState.settings,
+                        hasSeriesOverrides = uiState.hasSeriesOverrides,
+                        isLocalComic = uiState.chapterInfo.isLocal,
                         onDismiss = {
                             onSetSettingsSheetVisible(false)
                             hudInteractionTick++
@@ -411,6 +415,7 @@ internal fun ReaderScreen(
                         onDoublePageModeChange = onDoublePageModeChange,
                         onCoverOffsetChange = onCoverOffsetChange,
                         onFitModeChange = onFitModeChange,
+                        onResetSeriesOverrides = onResetSeriesOverrides,
                         onBackgroundChange = onBackgroundChange,
                         onScreenTimeoutChange = onScreenTimeoutChange,
                         onVolumeKeysChange = onVolumeKeysChange,

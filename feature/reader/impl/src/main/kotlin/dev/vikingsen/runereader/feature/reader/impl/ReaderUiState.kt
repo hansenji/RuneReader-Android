@@ -53,6 +53,7 @@ internal sealed interface ReaderUiState {
         val currentPage: Int,
         val currentSpreadIndex: Int,
         val settings: ReaderSessionSettings,
+        val hasSeriesOverrides: Boolean = false,
         val isDoublePageActive: Boolean,
         val isHudVisible: Boolean,
         val isSettingsSheetVisible: Boolean,
