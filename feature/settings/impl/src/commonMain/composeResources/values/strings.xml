@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">Settings</string>
+
+    <string name="settings_section_account">Kavita Account &amp; Server</string>
+    <string name="settings_section_reader_defaults">Reader Defaults</string>
+    <string name="settings_section_offline_storage">Offline &amp; Storage</string>
+    <string name="settings_section_pinned_downloads">Pinned Downloads</string>
+
+    <string name="settings_account_loading">Checking account status…</string>
+    <string name="settings_account_connected">Connected</string>
+    <string name="settings_account_session_expired">Session Expired</string>
+    <string name="settings_account_local_only">Local-Only Mode</string>
+    <string name="settings_account_unauthenticated">Not Connected</string>
+    <string name="settings_account_local_only_desc">Reading local CBZ files from your device. Connect a Kavita server anytime to sync libraries and progress.</string>
+    <string name="settings_account_unauthenticated_desc">No Kavita server is currently connected.</string>
+    <string name="settings_account_server_label">Server</string>
+    <string name="settings_account_username_label">User</string>
+    <string name="settings_account_session_expired_warning">Your session has expired. Re-authenticate to resume syncing and streaming.</string>
+
+    <string name="settings_action_sync_progress">Sync Progress Now</string>
+    <string name="settings_action_syncing">Syncing…</string>
+    <string name="settings_action_reauthenticate">Re-authenticate</string>
+    <string name="settings_action_switch_server">Switch Server</string>
+    <string name="settings_action_disconnect">Disconnect</string>
+    <string name="settings_action_connect_server">Connect Kavita Server</string>
+
+    <string name="settings_disconnect_dialog_title">Disconnect from Kavita?</string>
+    <string name="settings_disconnect_dialog_message">This will sign you out and remove cached Kavita server data and downloaded chapters. Your local CBZ files and their reading progress will be kept.</string>
+    <string name="settings_disconnect_dialog_confirm">Disconnect</string>
+    <string name="settings_disconnect_dialog_cancel">Cancel</string>
+
+    <string name="settings_reader_direction_label">Reading Direction</string>
+    <string name="settings_reader_direction_ltr">LTR</string>
+    <string name="settings_reader_direction_rtl">RTL</string>
+    <string name="settings_reader_direction_vertical">Vertical</string>
+
+    <string name="settings_reader_fit_mode_label">Fit Mode</string>
+    <string name="settings_reader_fit_screen">Screen</string>
+    <string name="settings_reader_fit_width">Width</string>
+    <string name="settings_reader_fit_height">Height</string>
+
+    <string name="settings_reader_double_page_label">Double-Page Spread</string>
+    <string name="settings_reader_double_page_auto">Auto</string>
+    <string name="settings_reader_double_page_always">Always</string>
+    <string name="settings_reader_double_page_off">Off</string>
+
+    <string name="settings_reader_cover_offset_title">Cover Page Offset</string>
+    <string name="settings_reader_cover_offset_subtitle">Keep the first page as a solo cover in double-page mode</string>
+
+    <string name="settings_reader_volume_keys_title">Volume Keys Navigation</string>
+    <string name="settings_reader_volume_keys_subtitle">Use hardware volume buttons to turn pages</string>
+
+    <string name="settings_reader_background_label">Reader Background</string>
+    <string name="settings_reader_background_pure_black">Pure Black</string>
+    <string name="settings_reader_background_dark_bg">Dark Slate</string>
+
+    <string name="settings_reader_screen_timeout_label">Screen Timeout</string>
+    <string name="settings_reader_screen_timeout_system">System</string>
+    <string name="settings_reader_screen_timeout_2m">2 min</string>
+    <string name="settings_reader_screen_timeout_5m">5 min</string>
+    <string name="settings_reader_screen_timeout_10m">10 min</string>
+    <string name="settings_reader_screen_timeout_never">Never</string>
+
+    <string name="settings_reader_page_counter_title">Show Page Counter</string>
+    <string name="settings_reader_page_counter_subtitle">Display a subtle page indicator when the HUD is hidden</string>
+
+    <string name="settings_prefetch_scope_label">Prefetch Scope</string>
+    <string name="settings_prefetch_scope_active_chapter">Active Chapter</string>
+    <string name="settings_prefetch_scope_next_chapter">Next Chapter</string>
+    <string name="settings_prefetch_scope_current_volume">Current Volume</string>
+
+    <string name="settings_prefetch_wifi_only_title">Prefetch on Wi-Fi Only</string>
+    <string name="settings_prefetch_wifi_only_subtitle">Pause background page prefetching on metered networks</string>
+
+    <string name="settings_downloads_wifi_only_title">Download on Wi-Fi Only</string>
+    <string name="settings_downloads_wifi_only_subtitle">Wait for an unmetered Wi-Fi network for pinned offline downloads</string>
+
+    <string name="settings_prefetch_limit_label">Prefetch Cache Limit</string>
+    <string name="settings_prefetch_limit_option">%1$d MB</string>
+    <string name="settings_prefetch_cache_usage">Prefetch cache: %1$s / %2$d MB</string>
+    <string name="settings_action_clear_prefetch_cache">Clear Prefetch Cache</string>
+    <string name="settings_action_clearing_cache">Clearing…</string>
+
+    <plurals name="settings_pinned_total_summary">
+        <item quantity="one">%1$d chapter • %2$s</item>
+        <item quantity="other">%1$d chapters • %2$s</item>
+    </plurals>
+    <string name="settings_pinned_empty">No pinned offline downloads yet.</string>
+    <plurals name="settings_pinned_pages_progress">
+        <item quantity="one">%1$d / %2$d page • %3$s</item>
+        <item quantity="other">%1$d / %2$d pages • %3$s</item>
+    </plurals>
+
+    <string name="settings_download_status_queued">Queued</string>
+    <string name="settings_download_status_downloading">Downloading</string>
+    <string name="settings_download_status_downloaded">Downloaded</string>
+    <string name="settings_download_status_failed">Failed</string>
+    <string name="settings_download_status_not_downloaded">Not Downloaded</string>
+
+    <string name="settings_cd_cancel_download">Cancel download</string>
+    <string name="settings_cd_remove_download">Remove download</string>
+    <string name="settings_cd_account_icon">Account status</string>
+    <string name="settings_cd_warning_icon">Session warning</string>
+    <string name="settings_cd_storage_icon">Offline storage</string>
+
+    <string name="settings_size_bytes">%1$d B</string>
+    <string name="settings_size_kb">%1$s KB</string>
+    <string name="settings_size_mb">%1$s MB</string>
+    <string name="settings_size_gb">%1$s GB</string>
+
+    <plurals name="settings_msg_sync_success_count">
+        <item quantity="one">Synced %1$d pending progress update.</item>
+        <item quantity="other">Synced %1$d pending progress updates.</item>
+    </plurals>
+    <string name="settings_msg_sync_up_to_date">Reading progress is already up to date.</string>
+    <string name="settings_msg_sync_failed">Progress sync failed. Will retry when online.</string>
+    <string name="settings_msg_cache_cleared">Prefetch cache cleared.</string>
+    <string name="settings_msg_pinned_removed">Removed offline download.</string>
+    <string name="settings_msg_download_cancelled">Download cancelled.</string>
+    <string name="settings_msg_disconnected">Disconnected from Kavita server.</string>
+</resources>

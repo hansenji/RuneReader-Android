@@ -1,0 +1,47 @@
+package dev.vikingsen.runereader.coil
+
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
+import coil3.request.crossfade
+import dev.vikingsen.runereader.core.archive.LocalCbzPageFetcherFactory
+import dev.vikingsen.runereader.core.network.coil.KavitaImageFetcher
+import dev.vikingsen.runereader.core.network.coil.KavitaImageKeyer
+import okio.Path
+import org.koin.core.Koin
+
+fun createRuneReaderImageLoader(
+    context: PlatformContext,
+    koin: Koin,
+    diskCacheDir: Path,
+    maxMemoryCacheBytes: Long? = null,
+): ImageLoader {
+    val kavitaImageKeyer: KavitaImageKeyer = koin.get()
+    val kavitaImageFetcherFactory: KavitaImageFetcher.Factory = koin.get()
+    val localCbzPageFetcherFactory: LocalCbzPageFetcherFactory = koin.get()
+
+    return ImageLoader.Builder(context)
+        .components {
+            add(kavitaImageKeyer)
+            add(kavitaImageFetcherFactory)
+            add(localCbzPageFetcherFactory)
+        }
+        .memoryCache {
+            MemoryCache.Builder().apply {
+                if (maxMemoryCacheBytes != null) {
+                    maxSizeBytes(maxMemoryCacheBytes)
+                } else {
+                    maxSizePercent(context, 0.25)
+                }
+            }.build()
+        }
+        .diskCache {
+            DiskCache.Builder()
+                .directory(diskCacheDir)
+                .maxSizeBytes(256L * 1024 * 1024)
+                .build()
+        }
+        .crossfade(true)
+        .build()
+}
