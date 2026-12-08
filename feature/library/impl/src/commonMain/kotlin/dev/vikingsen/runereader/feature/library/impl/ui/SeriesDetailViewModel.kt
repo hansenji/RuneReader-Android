@@ -102,7 +102,7 @@ class SeriesDetailViewModel(
             isLoading = controls.isLoading,
             isRefreshing = controls.isRefreshing,
             detail = mergedDetail,
-            primaryChapter = mergedDetail?.let { resolvePrimaryChapter(it) },
+            primaryChapter = mergedDetail?.resolvePrimaryChapter(),
             isOnline = isOnline,
             hasError = controls.hasError && mergedDetail == null,
             selectedTab = resolvedTab,
@@ -305,22 +305,6 @@ class SeriesDetailViewModel(
         detail.chapters.isNotEmpty() || detail.storylineChapters.isNotEmpty() -> SeriesDetailTab.CHAPTERS
         detail.specials.isNotEmpty() -> SeriesDetailTab.SPECIALS
         else -> SeriesDetailTab.VOLUMES
-    }
-
-    private fun resolvePrimaryChapter(detail: SeriesDetail): Chapter? {
-        val ordered = buildList {
-            detail.volumes.sortedBy { it.number }.forEach { vol ->
-                addAll(vol.chapters.sortedBy { it.minNumber })
-            }
-            addAll(detail.chapters.sortedBy { it.minNumber })
-            addAll(detail.storylineChapters.sortedBy { it.minNumber })
-            addAll(detail.specials.sortedBy { it.minNumber })
-        }.distinctBy { it.id }
-
-        if (ordered.isEmpty()) return null
-        return ordered.firstOrNull { it.pages > 0 && it.pagesRead in 1 until it.pages }
-            ?: ordered.firstOrNull { it.pagesRead == 0 }
-            ?: ordered.firstOrNull()
     }
 
     private data class DetailControlState(

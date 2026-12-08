@@ -36,6 +36,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,10 +45,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +67,7 @@ import dev.vikingsen.runereader.feature.home.impl.components.SeriesComicCard
 internal fun HomeScreen(
     viewModel: HomeViewModel,
     onOpenSeries: (Int) -> Unit,
+    onOpenChapter: (chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
     onOpenLocalComic: (Long) -> Unit,
     onOpenCollection: (collectionId: Int, title: String) -> Unit,
     onOpenReadingList: (readingListId: Int, title: String) -> Unit,
@@ -69,11 +75,30 @@ internal fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is HomeEvent.OpenChapter -> onOpenChapter(
+                    event.chapterId,
+                    event.seriesId,
+                    event.volumeId,
+                    event.libraryId,
+                )
+                HomeEvent.QuickLaunchFailed -> {
+                    snackbarHostState.showSnackbar(getString(Res.string.home_quick_launch_failed))
+                }
+            }
+        }
+    }
 
     HomeScreenContent(
         uiState = uiState,
+        snackbarHostState = snackbarHostState,
         onRefresh = viewModel::refresh,
         onOpenSeries = onOpenSeries,
+        onQuickLaunchSeries = viewModel::quickLaunchSeries,
         onOpenLocalComic = onOpenLocalComic,
         onOpenCollection = onOpenCollection,
         onOpenReadingList = onOpenReadingList,
@@ -93,10 +118,13 @@ internal fun HomeScreenContent(
     onOpenReadingList: (readingListId: Int, title: String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    onQuickLaunchSeries: (Int) -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
@@ -150,6 +178,7 @@ internal fun HomeScreenContent(
                         uiState = uiState,
                         onRefresh = onRefresh,
                         onOpenSeries = onOpenSeries,
+                        onQuickLaunchSeries = onQuickLaunchSeries,
                         onOpenLocalComic = onOpenLocalComic,
                         onOpenCollection = onOpenCollection,
                         onOpenReadingList = onOpenReadingList,
@@ -167,6 +196,7 @@ private fun ConnectedHomeContent(
     uiState: HomeUiState,
     onRefresh: () -> Unit,
     onOpenSeries: (Int) -> Unit,
+    onQuickLaunchSeries: (Int) -> Unit,
     onOpenLocalComic: (Long) -> Unit,
     onOpenCollection: (collectionId: Int, title: String) -> Unit,
     onOpenReadingList: (readingListId: Int, title: String) -> Unit,
@@ -249,6 +279,8 @@ private fun ConnectedHomeContent(
                                         series = series,
                                         isDownloaded = series.id in uiState.downloadedSeriesIds,
                                         onClick = { onOpenSeries(series.id) },
+                                        onQuickLaunch = { onQuickLaunchSeries(series.id) },
+                                        isQuickLaunching = uiState.quickLaunchingSeriesId == series.id,
                                     )
                                 }
                             }
@@ -263,6 +295,8 @@ private fun ConnectedHomeContent(
                                         series = series,
                                         isDownloaded = series.id in uiState.downloadedSeriesIds,
                                         onClick = { onOpenSeries(series.id) },
+                                        onQuickLaunch = { onQuickLaunchSeries(series.id) },
+                                        isQuickLaunching = uiState.quickLaunchingSeriesId == series.id,
                                     )
                                 }
                             }
@@ -277,6 +311,8 @@ private fun ConnectedHomeContent(
                                         series = series,
                                         isDownloaded = series.id in uiState.downloadedSeriesIds,
                                         onClick = { onOpenSeries(series.id) },
+                                        onQuickLaunch = { onQuickLaunchSeries(series.id) },
+                                        isQuickLaunching = uiState.quickLaunchingSeriesId == series.id,
                                     )
                                 }
                             }
@@ -291,6 +327,8 @@ private fun ConnectedHomeContent(
                                         series = series,
                                         isDownloaded = series.id in uiState.downloadedSeriesIds,
                                         onClick = { onOpenSeries(series.id) },
+                                        onQuickLaunch = { onQuickLaunchSeries(series.id) },
+                                        isQuickLaunching = uiState.quickLaunchingSeriesId == series.id,
                                     )
                                 }
                             }

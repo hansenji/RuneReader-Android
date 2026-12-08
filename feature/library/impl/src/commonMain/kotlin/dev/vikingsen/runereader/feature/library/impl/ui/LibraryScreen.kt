@@ -5,6 +5,7 @@ import dev.vikingsen.runereader.feature.library.impl.resources.*
 import dev.vikingsen.runereader.feature.library.impl.ui.components.rememberCbzFilePicker
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -78,6 +80,10 @@ import androidx.compose.ui.draw.clip
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,6 +111,7 @@ import okio.Path.Companion.toPath
 fun LibraryScreen(
     viewModel: LibraryViewModel,
     onOpenSeries: (Int) -> Unit,
+    onOpenChapter: (chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
     onOpenLocalComic: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -124,12 +131,23 @@ fun LibraryScreen(
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
-            val message = when (event) {
-                is LibraryEvent.ImportSuccess -> getString(Res.string.library_import_success, event.title)
-                LibraryEvent.ImportFailed -> getString(Res.string.library_import_failed)
-                LibraryEvent.ActionFailed -> getString(Res.string.action_failed)
+            when (event) {
+                is LibraryEvent.OpenChapter -> onOpenChapter(
+                    event.chapterId,
+                    event.seriesId,
+                    event.volumeId,
+                    event.libraryId,
+                )
+                is LibraryEvent.ImportSuccess -> {
+                    snackbarHostState.showSnackbar(getString(Res.string.library_import_success, event.title))
+                }
+                LibraryEvent.ImportFailed -> {
+                    snackbarHostState.showSnackbar(getString(Res.string.library_import_failed))
+                }
+                LibraryEvent.ActionFailed -> {
+                    snackbarHostState.showSnackbar(getString(Res.string.action_failed))
+                }
             }
-            snackbarHostState.showSnackbar(message)
         }
     }
 
@@ -149,6 +167,7 @@ fun LibraryScreen(
         },
         onImportCbzClick = launchCbzPicker,
         onOpenSeries = onOpenSeries,
+        onQuickLaunchSeries = viewModel::quickLaunchSeries,
         onOpenLocalComic = onOpenLocalComic,
         onOpenSettings = onOpenSettings,
         onToggleWantToRead = viewModel::toggleWantToRead,
@@ -187,6 +206,7 @@ internal fun LibraryContent(
     onResetSeriesProgress: (Int) -> Unit,
     onDeleteLocalComic: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onQuickLaunchSeries: (Int) -> Unit = {},
 ) {
     var sheetSeries by remember { mutableStateOf<Series?>(null) }
     var sheetLocalComic by remember { mutableStateOf<LocalComic?>(null) }
@@ -282,8 +302,10 @@ internal fun LibraryContent(
                         KavitaSeriesGrid(
                             pagedSeries = pagedSeries,
                             isRefreshing = uiState.isRefreshing,
+                            quickLaunchingSeriesId = uiState.quickLaunchingSeriesId,
                             onRefresh = onRefresh,
                             onSeriesClick = onOpenSeries,
+                            onQuickLaunchSeries = onQuickLaunchSeries,
                             onSeriesLongClick = { sheetSeries = it },
                         )
                     }
@@ -293,10 +315,12 @@ internal fun LibraryContent(
                         localComics = uiState.localComics,
                         downloadedSeries = uiState.downloadedSeries,
                         isImporting = uiState.isImporting,
+                        quickLaunchingSeriesId = uiState.quickLaunchingSeriesId,
                         onImportCbzClick = onImportCbzClick,
                         onOpenLocalComic = onOpenLocalComic,
                         onLocalComicLongClick = { sheetLocalComic = it },
                         onOpenSeries = onOpenSeries,
+                        onQuickLaunchSeries = onQuickLaunchSeries,
                         onDownloadedGroupLongClick = { sheetDownloadedGroup = it },
                     )
                 }
@@ -688,8 +712,10 @@ private fun SearchSortFilterBar(
 private fun KavitaSeriesGrid(
     pagedSeries: LazyPagingItems<Series>,
     isRefreshing: Boolean,
+    quickLaunchingSeriesId: Int?,
     onRefresh: () -> Unit,
     onSeriesClick: (Int) -> Unit,
+    onQuickLaunchSeries: (Int) -> Unit,
     onSeriesLongClick: (Series) -> Unit,
 ) {
     val refreshState = pagedSeries.loadState.refresh
@@ -756,6 +782,8 @@ private fun KavitaSeriesGrid(
                                 format = series.format,
                                 onClick = { onSeriesClick(series.id) },
                                 onLongClick = { onSeriesLongClick(series) },
+                                onQuickLaunch = { onQuickLaunchSeries(series.id) },
+                                isQuickLaunching = quickLaunchingSeriesId == series.id,
                             )
                         }
                     }
@@ -786,10 +814,12 @@ private fun LocalAndDownloadsView(
     localComics: List<LocalComic>,
     downloadedSeries: List<DownloadedSeriesGroup>,
     isImporting: Boolean,
+    quickLaunchingSeriesId: Int?,
     onImportCbzClick: () -> Unit,
     onOpenLocalComic: (Long) -> Unit,
     onLocalComicLongClick: (LocalComic) -> Unit,
     onOpenSeries: (Int) -> Unit,
+    onQuickLaunchSeries: (Int) -> Unit,
     onDownloadedGroupLongClick: (DownloadedSeriesGroup) -> Unit,
 ) {
     if (localComics.isEmpty() && downloadedSeries.isEmpty() && !isImporting) {
@@ -879,6 +909,8 @@ private fun LocalAndDownloadsView(
                 DownloadedSeriesRow(
                     group = group,
                     onClick = { onOpenSeries(group.seriesId) },
+                    onQuickLaunch = { onQuickLaunchSeries(group.seriesId) },
+                    isQuickLaunching = quickLaunchingSeriesId == group.seriesId,
                     onLongClick = { onDownloadedGroupLongClick(group) },
                 )
             }
@@ -891,6 +923,8 @@ private fun LocalAndDownloadsView(
 private fun DownloadedSeriesRow(
     group: DownloadedSeriesGroup,
     onClick: () -> Unit,
+    onQuickLaunch: () -> Unit,
+    isQuickLaunching: Boolean,
     onLongClick: () -> Unit,
 ) {
     Surface(
@@ -965,6 +999,45 @@ private fun DownloadedSeriesRow(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 else -> Unit
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            val quickLaunchCd = stringResource(Res.string.library_quick_launch_cd, group.seriesName)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .semantics {
+                        contentDescription = quickLaunchCd
+                        role = Role.Button
+                    }
+                    .clickable(
+                        enabled = !isQuickLaunching,
+                        onClick = onQuickLaunch,
+                    ),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (isQuickLaunching) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

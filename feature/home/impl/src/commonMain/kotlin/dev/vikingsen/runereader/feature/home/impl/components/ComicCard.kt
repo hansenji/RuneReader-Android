@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +41,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +69,8 @@ internal fun SeriesComicCard(
     series: Series,
     isDownloaded: Boolean,
     onClick: () -> Unit,
+    onQuickLaunch: (() -> Unit)? = null,
+    isQuickLaunching: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val totalPages = series.pages
@@ -99,6 +107,8 @@ internal fun SeriesComicCard(
         progressFraction = progressFraction,
         formatBadgeText = formatLabel,
         onClick = onClick,
+        onQuickLaunch = if (series.format.isComicReadable) onQuickLaunch else null,
+        isQuickLaunching = isQuickLaunching,
         modifier = modifier,
     )
 }
@@ -188,6 +198,8 @@ internal fun ComicCard(
     progressFraction: Float?,
     formatBadgeText: String?,
     onClick: () -> Unit,
+    onQuickLaunch: (() -> Unit)? = null,
+    isQuickLaunching: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val cardShape = RoundedCornerShape(16.dp)
@@ -275,7 +287,52 @@ internal fun ComicCard(
                 }
             }
 
-            if (formatBadgeText != null) {
+            if (onQuickLaunch != null) {
+                val quickLaunchCd = stringResource(Res.string.card_quick_launch_cd, title)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            end = 2.dp,
+                            bottom = if (progressFraction != null) 6.dp else 2.dp,
+                        )
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .semantics {
+                            contentDescription = quickLaunchCd
+                            role = Role.Button
+                        }
+                        .clickable(
+                            enabled = !isQuickLaunching,
+                            onClick = onQuickLaunch,
+                        ),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (isQuickLaunching) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (formatBadgeText != null) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = FormatBadgeScrim,

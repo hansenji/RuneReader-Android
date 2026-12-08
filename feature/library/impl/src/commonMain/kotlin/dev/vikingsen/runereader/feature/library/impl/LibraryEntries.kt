@@ -31,6 +31,7 @@ fun EntryProviderScope<NavKey>.libraryEntries(
         LibraryScreen(
             viewModel = viewModel,
             onOpenSeries = onOpenSeries,
+            onOpenChapter = onOpenChapter,
             onOpenLocalComic = onOpenLocalComic,
             onOpenSettings = onOpenSettings,
         )

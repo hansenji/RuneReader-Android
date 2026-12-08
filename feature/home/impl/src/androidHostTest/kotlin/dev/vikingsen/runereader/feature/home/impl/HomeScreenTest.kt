@@ -5,6 +5,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -16,6 +17,7 @@ import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.Series
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -155,5 +157,53 @@ class HomeScreenTest {
 
         composeRule.onNodeWithText("Local Issue").performClick()
         assertEquals(7L, openedLocalId)
+    }
+
+    @Test
+    fun `quick launch button invokes onQuickLaunchSeries without opening details and hides for EPUB`() {
+        var openedSeriesId: Int? = null
+        var quickLaunchedSeriesId: Int? = null
+
+        val uiState = HomeUiState(
+            authState = AuthState.Authenticated("https://kavita.example.com", "reader"),
+            onDeck = listOf(
+                Series(
+                    id = 1,
+                    libraryId = 1,
+                    name = "Saga",
+                    format = ContentFormat.ARCHIVE,
+                    pages = 100,
+                    pagesRead = 50,
+                ),
+                Series(
+                    id = 2,
+                    libraryId = 1,
+                    name = "Novel Book",
+                    format = ContentFormat.EPUB,
+                    pages = 200,
+                    pagesRead = 0,
+                ),
+            ),
+        )
+
+        composeRule.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                HomeScreenContent(
+                    uiState = uiState,
+                    onRefresh = {},
+                    onOpenSeries = { openedSeriesId = it },
+                    onQuickLaunchSeries = { quickLaunchedSeriesId = it },
+                    onOpenLocalComic = {},
+                    onOpenCollection = { _, _ -> },
+                    onOpenReadingList = { _, _ -> },
+                    onOpenSettings = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Quick read Saga").assertIsDisplayed().performClick()
+        assertEquals(1, quickLaunchedSeriesId)
+        assertNull(openedSeriesId)
+        composeRule.onNodeWithContentDescription("Quick read Novel Book").assertDoesNotExist()
     }
 }

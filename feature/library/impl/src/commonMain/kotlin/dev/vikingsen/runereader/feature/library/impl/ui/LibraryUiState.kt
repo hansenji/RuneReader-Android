@@ -38,6 +38,7 @@ data class LibraryUiState(
     val isOnline: Boolean = true,
     val isRefreshing: Boolean = false,
     val isImporting: Boolean = false,
+    val quickLaunchingSeriesId: Int? = null,
 ) {
     val showConnectServerPrompt: Boolean
         get() = authState is AuthState.LocalOnly || authState is AuthState.Unauthenticated
@@ -47,6 +48,12 @@ data class LibraryUiState(
 }
 
 sealed interface LibraryEvent {
+    data class OpenChapter(
+        val chapterId: Int,
+        val seriesId: Int,
+        val volumeId: Int,
+        val libraryId: Int,
+    ) : LibraryEvent
     data class ImportSuccess(val title: String) : LibraryEvent
     data object ImportFailed : LibraryEvent
     data object ActionFailed : LibraryEvent

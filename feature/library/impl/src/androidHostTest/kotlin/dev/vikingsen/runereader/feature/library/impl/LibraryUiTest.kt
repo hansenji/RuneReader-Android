@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -15,6 +16,7 @@ import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.core.model.Volume
 import dev.vikingsen.runereader.domain.model.SeriesDetail
+import dev.vikingsen.runereader.feature.library.impl.ui.DownloadedSeriesGroup
 import dev.vikingsen.runereader.feature.library.impl.ui.LibraryContent
 import dev.vikingsen.runereader.feature.library.impl.ui.LibrarySegment
 import dev.vikingsen.runereader.feature.library.impl.ui.LibraryUiState
@@ -22,6 +24,9 @@ import dev.vikingsen.runereader.feature.library.impl.ui.SeriesDetailContent
 import dev.vikingsen.runereader.feature.library.impl.ui.SeriesDetailTab
 import dev.vikingsen.runereader.feature.library.impl.ui.SeriesDetailUiState
 import dev.vikingsen.runereader.feature.library.impl.ui.components.ComicCard
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -230,5 +235,84 @@ class LibraryUiTest {
         assertTrue(openSettingsClicked)
         composeRule.onNodeWithText("Import CBZ").performClick()
         assertTrue(importClicked)
+    }
+
+    @Test
+    fun comicCard_quickLaunchInvokesCallbackWithoutTriggeringCardClick() {
+        var cardClicked = false
+        var quickLaunched = false
+
+        composeRule.setContent {
+            MaterialTheme {
+                ComicCard(
+                    title = "Saga",
+                    subtitle = "Comics",
+                    coverModel = null,
+                    pages = 100,
+                    pagesRead = 40,
+                    downloadStatus = DownloadStatus.NOT_DOWNLOADED,
+                    format = ContentFormat.ARCHIVE,
+                    onClick = { cardClicked = true },
+                    onLongClick = {},
+                    onQuickLaunch = { quickLaunched = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Quick read Saga").assertIsDisplayed().performClick()
+        assertTrue(quickLaunched)
+        assertFalse(cardClicked)
+    }
+
+    @Test
+    fun libraryScreen_downloadedSeriesRow_supportsQuickLaunch() {
+        var openedSeriesId: Int? = null
+        var quickLaunchedSeriesId: Int? = null
+        val uiState = LibraryUiState(
+            authState = AuthState.Authenticated("https://example.com", "reader"),
+            selectedSegment = LibrarySegment.LOCAL_DOWNLOADS,
+            downloadedSeries = listOf(
+                DownloadedSeriesGroup(
+                    seriesId = 55,
+                    seriesName = "Monstress",
+                    totalChapters = 3,
+                    downloadedChapters = 3,
+                    totalBytes = 10L * 1024L * 1024L,
+                    status = DownloadStatus.DOWNLOADED,
+                ),
+            ),
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                LibraryContent(
+                    uiState = uiState,
+                    pagedSeries = null,
+                    snackbarHostState = SnackbarHostState(),
+                    onSelectLibrary = {},
+                    onSelectLocalDownloads = {},
+                    onSearchQueryChange = {},
+                    onSortFieldChange = {},
+                    onToggleSortAscending = {},
+                    onReadFilterChange = {},
+                    onRefresh = {},
+                    onImportCbzClick = {},
+                    onOpenSeries = { openedSeriesId = it },
+                    onQuickLaunchSeries = { quickLaunchedSeriesId = it },
+                    onOpenLocalComic = {},
+                    onOpenSettings = {},
+                    onToggleWantToRead = {},
+                    onMarkSeriesRead = { _, _ -> },
+                    onDownloadSeries = {},
+                    onRemoveSeriesDownload = {},
+                    onResetSeriesProgress = {},
+                    onDeleteLocalComic = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Quick read Monstress").assertIsDisplayed().performClick()
+        assertEquals(55, quickLaunchedSeriesId)
+        assertNull(openedSeriesId)
     }
 }

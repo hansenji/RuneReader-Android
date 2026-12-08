@@ -15,9 +15,12 @@ import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -35,7 +38,11 @@ class HomeViewModel(
 ) : ViewModel() {
 
     private val contentState = MutableStateFlow(HomeContentState())
+    private val quickLaunchingSeriesIdFlow = MutableStateFlow<Int?>(null)
     private var activeLoadJob: Job? = null
+
+    private val _events = MutableSharedFlow<HomeEvent>(extraBufferCapacity = 8)
+    val events: SharedFlow<HomeEvent> = _events.asSharedFlow()
 
     val uiState: StateFlow<HomeUiState> = combine(
         authRepository.authState,
@@ -65,6 +72,8 @@ class HomeViewModel(
             localComics = localComics,
             downloadedSeriesIds = downloadedSeriesIds,
         )
+    }.combine(quickLaunchingSeriesIdFlow) { state, launchingId ->
+        state.copy(quickLaunchingSeriesId = launchingId)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -117,6 +126,36 @@ class HomeViewModel(
             return
         }
         launchLoad(isRefresh = true)
+    }
+
+    fun quickLaunchSeries(seriesId: Int) {
+        if (quickLaunchingSeriesIdFlow.value != null) return
+        viewModelScope.launch {
+            quickLaunchingSeriesIdFlow.value = seriesId
+            try {
+                libraryRepository.getSeriesDetail(seriesId)
+                    .onSuccess { detail ->
+                        val chapter = detail.resolvePrimaryChapter()
+                        if (chapter != null) {
+                            _events.emit(
+                                HomeEvent.OpenChapter(
+                                    chapterId = chapter.id,
+                                    seriesId = detail.series.id,
+                                    volumeId = chapter.volumeId,
+                                    libraryId = detail.series.libraryId,
+                                ),
+                            )
+                        } else {
+                            _events.emit(HomeEvent.QuickLaunchFailed)
+                        }
+                    }
+                    .onFailure {
+                        _events.emit(HomeEvent.QuickLaunchFailed)
+                    }
+            } finally {
+                quickLaunchingSeriesIdFlow.value = null
+            }
+        }
     }
 
     private fun launchLoad(isRefresh: Boolean) {
