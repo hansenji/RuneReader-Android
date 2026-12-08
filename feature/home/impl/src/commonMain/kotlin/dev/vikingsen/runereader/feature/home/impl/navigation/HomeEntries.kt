@@ -7,7 +7,6 @@ import dev.vikingsen.runereader.feature.home.impl.HomeScreen
 import dev.vikingsen.runereader.feature.home.impl.HomeViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
-@Suppress("UNUSED_PARAMETER")
 fun EntryProviderScope<NavKey>.homeEntries(
     onOpenSeries: (Int) -> Unit,
     onOpenChapter: (chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
@@ -21,6 +20,7 @@ fun EntryProviderScope<NavKey>.homeEntries(
         HomeScreen(
             viewModel = viewModel,
             onOpenSeries = onOpenSeries,
+            onOpenChapter = onOpenChapter,
             onOpenLocalComic = onOpenLocalComic,
             onOpenCollection = onOpenCollection,
             onOpenReadingList = onOpenReadingList,

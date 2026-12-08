@@ -55,6 +55,7 @@ class LibraryViewModel(
     private val readFilterFlow = MutableStateFlow(ReadStatusFilter.ALL)
     private val isRefreshingFlow = MutableStateFlow(false)
     private val isImportingFlow = MutableStateFlow(false)
+    private val quickLaunchingSeriesIdFlow = MutableStateFlow<Int?>(null)
 
     private val _events = MutableSharedFlow<LibraryEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<LibraryEvent> = _events.asSharedFlow()
@@ -168,6 +169,8 @@ class LibraryViewModel(
             isRefreshing = isRefreshing,
             isImporting = isImporting,
         )
+    }.combine(quickLaunchingSeriesIdFlow) { state, launchingId ->
+        state.copy(quickLaunchingSeriesId = launchingId)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -350,6 +353,36 @@ class LibraryViewModel(
         viewModelScope.launch {
             libraryRepository.resetProgress(seriesId = seriesId)
                 .onFailure { _events.emit(LibraryEvent.ActionFailed) }
+        }
+    }
+
+    fun quickLaunchSeries(seriesId: Int) {
+        if (quickLaunchingSeriesIdFlow.value != null) return
+        viewModelScope.launch {
+            quickLaunchingSeriesIdFlow.value = seriesId
+            try {
+                libraryRepository.getSeriesDetail(seriesId)
+                    .onSuccess { detail ->
+                        val chapter = detail.resolvePrimaryChapter()
+                        if (chapter != null) {
+                            _events.emit(
+                                LibraryEvent.OpenChapter(
+                                    chapterId = chapter.id,
+                                    seriesId = detail.series.id,
+                                    volumeId = chapter.volumeId,
+                                    libraryId = detail.series.libraryId,
+                                ),
+                            )
+                        } else {
+                            _events.emit(LibraryEvent.ActionFailed)
+                        }
+                    }
+                    .onFailure {
+                        _events.emit(LibraryEvent.ActionFailed)
+                    }
+            } finally {
+                quickLaunchingSeriesIdFlow.value = null
+            }
         }
     }
 

@@ -31,4 +31,6 @@
     <string name="card_page_of_total">Page %1$d / %2$d</string>
     <string name="card_collection_series_count">%1$d series</string>
     <string name="card_reading_list_item_count">%1$d items</string>
+    <string name="card_quick_launch_cd">Quick read %1$s</string>
+    <string name="home_quick_launch_failed">Could not open comic.</string>
 </resources>

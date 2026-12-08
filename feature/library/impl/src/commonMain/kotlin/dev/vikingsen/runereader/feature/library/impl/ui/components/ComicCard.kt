@@ -4,6 +4,7 @@ import dev.vikingsen.runereader.feature.library.impl.resources.*
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,6 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +59,8 @@ fun ComicCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
     format: ContentFormat = ContentFormat.ARCHIVE,
+    onQuickLaunch: (() -> Unit)? = null,
+    isQuickLaunching: Boolean = false,
 ) {
     val isCompleted = pages > 0 && pagesRead >= pages
     val isInProgress = pages > 0 && pagesRead in 1 until pages
@@ -169,7 +177,52 @@ fun ComicCard(
                     ContentFormat.PDF -> stringResource(Res.string.library_format_pdf)
                     else -> null
                 }
-                if (formatLabel != null) {
+                if (onQuickLaunch != null && format.isComicReadable) {
+                    val quickLaunchCd = stringResource(Res.string.library_quick_launch_cd, title)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(
+                                end = 2.dp,
+                                bottom = if (isInProgress) 6.dp else 2.dp,
+                            )
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .semantics {
+                                contentDescription = quickLaunchCd
+                                role = Role.Button
+                            }
+                            .clickable(
+                                enabled = !isQuickLaunching,
+                                onClick = onQuickLaunch,
+                            ),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (isQuickLaunching) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else if (formatLabel != null) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)

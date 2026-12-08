@@ -57,6 +57,7 @@
     <string name="library_downloading_cd">Downloading</string>
     <string name="library_more_actions_cd">More actions</string>
     <string name="library_back_cd">Navigate back</string>
+    <string name="library_quick_launch_cd">Quick read %1$s</string>
 
     <string name="series_detail_continue_reading">Continue Reading</string>
     <string name="series_detail_read">Read</string>

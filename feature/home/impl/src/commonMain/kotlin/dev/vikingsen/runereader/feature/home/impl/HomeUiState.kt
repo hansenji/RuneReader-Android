@@ -22,6 +22,7 @@ data class HomeUiState(
     val collections: List<Collection> = emptyList(),
     val localComics: List<LocalComic> = emptyList(),
     val downloadedSeriesIds: Set<Int> = emptySet(),
+    val quickLaunchingSeriesId: Int? = null,
 ) {
     val isLocalOnly: Boolean
         get() = authState is AuthState.LocalOnly
@@ -42,4 +43,15 @@ data class HomeUiState(
 
     val hasAnyContent: Boolean
         get() = hasAnyKavitaSection || localComics.isNotEmpty()
+}
+
+sealed interface HomeEvent {
+    data class OpenChapter(
+        val chapterId: Int,
+        val seriesId: Int,
+        val volumeId: Int,
+        val libraryId: Int,
+    ) : HomeEvent
+
+    data object QuickLaunchFailed : HomeEvent
 }
