@@ -198,4 +198,116 @@ class LibraryRepositoryImplTest {
         assertEquals("New Series", insertedNew.name)
         assertEquals(1, insertedNew.sortIndex)
     }
+
+    @Test
+    fun `resolveQuickLaunchTarget uses local Room cache before hitting network`() = runTest {
+        db.seriesDao().upsert(
+            SeriesEntity(
+                id = 50,
+                libraryId = 3,
+                libraryName = "Manga",
+                name = "Cached Series",
+                localizedName = "",
+                sortName = "cached series",
+                summary = "",
+                formatValue = ContentFormat.ARCHIVE.kavitaValue,
+                pages = 60,
+                pagesRead = 25,
+                minNumber = 1f,
+                maxNumber = 2f,
+                publicationStatus = 0,
+                genresJson = "[]",
+                tagsJson = "[]",
+                writersJson = "[]",
+                isWantToRead = false,
+                lastModifiedEpochMs = 0L,
+                sortIndex = 0,
+            ),
+        )
+        db.chapterDao().upsertAll(
+            listOf(
+                dev.vikingsen.runereader.core.database.entity.ChapterEntity(
+                    id = 501,
+                    volumeId = 500,
+                    seriesId = 50,
+                    number = "1",
+                    minNumber = 1f,
+                    maxNumber = 1f,
+                    range = "1",
+                    title = "Ch 1",
+                    pages = 30,
+                    pagesRead = 30,
+                    isSpecial = false,
+                    fileCount = 1,
+                    lastReadingProgressUtcEpochMs = 0L,
+                ),
+                dev.vikingsen.runereader.core.database.entity.ChapterEntity(
+                    id = 502,
+                    volumeId = 500,
+                    seriesId = 50,
+                    number = "2",
+                    minNumber = 2f,
+                    maxNumber = 2f,
+                    range = "2",
+                    title = "Ch 2",
+                    pages = 30,
+                    pagesRead = 10,
+                    isSpecial = false,
+                    fileCount = 1,
+                    lastReadingProgressUtcEpochMs = 0L,
+                ),
+            ),
+        )
+
+        val target = repo.resolveQuickLaunchTarget(50).getOrThrow()!!
+        assertEquals(502, target.chapterId)
+        assertEquals(50, target.seriesId)
+        assertEquals(500, target.volumeId)
+        assertEquals(3, target.libraryId)
+        io.mockk.coVerify(exactly = 0) { remoteDataSource.getContinuePoint(any()) }
+        io.mockk.coVerify(exactly = 0) { remoteDataSource.getSeriesDetail(any()) }
+    }
+
+    @Test
+    fun `resolveQuickLaunchTarget uses lightweight continue-point when not cached locally`() = runTest {
+        db.seriesDao().upsert(
+            SeriesEntity(
+                id = 60,
+                libraryId = 4,
+                libraryName = "Comics",
+                name = "Uncached Series",
+                localizedName = "",
+                sortName = "uncached series",
+                summary = "",
+                formatValue = ContentFormat.ARCHIVE.kavitaValue,
+                pages = 40,
+                pagesRead = 0,
+                minNumber = 1f,
+                maxNumber = 1f,
+                publicationStatus = 0,
+                genresJson = "[]",
+                tagsJson = "[]",
+                writersJson = "[]",
+                isWantToRead = false,
+                lastModifiedEpochMs = 0L,
+                sortIndex = 0,
+            ),
+        )
+        coEvery { remoteDataSource.getContinuePoint(60) } returns ChapterDto(
+            id = 601,
+            volumeId = 600,
+            number = "1",
+            title = "Ch 1",
+            pages = 20,
+            pagesRead = 0,
+        )
+
+        val target = repo.resolveQuickLaunchTarget(60).getOrThrow()!!
+        assertEquals(601, target.chapterId)
+        assertEquals(60, target.seriesId)
+        assertEquals(600, target.volumeId)
+        assertEquals(4, target.libraryId)
+        io.mockk.coVerify(exactly = 1) { remoteDataSource.getContinuePoint(60) }
+        io.mockk.coVerify(exactly = 0) { remoteDataSource.getSeriesDetail(any()) }
+    }
 }

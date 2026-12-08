@@ -35,9 +35,12 @@ import dev.vikingsen.runereader.data.mapper.parseKavitaIsoEpochMs
 import dev.vikingsen.runereader.data.mapper.toDomain
 import dev.vikingsen.runereader.data.mapper.toDownloadStatus
 import dev.vikingsen.runereader.data.mapper.toEntity
+import dev.vikingsen.runereader.domain.model.QuickLaunchTarget
 import dev.vikingsen.runereader.domain.model.SeriesDetail
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -185,9 +188,14 @@ class LibraryRepositoryImpl(
 
     override suspend fun getSeriesDetail(seriesId: Int): Result<SeriesDetail> =
         try {
-            val seriesDto = remoteDataSource.getSeries(seriesId)
-            val metadataDto = runCatching { remoteDataSource.getSeriesMetadata(seriesId) }.getOrNull()
-            val detailDto = remoteDataSource.getSeriesDetail(seriesId)
+            val (seriesDto, metadataDto, detailDto) = coroutineScope {
+                val seriesDeferred = async { remoteDataSource.getSeries(seriesId) }
+                val metadataDeferred = async {
+                    runCatching { remoteDataSource.getSeriesMetadata(seriesId) }.getOrNull()
+                }
+                val detailDeferred = async { remoteDataSource.getSeriesDetail(seriesId) }
+                Triple(seriesDeferred.await(), metadataDeferred.await(), detailDeferred.await())
+            }
 
             val existingSeries = seriesDao.getById(seriesId)
             val seriesEntity = seriesDto.toEntity(
@@ -271,6 +279,51 @@ class LibraryRepositoryImpl(
         } catch (t: Throwable) {
             buildOfflineSeriesDetail(seriesId)?.let { Result.success(it) } ?: Result.failure(t)
         }
+
+    override suspend fun resolveQuickLaunchTarget(seriesId: Int): Result<QuickLaunchTarget?> {
+        val localDetail = buildOfflineSeriesDetail(seriesId)
+        val localChapter = localDetail?.resolvePrimaryChapter()
+        if (localDetail != null && localChapter != null) {
+            return Result.success(
+                QuickLaunchTarget(
+                    chapterId = localChapter.id,
+                    seriesId = localDetail.series.id,
+                    volumeId = localChapter.volumeId,
+                    libraryId = localDetail.series.libraryId,
+                ),
+            )
+        }
+
+        val continuePoint = try {
+            remoteDataSource.getContinuePoint(seriesId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+        if (continuePoint != null && continuePoint.id > 0) {
+            val cachedSeries = seriesDao.getById(seriesId)
+            return Result.success(
+                QuickLaunchTarget(
+                    chapterId = continuePoint.id,
+                    seriesId = seriesId,
+                    volumeId = continuePoint.volumeId,
+                    libraryId = cachedSeries?.libraryId ?: 0,
+                ),
+            )
+        }
+
+        return getSeriesDetail(seriesId).map { detail ->
+            detail.resolvePrimaryChapter()?.let { chapter ->
+                QuickLaunchTarget(
+                    chapterId = chapter.id,
+                    seriesId = detail.series.id,
+                    volumeId = chapter.volumeId,
+                    libraryId = detail.series.libraryId,
+                )
+            }
+        }
+    }
 
     override suspend fun markSeriesRead(seriesId: Int, read: Boolean): Result<Unit> =
         runCatchingCancellable {

@@ -1005,7 +1005,7 @@ private fun DownloadedSeriesRow(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(68.dp)
                     .clip(CircleShape)
                     .semantics {
                         contentDescription = quickLaunchCd
@@ -1019,13 +1019,13 @@ private fun DownloadedSeriesRow(
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(60.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (isQuickLaunching) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(24.dp),
+                                strokeWidth = 2.5.dp,
                                 color = MaterialTheme.colorScheme.onPrimary,
                             )
                         } else {
@@ -1033,7 +1033,7 @@ private fun DownloadedSeriesRow(
                                 imageVector = Icons.AutoMirrored.Filled.MenuBook,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(30.dp),
                             )
                         }
                     }

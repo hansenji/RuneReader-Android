@@ -1,6 +1,7 @@
 package dev.vikingsen.runereader.core.network
 
 import dev.vikingsen.runereader.core.network.dto.AppUserCollectionDto
+import dev.vikingsen.runereader.core.network.dto.ChapterDto
 import dev.vikingsen.runereader.core.network.dto.ChapterInfoDto
 import dev.vikingsen.runereader.core.network.dto.FilterV2Dto
 import dev.vikingsen.runereader.core.network.dto.LibraryDto
@@ -347,6 +348,14 @@ class KavitaRemoteDataSource(
         val response = httpClient.get("$base/api/Reader/chapter-info") {
             parameter("chapterId", chapterId)
             parameter("includeDimensions", includeDimensions)
+        }
+        return requireSuccessBody(response)
+    }
+
+    suspend fun getContinuePoint(seriesId: Int): ChapterDto {
+        val base = requireAuthenticatedBaseUrl()
+        val response = httpClient.get("$base/api/Reader/continue-point") {
+            parameter("seriesId", seriesId)
         }
         return requireSuccessBody(response)
     }

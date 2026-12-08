@@ -187,7 +187,7 @@ fun ComicCard(
                                 end = 2.dp,
                                 bottom = if (isInProgress) 6.dp else 2.dp,
                             )
-                            .size(52.dp)
+                            .size(68.dp)
                             .clip(CircleShape)
                             .semantics {
                                 contentDescription = quickLaunchCd
@@ -202,13 +202,13 @@ fun ComicCard(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary,
                             shadowElevation = 4.dp,
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(60.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 if (isQuickLaunching) {
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(24.dp),
+                                        strokeWidth = 2.5.dp,
                                         color = MaterialTheme.colorScheme.onPrimary,
                                     )
                                 } else {
@@ -216,7 +216,7 @@ fun ComicCard(
                                         imageVector = Icons.AutoMirrored.Filled.MenuBook,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(30.dp),
                                     )
                                 }
                             }
