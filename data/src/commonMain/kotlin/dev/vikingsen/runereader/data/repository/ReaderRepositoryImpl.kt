@@ -75,8 +75,65 @@ class ReaderRepositoryImpl(
         libraryId: Int,
     ): Result<ReaderChapterInfo> = withContext(Dispatchers.IO) {
         try {
-            val remoteResult = runCatching {
-                remoteDataSource.getChapterInfo(chapterId, includeDimensions = true)
+            val hasFullRouteIds = seriesId > 0 && volumeId > 0 && libraryId > 0
+            val (remoteResult, preloadedNext, preloadedPrev, preloadedProfile) = coroutineScope {
+                val chapterDeferred = async {
+                    runCatching {
+                        remoteDataSource.getChapterInfo(chapterId, includeDimensions = true)
+                    }
+                }
+                val nextDeferred = if (hasFullRouteIds) {
+                    async {
+                        runCatching {
+                            remoteDataSource.getNextChapter(
+                                seriesId = seriesId,
+                                volumeId = volumeId,
+                                currentChapterId = chapterId,
+                            ).takeIf { it > 0 }
+                        }.getOrNull()
+                    }
+                } else {
+                    null
+                }
+                val prevDeferred = if (hasFullRouteIds) {
+                    async {
+                        runCatching {
+                            remoteDataSource.getPrevChapter(
+                                seriesId = seriesId,
+                                volumeId = volumeId,
+                                currentChapterId = chapterId,
+                            ).takeIf { it > 0 }
+                        }.getOrNull()
+                    }
+                } else {
+                    null
+                }
+                val profileDeferred = if (hasFullRouteIds) {
+                    async {
+                        runCatching {
+                            remoteDataSource.getReadingProfile(
+                                libraryId = libraryId,
+                                seriesId = seriesId,
+                            )
+                        }.getOrNull()
+                    }
+                } else {
+                    null
+                }
+                val chRes = chapterDeferred.await()
+                if (chRes.isFailure) {
+                    nextDeferred?.cancel()
+                    prevDeferred?.cancel()
+                    profileDeferred?.cancel()
+                    Quad(chRes, null, null, null)
+                } else {
+                    Quad(
+                        chRes,
+                        nextDeferred?.await(),
+                        prevDeferred?.await(),
+                        profileDeferred?.await(),
+                    )
+                }
             }
 
             val chapterInfo = if (remoteResult.isSuccess) {
@@ -85,28 +142,56 @@ class ReaderRepositoryImpl(
                 val resolvedVolumeId = dto.volumeId.takeIf { it > 0 } ?: volumeId
                 val resolvedLibraryId = dto.libraryId.takeIf { it > 0 } ?: libraryId
 
-                val nextId = runCatching {
-                    remoteDataSource.getNextChapter(
+                val (nextId, prevId, readingProfile) = if (hasFullRouteIds) {
+                    progressSyncEngine.resolveProgressOnChapterOpen(
+                        chapterId = chapterId,
                         seriesId = resolvedSeriesId,
                         volumeId = resolvedVolumeId,
-                        currentChapterId = chapterId,
-                    ).takeIf { it > 0 }
-                }.getOrNull()
-
-                val prevId = runCatching {
-                    remoteDataSource.getPrevChapter(
-                        seriesId = resolvedSeriesId,
-                        volumeId = resolvedVolumeId,
-                        currentChapterId = chapterId,
-                    ).takeIf { it > 0 }
-                }.getOrNull()
-
-                val readingProfile = runCatching {
-                    remoteDataSource.getReadingProfile(
                         libraryId = resolvedLibraryId,
-                        seriesId = resolvedSeriesId,
+                        totalPages = dto.pages,
                     )
-                }.getOrNull()
+                    Triple(preloadedNext, preloadedPrev, preloadedProfile)
+                } else {
+                    coroutineScope {
+                        val nextDeferred = async {
+                            runCatching {
+                                remoteDataSource.getNextChapter(
+                                    seriesId = resolvedSeriesId,
+                                    volumeId = resolvedVolumeId,
+                                    currentChapterId = chapterId,
+                                ).takeIf { it > 0 }
+                            }.getOrNull()
+                        }
+                        val prevDeferred = async {
+                            runCatching {
+                                remoteDataSource.getPrevChapter(
+                                    seriesId = resolvedSeriesId,
+                                    volumeId = resolvedVolumeId,
+                                    currentChapterId = chapterId,
+                                ).takeIf { it > 0 }
+                            }.getOrNull()
+                        }
+                        val profileDeferred = async {
+                            runCatching {
+                                remoteDataSource.getReadingProfile(
+                                    libraryId = resolvedLibraryId,
+                                    seriesId = resolvedSeriesId,
+                                )
+                            }.getOrNull()
+                        }
+                        val progressDeferred = async {
+                            progressSyncEngine.resolveProgressOnChapterOpen(
+                                chapterId = chapterId,
+                                seriesId = resolvedSeriesId,
+                                volumeId = resolvedVolumeId,
+                                libraryId = resolvedLibraryId,
+                                totalPages = dto.pages,
+                            )
+                        }
+                        progressDeferred.await()
+                        Triple(nextDeferred.await(), prevDeferred.await(), profileDeferred.await())
+                    }
+                }
 
                 val cachedArchivePath = offlineCacheDao.getChapterArchive(chapterId)
                     ?.filePath
@@ -134,7 +219,7 @@ class ReaderRepositoryImpl(
                     detectedReaderMode = detectedReaderMode,
                 )
             } else {
-                loadOfflineChapterInfo(
+                val offlineInfo = loadOfflineChapterInfo(
                     chapterId = chapterId,
                     seriesId = seriesId,
                     volumeId = volumeId,
@@ -143,15 +228,15 @@ class ReaderRepositoryImpl(
                     remoteResult.exceptionOrNull()
                         ?: IllegalStateException("Unable to load chapter $chapterId"),
                 )
+                progressSyncEngine.resolveProgressOnChapterOpen(
+                    chapterId = offlineInfo.chapterId,
+                    seriesId = offlineInfo.seriesId,
+                    volumeId = offlineInfo.volumeId,
+                    libraryId = offlineInfo.libraryId,
+                    totalPages = offlineInfo.pageCount,
+                )
+                offlineInfo
             }
-
-            progressSyncEngine.resolveProgressOnChapterOpen(
-                chapterId = chapterInfo.chapterId,
-                seriesId = chapterInfo.seriesId,
-                volumeId = chapterInfo.volumeId,
-                libraryId = chapterInfo.libraryId,
-                totalPages = chapterInfo.pageCount,
-            )
 
             Result.success(chapterInfo)
         } catch (e: CancellationException) {
@@ -477,4 +562,11 @@ class ReaderRepositoryImpl(
             imageBoundsDecoder.decodeBounds(source)
         }
     }.getOrNull()
+
+    private data class Quad<A, B, C, D>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D,
+    )
 }

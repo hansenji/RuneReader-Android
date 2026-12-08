@@ -31,3 +31,10 @@ data class SeriesDetail(
             ?: ordered.firstOrNull()
     }
 }
+
+data class QuickLaunchTarget(
+    val chapterId: Int,
+    val seriesId: Int,
+    val volumeId: Int,
+    val libraryId: Int,
+)

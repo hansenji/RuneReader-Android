@@ -8,6 +8,7 @@ import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.ReadingListItem
 import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.core.model.SeriesSortField
+import dev.vikingsen.runereader.domain.model.QuickLaunchTarget
 import dev.vikingsen.runereader.domain.model.SeriesDetail
 import kotlinx.coroutines.flow.Flow
 
@@ -43,6 +44,8 @@ interface LibraryRepository {
     suspend fun getReadingListItems(readingListId: Int): Result<List<ReadingListItem>>
 
     suspend fun getSeriesDetail(seriesId: Int): Result<SeriesDetail>
+
+    suspend fun resolveQuickLaunchTarget(seriesId: Int): Result<QuickLaunchTarget?>
 
     suspend fun markSeriesRead(seriesId: Int, read: Boolean): Result<Unit>
 

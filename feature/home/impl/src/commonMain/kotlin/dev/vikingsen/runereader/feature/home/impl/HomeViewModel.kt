@@ -133,16 +133,15 @@ class HomeViewModel(
         viewModelScope.launch {
             quickLaunchingSeriesIdFlow.value = seriesId
             try {
-                libraryRepository.getSeriesDetail(seriesId)
-                    .onSuccess { detail ->
-                        val chapter = detail.resolvePrimaryChapter()
-                        if (chapter != null) {
+                libraryRepository.resolveQuickLaunchTarget(seriesId)
+                    .onSuccess { target ->
+                        if (target != null) {
                             _events.emit(
                                 HomeEvent.OpenChapter(
-                                    chapterId = chapter.id,
-                                    seriesId = detail.series.id,
-                                    volumeId = chapter.volumeId,
-                                    libraryId = detail.series.libraryId,
+                                    chapterId = target.chapterId,
+                                    seriesId = target.seriesId,
+                                    volumeId = target.volumeId,
+                                    libraryId = target.libraryId,
                                 ),
                             )
                         } else {

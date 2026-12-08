@@ -3,7 +3,6 @@ package dev.vikingsen.runereader.feature.library.impl
 import androidx.paging.PagingData
 import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.AuthState
-import dev.vikingsen.runereader.core.model.Chapter
 import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.Library
@@ -13,7 +12,7 @@ import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.ReadStatusFilter
 import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.core.model.SeriesSortField
-import dev.vikingsen.runereader.domain.model.SeriesDetail
+import dev.vikingsen.runereader.domain.model.QuickLaunchTarget
 import dev.vikingsen.runereader.domain.network.NetworkMonitor
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
@@ -267,31 +266,15 @@ class LibraryViewModelTest {
     @Test
     fun `quickLaunchSeries resolves primary chapter and emits OpenChapter or ActionFailed`() = runTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
-        val series = Series(
-            id = 77,
-            libraryId = 3,
-            name = "Berserk",
-            format = ContentFormat.ARCHIVE,
-            pages = 100,
-            pagesRead = 15,
+        coEvery { libraryRepository.resolveQuickLaunchTarget(77) } returns Result.success(
+            QuickLaunchTarget(
+                chapterId = 301,
+                seriesId = 77,
+                volumeId = 20,
+                libraryId = 3,
+            ),
         )
-        val chapter = Chapter(
-            id = 301,
-            volumeId = 20,
-            seriesId = 77,
-            number = "2",
-            minNumber = 2f,
-            maxNumber = 2f,
-            range = "2",
-            title = "Chapter 2",
-            pages = 40,
-            pagesRead = 15,
-            isSpecial = false,
-        )
-        coEvery { libraryRepository.getSeriesDetail(77) } returns Result.success(
-            SeriesDetail(series = series, chapters = listOf(chapter)),
-        )
-        coEvery { libraryRepository.getSeriesDetail(88) } returns Result.failure(RuntimeException("boom"))
+        coEvery { libraryRepository.resolveQuickLaunchTarget(88) } returns Result.failure(RuntimeException("boom"))
 
         val viewModel = createViewModel(libraryRepository = libraryRepository)
         val events = mutableListOf<LibraryEvent>()

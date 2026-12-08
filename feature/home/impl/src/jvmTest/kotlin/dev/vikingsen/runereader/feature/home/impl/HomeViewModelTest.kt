@@ -1,7 +1,6 @@
 package dev.vikingsen.runereader.feature.home.impl
 
 import dev.vikingsen.runereader.core.model.AuthState
-import dev.vikingsen.runereader.core.model.Chapter
 import dev.vikingsen.runereader.core.model.Collection
 import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.DownloadStatus
@@ -9,7 +8,7 @@ import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.Series
-import dev.vikingsen.runereader.domain.model.SeriesDetail
+import dev.vikingsen.runereader.domain.model.QuickLaunchTarget
 import dev.vikingsen.runereader.domain.network.NetworkMonitor
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
@@ -327,22 +326,13 @@ class HomeViewModelTest {
 
     @Test
     fun `quickLaunchSeries resolves primary chapter and emits OpenChapter`() = runTest(testDispatcher) {
-        val series = sampleSeries(id = 42, name = "Saga")
-        val inProgressChapter = Chapter(
-            id = 105,
-            volumeId = 10,
-            seriesId = 42,
-            number = "5",
-            minNumber = 5f,
-            maxNumber = 5f,
-            range = "5",
-            title = "Chapter 5",
-            pages = 30,
-            pagesRead = 12,
-            isSpecial = false,
-        )
-        coEvery { libraryRepository.getSeriesDetail(42) } returns Result.success(
-            SeriesDetail(series = series, chapters = listOf(inProgressChapter)),
+        coEvery { libraryRepository.resolveQuickLaunchTarget(42) } returns Result.success(
+            QuickLaunchTarget(
+                chapterId = 105,
+                seriesId = 42,
+                volumeId = 10,
+                libraryId = 1,
+            ),
         )
 
         val viewModel = createViewModel()
@@ -373,7 +363,7 @@ class HomeViewModelTest {
 
     @Test
     fun `quickLaunchSeries emits QuickLaunchFailed when detail load fails`() = runTest(testDispatcher) {
-        coEvery { libraryRepository.getSeriesDetail(42) } returns Result.failure(RuntimeException("offline"))
+        coEvery { libraryRepository.resolveQuickLaunchTarget(42) } returns Result.failure(RuntimeException("offline"))
 
         val viewModel = createViewModel()
         val events = mutableListOf<HomeEvent>()

@@ -73,7 +73,9 @@ internal class TwoTierPrefetchEngine(
             }
         }
 
-        // Tier 2a (Low Priority Background): remaining pages of active chapter only
+        // Tier 2a (Low Priority Background): remaining pages of active chapter only.
+        // Wait for Tier 1's immediate pages to finish so a bulk CBZ download does not compete with page 1.
+        val activeTier1 = tier1Job
         if (tier2ChapterId != chapterId) {
             tier2Job?.cancel()
             tier2LookaheadJob?.cancel()
@@ -81,6 +83,7 @@ internal class TwoTierPrefetchEngine(
             tier2ChapterId = chapterId
             tier2Job = scope.launch {
                 try {
+                    activeTier1?.join()
                     runTier2ActiveChapterPrefetch(chapterInfo)
                 } catch (e: CancellationException) {
                     throw e
@@ -91,6 +94,7 @@ internal class TwoTierPrefetchEngine(
         } else if (tier2Job?.isActive != true) {
             tier2Job = scope.launch {
                 try {
+                    activeTier1?.join()
                     runTier2ActiveChapterPrefetch(chapterInfo)
                 } catch (e: CancellationException) {
                     throw e
