@@ -2,6 +2,7 @@ package dev.vikingsen.runereader.data.offline
 
 import dev.vikingsen.runereader.core.database.dao.ChapterDao
 import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
+import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
@@ -44,6 +45,24 @@ internal class TwoTierPrefetchEngine(
         val chapterId = chapterInfo.chapterId
         val startPage = currentPage.coerceIn(0, chapterInfo.pageCount - 1)
         val endPage = (startPage + IMMEDIATE_WINDOW_AHEAD).coerceAtMost(chapterInfo.pageCount - 1)
+
+        if (chapterInfo.format == ContentFormat.PDF) {
+            // Active PDF is already downloaded locally on chapter open; only run lookahead near the end.
+            if (isNearEnd(startPage, chapterInfo.pageCount) && tier2LookaheadChapterId != chapterId) {
+                tier2LookaheadJob?.cancel()
+                tier2LookaheadChapterId = chapterId
+                tier2LookaheadJob = scope.launch {
+                    try {
+                        runTier2LookaheadPrefetch(chapterInfo)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        // Prefetch failures are non-fatal
+                    }
+                }
+            }
+            return
+        }
 
         // Tier 1 (High Priority): currentPage and currentPage + 1..3 for speedy startup
         tier1Job?.cancel()
@@ -178,6 +197,7 @@ internal class TwoTierPrefetchEngine(
                                 seriesId = chapterInfo.seriesId,
                                 volumeId = chapterInfo.volumeId,
                                 pageCount = pageCount,
+                                format = chapterInfo.format,
                                 prefsWifiOnly = prefs.prefetchWifiOnly,
                             )
                         }
@@ -206,11 +226,14 @@ internal class TwoTierPrefetchEngine(
             val resolvedSeriesId = info?.seriesId?.takeIf { it > 0 } ?: chapterInfo.seriesId
             val resolvedVolumeId = info?.volumeId?.takeIf { it > 0 } ?: chapterInfo.volumeId
             val resolvedPages = info?.pages ?: 0
+            val resolvedFormat = info?.seriesFormat?.let { ContentFormat.fromKavitaInt(it) }
+                ?: chapterInfo.format
             prefetchChapterCbzOrFallback(
                 chapterId = nextChapterId,
                 seriesId = resolvedSeriesId,
                 volumeId = resolvedVolumeId,
                 pageCount = resolvedPages,
+                format = resolvedFormat,
                 prefsWifiOnly = prefsWifiOnly,
             )
         }
@@ -230,10 +253,22 @@ internal class TwoTierPrefetchEngine(
         seriesId: Int,
         volumeId: Int,
         pageCount: Int,
+        format: ContentFormat = ContentFormat.ARCHIVE,
         prefsWifiOnly: Boolean,
     ) {
         if (!networkMonitor.isOnline.value) return
         if (prefsWifiOnly && !networkMonitor.isUnmetered) return
+
+        if (format == ContentFormat.PDF) {
+            archiveDownloader.downloadChapterPdf(
+                chapterId = chapterId,
+                seriesId = seriesId,
+                volumeId = volumeId,
+                isPinned = false,
+                canContinue = { networkMonitor.isOnline.value && (!prefsWifiOnly || networkMonitor.isUnmetered) },
+            )
+            return
+        }
 
         val outcome = archiveDownloader.downloadChapterCbz(
             chapterId = chapterId,

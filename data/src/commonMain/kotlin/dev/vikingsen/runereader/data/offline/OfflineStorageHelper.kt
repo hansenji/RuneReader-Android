@@ -40,6 +40,8 @@ internal class OfflineStorageHelper(
 
     fun chapterArchivePath(chapterId: Int): Path = chapterDir(chapterId) / CHAPTER_ARCHIVE_FILE_NAME
 
+    fun chapterPdfPath(chapterId: Int): Path = chapterDir(chapterId) / CHAPTER_PDF_FILE_NAME
+
     fun exists(filePath: String): Boolean = runCatching {
         fileSystem.exists(filePath.toPath())
     }.getOrDefault(false)
@@ -101,11 +103,22 @@ internal class OfflineStorageHelper(
     suspend fun writeChapterArchive(
         chapterId: Int,
         writer: suspend (BufferedSink) -> Unit,
+    ): Path = writeChapterFile(chapterId, CHAPTER_ARCHIVE_FILE_NAME, writer)
+
+    suspend fun writeChapterPdf(
+        chapterId: Int,
+        writer: suspend (BufferedSink) -> Unit,
+    ): Path = writeChapterFile(chapterId, CHAPTER_PDF_FILE_NAME, writer)
+
+    private suspend fun writeChapterFile(
+        chapterId: Int,
+        fileName: String,
+        writer: suspend (BufferedSink) -> Unit,
     ): Path {
         val dir = chapterDir(chapterId)
         fileSystem.createDirectories(dir)
-        val target = chapterArchivePath(chapterId)
-        val tmp = dir / "$CHAPTER_ARCHIVE_FILE_NAME.tmp"
+        val target = dir / fileName
+        val tmp = dir / "$fileName.tmp"
         try {
             fileSystem.sink(tmp).buffer().use { sink ->
                 writer(sink)
@@ -299,6 +312,7 @@ internal class OfflineStorageHelper(
     companion object {
         const val OFFLINE_PAGES_DIR = "offline_pages"
         const val CHAPTER_ARCHIVE_FILE_NAME = "chapter.cbz"
+        const val CHAPTER_PDF_FILE_NAME = "chapter.pdf"
         const val DEFAULT_MIN_FREE_DISK_SPACE_BYTES: Long = 64L * 1024L * 1024L
     }
 }

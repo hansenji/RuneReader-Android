@@ -547,4 +547,47 @@ class KavitaRemoteDataSourceTest {
         val missing = remote.getReadingProfile(libraryId = 2, seriesId = 99)
         assertEquals(null, missing)
     }
+
+    @Test
+    fun `downloadChapterPdf streams PDF bytes from Reader pdf endpoint with apiKey`() = runTest {
+        val prefs = FakePreferencesManager(AppPreferences(serverUrl = "https://kavita.example"))
+        val tokenStorage = FakeTokenStorage(SecureTokens(accessToken = validJwt, refreshToken = "r", apiKey = "pdf-key"))
+        val authBus = AuthEventBus()
+        val pdfPayload = "%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF".encodeToByteArray()
+
+        val engine = MockEngine { request ->
+            assertEquals("/api/Reader/pdf", request.url.encodedPath)
+            assertEquals("404", request.url.parameters["chapterId"])
+            assertEquals("pdf-key", request.url.parameters["apiKey"])
+            respond(
+                content = pdfPayload,
+                status = HttpStatusCode.OK,
+                headers = headersOf(
+                    HttpHeaders.ContentType to listOf("application/pdf"),
+                    HttpHeaders.ContentLength to listOf(pdfPayload.size.toString()),
+                ),
+            )
+        }
+
+        val client = HttpClientFactory(
+            json = json,
+            tokenStorage = tokenStorage,
+            preferencesManager = prefs,
+            authEventBus = authBus,
+            nowEpochSeconds = { 1_500L },
+        ).create(engine = engine, logLevel = LogLevel.NONE)
+
+        val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
+        var reportedLength: Long? = null
+        val collected = java.io.ByteArrayOutputStream()
+        val total = remote.downloadChapterPdf(
+            chapterId = 404,
+            onContentLength = { reportedLength = it },
+            onChunk = { bytes, len -> collected.write(bytes, 0, len) },
+        )
+
+        assertEquals(pdfPayload.size.toLong(), total)
+        assertEquals(pdfPayload.size.toLong(), reportedLength)
+        assertEquals(pdfPayload.decodeToString(), collected.toByteArray().decodeToString())
+    }
 }

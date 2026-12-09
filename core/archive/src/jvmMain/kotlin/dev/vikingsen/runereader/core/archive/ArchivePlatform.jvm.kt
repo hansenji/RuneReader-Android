@@ -13,6 +13,7 @@ internal actual inline fun <R> platformSynchronized(lock: Any, block: () -> R): 
 internal actual val coreArchivePlatformModule: Module = module {
     single { JvmImageBoundsDecoder() } bind ImageBoundsDecoder::class
     single { JvmArchiveUriResolver() } bind ArchiveUriResolver::class
+    single { JvmPdfPageRenderer(uriResolver = get()) } bind PdfPageRenderer::class
 }
 
 fun CbzArchiveExtractor(
