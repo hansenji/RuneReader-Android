@@ -34,6 +34,7 @@
                 <data android:scheme="file" />
                 <data android:mimeType="application/vnd.comicbook+zip" />
                 <data android:mimeType="application/x-cbz" />
+                <data android:mimeType="application/pdf" />
             </intent-filter>
 
             <intent-filter>

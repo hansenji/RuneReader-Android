@@ -26,7 +26,7 @@ Building on the Okio migration and platform-decoupling refactor (`7102f82`–`82
 
 Domain models (`ContentFormat.EPUB`, `ContentFormat.PDF`, `ReadingProgress.locator`) and the reader format gate are already in place:
 
-- [ ] **PDF Reader** — Support PDF chapters via native local rendering (`PdfRenderer` / AndroidX PDF on Android, JVM PDF renderer on Desktop), reusing the existing comic canvas and fit/zoom controls.
+- [x] **PDF Reader** — Support PDF chapters via native local rendering (`PdfRenderer` on Android, Apache PDFBox on Desktop JVM) via `PdfPageRenderer` + Coil 3 `PdfPageFetcher`, Kavita `/api/Reader/pdf` streaming/caching/pinned downloads, and local `.pdf` import (SAF, `ACTION_VIEW`, Desktop file picker), reusing the existing comic canvas, spreads, fit/zoom, and progress sync.
 - [ ] **EPUB / Light Novel Reader** — Add a locally rendered reflowable EPUB reader (e.g., Readium Kotlin Toolkit or local EPUB renderer) with typography/margin/theme controls, table of contents, and progress sync.
 
 ---

@@ -16,4 +16,6 @@ val coreArchiveModule = module {
         )
     } bind ArchivePageExtractor::class
     single<LocalCbzPageFetcherFactory>()
+    single<PdfPageKeyer>()
+    single<PdfPageFetcherFactory>()
 }

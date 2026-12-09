@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import dev.vikingsen.runereader.core.archive.ArchivePageExtractor
+import dev.vikingsen.runereader.core.archive.PdfPageRenderer
 import dev.vikingsen.runereader.core.database.dao.LocalComicDao
 import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
 import dev.vikingsen.runereader.core.database.dao.SeriesReaderOverrideDao
@@ -117,7 +118,8 @@ class AndroidLocalComicUriHandler(
         localComicsDir: Path,
     ): PersistedLocalComicUri {
         fileSystem.createDirectories(localComicsDir)
-        val fileName = "${sha256Hex(sourceUriString).take(24)}_${Uuid.random().toString().take(8)}.cbz"
+        val ext = if (resolveDisplayName(sourceUriString).endsWith(".pdf", ignoreCase = true)) "pdf" else "cbz"
+        val fileName = "${sha256Hex(sourceUriString).take(24)}_${Uuid.random().toString().take(8)}.$ext"
         val destPath = localComicsDir / fileName
         val inputStream = context.contentResolver.openInputStream(parsedUri)
             ?: throw FileNotFoundException("Unable to open stream for URI: $sourceUriString")
@@ -149,7 +151,8 @@ class AndroidLocalComicUriHandler(
         val canonicalSource = runCatching { fileSystem.canonicalize(sourcePath).toString() }
             .getOrDefault(sourcePath.toString())
         val hash = sha256Hex(canonicalSource)
-        val destPath = localComicsDir / "$hash.cbz"
+        val ext = if (sourcePath.name.endsWith(".pdf", ignoreCase = true)) "pdf" else "cbz"
+        val destPath = localComicsDir / "$hash.$ext"
         val existedBefore = fileSystem.exists(destPath)
         try {
             if (existedBefore) {
@@ -181,6 +184,7 @@ fun LocalComicRepositoryImpl(
     readingProgressDao: ReadingProgressDao,
     seriesReaderOverrideDao: SeriesReaderOverrideDao,
     archiveExtractor: ArchivePageExtractor,
+    pdfPageRenderer: PdfPageRenderer? = null,
     clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     storageProvider: AppStorageProvider = AndroidAppStorageProvider(context),
 ): LocalComicRepositoryImpl = LocalComicRepositoryImpl(
@@ -190,5 +194,6 @@ fun LocalComicRepositoryImpl(
     archiveExtractor = archiveExtractor,
     storageProvider = storageProvider,
     uriHandler = AndroidLocalComicUriHandler(context = context, storageProvider = storageProvider),
+    pdfPageRenderer = pdfPageRenderer,
     clock = clock,
 )

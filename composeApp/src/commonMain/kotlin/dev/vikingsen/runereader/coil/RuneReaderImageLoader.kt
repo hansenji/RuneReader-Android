@@ -6,6 +6,8 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import dev.vikingsen.runereader.core.archive.LocalCbzPageFetcherFactory
+import dev.vikingsen.runereader.core.archive.PdfPageFetcherFactory
+import dev.vikingsen.runereader.core.archive.PdfPageKeyer
 import dev.vikingsen.runereader.core.network.coil.KavitaImageFetcher
 import dev.vikingsen.runereader.core.network.coil.KavitaImageKeyer
 import okio.Path
@@ -20,12 +22,16 @@ fun createRuneReaderImageLoader(
     val kavitaImageKeyer: KavitaImageKeyer = koin.get()
     val kavitaImageFetcherFactory: KavitaImageFetcher.Factory = koin.get()
     val localCbzPageFetcherFactory: LocalCbzPageFetcherFactory = koin.get()
+    val pdfPageKeyer: PdfPageKeyer = koin.get()
+    val pdfPageFetcherFactory: PdfPageFetcherFactory = koin.get()
 
     return ImageLoader.Builder(context)
         .components {
             add(kavitaImageKeyer)
             add(kavitaImageFetcherFactory)
             add(localCbzPageFetcherFactory)
+            add(pdfPageKeyer)
+            add(pdfPageFetcherFactory)
         }
         .memoryCache {
             MemoryCache.Builder().apply {

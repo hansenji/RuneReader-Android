@@ -20,12 +20,12 @@ class CoreModelTest {
     }
 
     @Test
-    fun `ContentFormat isComicReadable is true only for IMAGE and ARCHIVE`() {
+    fun `ContentFormat isComicReadable is true for IMAGE, ARCHIVE, and PDF`() {
         assertTrue(ContentFormat.IMAGE.isComicReadable)
         assertTrue(ContentFormat.ARCHIVE.isComicReadable)
+        assertTrue(ContentFormat.PDF.isComicReadable)
         assertFalse(ContentFormat.UNKNOWN.isComicReadable)
         assertFalse(ContentFormat.EPUB.isComicReadable)
-        assertFalse(ContentFormat.PDF.isComicReadable)
     }
 
     @Test

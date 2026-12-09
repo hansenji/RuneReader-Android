@@ -22,10 +22,10 @@ internal actual fun rememberCbzFilePicker(
         {
             scope.launch {
                 val selectedUri = withContext(Dispatchers.IO) {
-                    val dialog = FileDialog(null as Frame?, "Select CBZ Comic", FileDialog.LOAD).apply {
+                    val dialog = FileDialog(null as Frame?, "Select CBZ or PDF Comic", FileDialog.LOAD).apply {
                         setFilenameFilter { _, name ->
                             val lower = name.lowercase()
-                            lower.endsWith(".cbz") || lower.endsWith(".zip")
+                            lower.endsWith(".cbz") || lower.endsWith(".zip") || lower.endsWith(".pdf")
                         }
                         isVisible = true
                     }

@@ -4,6 +4,7 @@ import dev.vikingsen.runereader.core.database.dao.ChapterDao
 import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
 import dev.vikingsen.runereader.core.database.dao.SeriesDao
 import dev.vikingsen.runereader.core.database.entity.ChapterDownloadEntity
+import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.network.KavitaHttpException
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
@@ -410,6 +411,11 @@ internal class PinnedDownloadManager(
         return true
     }
 
+    private data class ResolvedChapterDownload(
+        val entity: ChapterDownloadEntity,
+        val isPdf: Boolean,
+    )
+
     private suspend fun executeChapterDownloadInline(
         chapterId: Int,
         seriesId: Int,
@@ -431,7 +437,8 @@ internal class PinnedDownloadManager(
                     existingEntity = offlineCacheDao.getChapterDownload(chapterId),
                 )
                 val outcome = downloadSingleChapterBody(
-                    initialEntity = resolved,
+                    initialEntity = resolved.entity,
+                    isPdfChapter = resolved.isPdf,
                     completedChapters = 0,
                     totalChapters = 1,
                     onProgressUpdate = {},
@@ -492,7 +499,8 @@ internal class PinnedDownloadManager(
                 existingEntity = entity,
             )
             downloadSingleChapterBody(
-                initialEntity = resolved,
+                initialEntity = resolved.entity,
+                isPdfChapter = resolved.isPdf,
                 completedChapters = completedChapters,
                 totalChapters = totalChapters,
                 onProgressUpdate = onProgressUpdate,
@@ -532,7 +540,7 @@ internal class PinnedDownloadManager(
         seriesId: Int,
         volumeId: Int,
         existingEntity: ChapterDownloadEntity?,
-    ): ChapterDownloadEntity {
+    ): ResolvedChapterDownload {
         val remoteInfo = runCatching {
             remoteDataSource.getChapterInfo(chapterId, includeDimensions = false)
         }.onFailure { error ->
@@ -560,21 +568,29 @@ internal class PinnedDownloadManager(
 
         require(totalPages > 0) { "Cannot pin chapter $chapterId with 0 pages" }
 
-        return ChapterDownloadEntity(
-            chapterId = chapterId,
-            seriesId = resolvedSeriesId,
-            volumeId = resolvedVolumeId,
-            seriesName = resolvedSeriesName,
-            chapterTitle = resolvedChapterTitle,
-            statusValue = DownloadStatus.QUEUED.name,
-            totalPages = totalPages,
-            downloadedPages = 0,
-            updatedAtEpochMs = clock(),
+        val format = remoteInfo?.seriesFormat?.let { ContentFormat.fromKavitaInt(it) }
+            ?: cachedSeries?.formatValue?.let { ContentFormat.fromKavitaInt(it) }
+            ?: ContentFormat.ARCHIVE
+
+        return ResolvedChapterDownload(
+            entity = ChapterDownloadEntity(
+                chapterId = chapterId,
+                seriesId = resolvedSeriesId,
+                volumeId = resolvedVolumeId,
+                seriesName = resolvedSeriesName,
+                chapterTitle = resolvedChapterTitle,
+                statusValue = DownloadStatus.QUEUED.name,
+                totalPages = totalPages,
+                downloadedPages = 0,
+                updatedAtEpochMs = clock(),
+            ),
+            isPdf = format == ContentFormat.PDF,
         )
     }
 
     private suspend fun downloadSingleChapterBody(
         initialEntity: ChapterDownloadEntity,
+        isPdfChapter: Boolean,
         completedChapters: Int,
         totalChapters: Int,
         onProgressUpdate: suspend (DownloadNotificationState) -> Unit,
@@ -600,45 +616,62 @@ internal class PinnedDownloadManager(
         var lastProgressEmitMs = 0L
         var lastReportedPercent = -1
 
-        val archiveOutcome = archiveDownloader.downloadChapterCbz(
-            chapterId = chapterId,
-            seriesId = downloadEntity.seriesId,
-            volumeId = downloadEntity.volumeId,
-            isPinned = true,
-            onProgress = { downloadedBytes, totalBytes ->
-                val now = clock()
-                if (totalBytes != null && totalBytes > 0L) {
-                    val percent = ((downloadedBytes.toDouble() / totalBytes.toDouble()) * 100.0)
-                        .roundToInt()
-                        .coerceIn(0, 99)
-                    val shouldEmit = percent != lastReportedPercent &&
-                        (percent - lastReportedPercent >= PROGRESS_PERCENT_STEP ||
-                            now - lastProgressEmitMs >= PROGRESS_THROTTLE_MS)
-                    if (shouldEmit) {
-                        lastReportedPercent = percent
-                        lastProgressEmitMs = now
-                        val proportionalPages = ((totalPages * percent) / 100)
-                            .coerceIn(0, (totalPages - 1).coerceAtLeast(0))
-                        if (proportionalPages != downloadEntity.downloadedPages) {
-                            downloadEntity = downloadEntity.copy(
-                                downloadedPages = proportionalPages,
-                                updatedAtEpochMs = now,
-                            )
-                            offlineCacheDao.upsertChapterDownload(downloadEntity)
-                        }
-                        onProgressUpdate(
-                            DownloadNotificationState(
-                                seriesName = downloadEntity.seriesName,
-                                chapterTitle = downloadEntity.chapterTitle,
-                                completedChapters = completedChapters,
-                                totalChapters = totalChapters,
-                                chapterProgressPercent = percent,
-                            ),
+        val onArchiveProgress: suspend (Long, Long?) -> Unit = { downloadedBytes, totalBytes ->
+            val now = clock()
+            if (totalBytes != null && totalBytes > 0L) {
+                val percent = ((downloadedBytes.toDouble() / totalBytes.toDouble()) * 100.0)
+                    .roundToInt()
+                    .coerceIn(0, 99)
+                val shouldEmit = percent != lastReportedPercent &&
+                    (percent - lastReportedPercent >= PROGRESS_PERCENT_STEP ||
+                        now - lastProgressEmitMs >= PROGRESS_THROTTLE_MS)
+                if (shouldEmit) {
+                    lastReportedPercent = percent
+                    lastProgressEmitMs = now
+                    val proportionalPages = ((totalPages * percent) / 100)
+                        .coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+                    if (proportionalPages != downloadEntity.downloadedPages) {
+                        downloadEntity = downloadEntity.copy(
+                            downloadedPages = proportionalPages,
+                            updatedAtEpochMs = now,
                         )
+                        offlineCacheDao.upsertChapterDownload(downloadEntity)
                     }
+                    onProgressUpdate(
+                        DownloadNotificationState(
+                            seriesName = downloadEntity.seriesName,
+                            chapterTitle = downloadEntity.chapterTitle,
+                            completedChapters = completedChapters,
+                            totalChapters = totalChapters,
+                            chapterProgressPercent = percent,
+                        ),
+                    )
                 }
-            },
-        )
+            }
+        }
+
+        val archiveOutcome = if (isPdfChapter) {
+            archiveDownloader.downloadChapterPdf(
+                chapterId = chapterId,
+                seriesId = downloadEntity.seriesId,
+                volumeId = downloadEntity.volumeId,
+                isPinned = true,
+                onProgress = onArchiveProgress,
+            )
+        } else {
+            archiveDownloader.downloadChapterCbz(
+                chapterId = chapterId,
+                seriesId = downloadEntity.seriesId,
+                volumeId = downloadEntity.volumeId,
+                isPinned = true,
+                onProgress = onArchiveProgress,
+            )
+        }
+
+        if (isPdfChapter && archiveOutcome != ChapterArchiveDownloadOutcome.DOWNLOADED) {
+            markChapterFailed(chapterId)
+            return ChapterOutcome.PERMANENT_FAILURE
+        }
 
         if (archiveOutcome != ChapterArchiveDownloadOutcome.DOWNLOADED) {
             for (page in 0 until totalPages) {

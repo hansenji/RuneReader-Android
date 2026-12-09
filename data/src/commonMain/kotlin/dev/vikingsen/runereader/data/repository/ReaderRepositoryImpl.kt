@@ -5,6 +5,7 @@ import dev.vikingsen.runereader.core.archive.ArchivePageEntry
 import dev.vikingsen.runereader.core.archive.ArchivePageExtractor
 import dev.vikingsen.runereader.core.archive.ComicInfoMetadata
 import dev.vikingsen.runereader.core.archive.ImageBoundsDecoder
+import dev.vikingsen.runereader.core.archive.PdfPageRenderer
 import dev.vikingsen.runereader.core.database.dao.ChapterDao
 import dev.vikingsen.runereader.core.database.dao.LibraryDao
 import dev.vikingsen.runereader.core.database.dao.LocalComicDao
@@ -57,6 +58,8 @@ class ReaderRepositoryImpl(
     private val seriesReaderOverrideDao: SeriesReaderOverrideDao,
     private val archiveExtractor: ArchivePageExtractor,
     private val progressSyncEngine: ProgressSyncEngine,
+    private val pdfPageRenderer: PdfPageRenderer? = null,
+    private val ensureKavitaPdfCached: (suspend (chapterId: Int, seriesId: Int, volumeId: Int) -> String?)? = null,
     private val detectReadingDirectionUseCase: DetectReadingDirectionUseCase = DetectReadingDirectionUseCase(),
     private val json: Json = createKavitaJson(),
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
@@ -193,11 +196,34 @@ class ReaderRepositoryImpl(
                     }
                 }
 
-                val cachedArchivePath = offlineCacheDao.getChapterArchive(chapterId)
+                val dtoFormat = ContentFormat.fromKavitaInt(dto.seriesFormat)
+                var cachedArchivePath = offlineCacheDao.getChapterArchive(chapterId)
                     ?.filePath
                     ?.takeIf { fileSystem.exists(it.toPath()) }
-                val comicInfo = cachedArchivePath?.let { path ->
-                    archiveExtractor.readComicInfo(path).getOrNull()
+
+                if (dtoFormat == ContentFormat.PDF &&
+                    (cachedArchivePath == null || pdfPageRenderer?.isPdf(cachedArchivePath) != true)
+                ) {
+                    cachedArchivePath = ensureKavitaPdfCached?.invoke(
+                        chapterId,
+                        resolvedSeriesId,
+                        resolvedVolumeId,
+                    ) ?: offlineCacheDao.getChapterArchive(chapterId)
+                        ?.filePath
+                        ?.takeIf { fileSystem.exists(it.toPath()) }
+                    if (cachedArchivePath == null) {
+                        return@withContext Result.failure(
+                            IllegalStateException("Unable to download PDF for chapter $chapterId"),
+                        )
+                    }
+                }
+
+                val comicInfo = if (dtoFormat != ContentFormat.PDF) {
+                    cachedArchivePath?.let { path ->
+                        archiveExtractor.readComicInfo(path).getOrNull()
+                    }
+                } else {
+                    null
                 }
                 val cachedSeries = seriesDao.getById(resolvedSeriesId)
 
@@ -209,7 +235,7 @@ class ReaderRepositoryImpl(
                     libraryType = LibraryType.fromKavitaInt(dto.libraryType),
                 )
 
-                dto.toDomain(
+                val baseInfo = dto.toDomain(
                     chapterId = chapterId,
                     fallbackSeriesId = resolvedSeriesId,
                     fallbackVolumeId = resolvedVolumeId,
@@ -218,6 +244,31 @@ class ReaderRepositoryImpl(
                     prevChapterId = prevId,
                     detectedReaderMode = detectedReaderMode,
                 )
+
+                if (dtoFormat == ContentFormat.PDF && cachedArchivePath != null && pdfPageRenderer != null) {
+                    val pdfDims = pdfPageRenderer.getPageDimensions(cachedArchivePath).getOrNull()
+                    if (!pdfDims.isNullOrEmpty()) {
+                        baseInfo.copy(
+                            pageCount = if (baseInfo.pageCount > 0) baseInfo.pageCount else pdfDims.size,
+                            pageDimensions = if (baseInfo.pageDimensions.isNotEmpty()) {
+                                baseInfo.pageDimensions
+                            } else {
+                                pdfDims.map { size ->
+                                    PageDimension(
+                                        pageNumber = size.pageNumber,
+                                        width = size.width,
+                                        height = size.height,
+                                        isWide = size.width > 0 && size.height > 0 && size.width > size.height,
+                                    )
+                                }
+                            },
+                        )
+                    } else {
+                        baseInfo
+                    }
+                } else {
+                    baseInfo
+                }
             } else {
                 val offlineInfo = loadOfflineChapterInfo(
                     chapterId = chapterId,
@@ -255,6 +306,38 @@ class ReaderRepositoryImpl(
                     )
 
                 localComicDao.updateLastOpened(localComicId, clock())
+
+                val isLocalPdf = pdfPageRenderer?.isPdf(entity.uri) == true
+                if (isLocalPdf) {
+                    val pdfDims = pdfPageRenderer.getPageDimensions(entity.uri).getOrThrow()
+                    val dimensions = pdfDims.map { size ->
+                        PageDimension(
+                            pageNumber = size.pageNumber,
+                            width = size.width,
+                            height = size.height,
+                            isWide = size.width > 0 && size.height > 0 && size.width > size.height,
+                        )
+                    }
+                    return@withContext Result.success(
+                        ReaderChapterInfo(
+                            chapterId = 0,
+                            seriesId = 0,
+                            volumeId = 0,
+                            libraryId = 0,
+                            seriesName = entity.title,
+                            chapterTitle = entity.title,
+                            format = ContentFormat.PDF,
+                            pageCount = pdfDims.size,
+                            pageDimensions = dimensions,
+                            nextChapterId = null,
+                            prevChapterId = null,
+                            isLocal = true,
+                            localComicId = entity.id,
+                            localUri = entity.uri,
+                            detectedReaderMode = ReaderMode.LTR,
+                        ),
+                    )
+                }
 
                 val entries = archiveExtractor.listPages(entity.uri).getOrThrow()
                 cacheMutex.withLock { localEntriesCache[localComicId] = entries }
@@ -312,6 +395,13 @@ class ReaderRepositoryImpl(
                 ?: error("Local ReaderChapterInfo missing localComicId")
             val uri = chapterInfo.localUri
                 ?: error("Local ReaderChapterInfo missing localUri")
+            if (chapterInfo.format == ContentFormat.PDF) {
+                return@withContext PageSource.PdfPage(
+                    pageNumber = pageIndex,
+                    documentId = comicId,
+                    uri = uri,
+                )
+            }
             val entries = cacheMutex.withLock { localEntriesCache[comicId] }
                 ?: archiveExtractor.listPages(uri).getOrThrow().also {
                     cacheMutex.withLock { localEntriesCache[comicId] = it }
@@ -329,6 +419,18 @@ class ReaderRepositoryImpl(
 
         val cachedArchive = offlineCacheDao.getChapterArchive(chapterInfo.chapterId)
         if (cachedArchive != null && fileSystem.exists(cachedArchive.filePath.toPath())) {
+            val isCachedPdf = chapterInfo.format == ContentFormat.PDF ||
+                pdfPageRenderer?.isPdf(cachedArchive.filePath) == true
+            if (isCachedPdf) {
+                if (!cachedArchive.isPinned) {
+                    offlineCacheDao.touchChapterArchive(chapterInfo.chapterId, clock())
+                }
+                return@withContext PageSource.PdfPage(
+                    pageNumber = pageIndex,
+                    documentId = -chapterInfo.chapterId.toLong(),
+                    uri = cachedArchive.filePath,
+                )
+            }
             val entries = getChapterArchiveEntries(chapterInfo.chapterId, cachedArchive.filePath)
             val entry = entries?.getOrNull(pageIndex)
                 ?: entries?.firstOrNull { it.index == pageIndex }
@@ -432,9 +534,20 @@ class ReaderRepositoryImpl(
         val cachedPages = offlineCacheDao.getPagesForChapter(chapterId)
             .filter { fileSystem.exists(it.filePath.toPath()) }
 
-        val archiveEntries = cachedArchive?.let { getChapterArchiveEntries(chapterId, it.filePath) }
+        val isCachedPdf = cachedArchive != null && pdfPageRenderer?.isPdf(cachedArchive.filePath) == true
+        val pdfDims = if (isCachedPdf) {
+            pdfPageRenderer.getPageDimensions(cachedArchive.filePath).getOrNull()
+        } else {
+            null
+        }
+        val archiveEntries = if (!isCachedPdf) {
+            cachedArchive?.let { getChapterArchiveEntries(chapterId, it.filePath) }
+        } else {
+            null
+        }
 
         val pageCount = listOfNotNull(
+            pdfDims?.size?.takeIf { it > 0 },
             archiveEntries?.size?.takeIf { it > 0 },
             cachedArchive?.pageCount?.takeIf { it > 0 },
             cachedChapter?.pages?.takeIf { it > 0 },
@@ -457,7 +570,16 @@ class ReaderRepositoryImpl(
         val prevId = if (idx > 0) seriesChapters[idx - 1].id else null
         val nextId = if (idx >= 0 && idx + 1 < seriesChapters.size) seriesChapters[idx + 1].id else null
 
-        val dimensions = if (cachedArchive != null && !archiveEntries.isNullOrEmpty()) {
+        val dimensions = if (!pdfDims.isNullOrEmpty()) {
+            pdfDims.map { size ->
+                PageDimension(
+                    pageNumber = size.pageNumber,
+                    width = size.width,
+                    height = size.height,
+                    isWide = size.width > 0 && size.height > 0 && size.width > size.height,
+                )
+            }
+        } else if (cachedArchive != null && !archiveEntries.isNullOrEmpty()) {
             coroutineScope {
                 archiveEntries.map { entry ->
                     async {
@@ -504,8 +626,12 @@ class ReaderRepositoryImpl(
             libraryId = resolvedLibraryId,
             seriesName = cachedSeries?.name ?: cachedDownload?.seriesName.orEmpty(),
             chapterTitle = cachedChapter?.title ?: cachedDownload?.chapterTitle ?: "Chapter $chapterId",
-            format = cachedSeries?.formatValue?.let { ContentFormat.fromKavitaInt(it) }
-                ?: ContentFormat.ARCHIVE,
+            format = if (isCachedPdf) {
+                ContentFormat.PDF
+            } else {
+                cachedSeries?.formatValue?.let { ContentFormat.fromKavitaInt(it) }
+                    ?: ContentFormat.ARCHIVE
+            },
             pageCount = pageCount,
             pageDimensions = dimensions,
             nextChapterId = nextId,

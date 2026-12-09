@@ -1,6 +1,7 @@
 package dev.vikingsen.runereader.data.repository
 
 import dev.vikingsen.runereader.core.archive.ArchivePageExtractor
+import dev.vikingsen.runereader.core.archive.PdfPageRenderer
 import dev.vikingsen.runereader.core.database.dao.LocalComicDao
 import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
 import dev.vikingsen.runereader.core.database.dao.SeriesReaderOverrideDao
@@ -28,6 +29,7 @@ class LocalComicRepositoryImpl(
     private val archiveExtractor: ArchivePageExtractor,
     private val storageProvider: AppStorageProvider,
     private val uriHandler: LocalComicUriHandler,
+    private val pdfPageRenderer: PdfPageRenderer? = null,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : LocalComicRepository {
 
@@ -65,11 +67,20 @@ class LocalComicRepositoryImpl(
             persistedResult = resolved
             val persistedUri = resolved.uri
 
-            val pages = archiveExtractor.listPages(persistedUri).getOrThrow()
-            val coverResult = extractCoverImage(
-                persistedUri = persistedUri,
-                firstEntryName = pages.first().entryName,
-            )
+            val isPdf = pdfPageRenderer?.isPdf(persistedUri) == true
+            val pageCount: Int
+            val coverResult: CoverImageResult?
+            if (isPdf) {
+                pageCount = pdfPageRenderer.getPageCount(persistedUri).getOrThrow()
+                coverResult = extractPdfCoverImage(persistedUri)
+            } else {
+                val pages = archiveExtractor.listPages(persistedUri).getOrThrow()
+                pageCount = pages.size
+                coverResult = extractCoverImage(
+                    persistedUri = persistedUri,
+                    firstEntryName = pages.first().entryName,
+                )
+            }
             createdCoverFile = coverResult?.createdFile
             val coverPath = coverResult?.path
 
@@ -78,7 +89,7 @@ class LocalComicRepositoryImpl(
             val entity = LocalComicEntity(
                 uri = persistedUri,
                 title = title,
-                pageCount = pages.size,
+                pageCount = pageCount,
                 coverCachePath = coverPath,
                 lastOpenedAtEpochMs = now,
                 createdAtEpochMs = now,
@@ -163,8 +174,36 @@ class LocalComicRepositoryImpl(
         )
     }.getOrNull()
 
+    private fun extractPdfCoverImage(
+        persistedUri: String,
+    ): CoverImageResult? = runCatching {
+        val renderer = pdfPageRenderer ?: return null
+        val pngBytes = renderer.renderPageToPng(
+            uriOrPath = persistedUri,
+            pageIndex = 0,
+            maxDimensionPx = PdfPageRenderer.COVER_THUMBNAIL_MAX_DIMENSION_PX,
+        ).getOrThrow()
+        fileSystem.createDirectories(localCoversDir)
+        val coverPath = localCoversDir / "${sha256Hex(persistedUri)}.png"
+        val existedBefore = fileSystem.exists(coverPath)
+        try {
+            fileSystem.sink(coverPath).buffer().use { dst ->
+                dst.write(pngBytes)
+            }
+        } catch (t: Throwable) {
+            if (!existedBefore) {
+                runCatching { fileSystem.delete(coverPath) }
+            }
+            throw t
+        }
+        CoverImageResult(
+            path = coverPath.toString(),
+            createdFile = if (existedBefore) null else coverPath,
+        )
+    }.getOrNull()
+
     private fun stripArchiveExtension(name: String): String =
-        name.replace(Regex("\\.(cbz|zip)$", RegexOption.IGNORE_CASE), "").ifBlank { name }
+        name.replace(Regex("\\.(cbz|zip|pdf)$", RegexOption.IGNORE_CASE), "").ifBlank { name }
 
     private fun sha256Hex(input: String): String =
         input.encodeUtf8().sha256().hex()

@@ -29,6 +29,9 @@ kotlin {
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.koin.android)
         }
+        jvmMain.dependencies {
+            implementation(libs.pdfbox)
+        }
         jvmTest.dependencies {
             implementation(libs.junit)
             implementation(libs.kotlinx.coroutines.test)

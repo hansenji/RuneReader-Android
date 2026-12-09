@@ -12,6 +12,7 @@ private val CBZ_MIME_TYPES = arrayOf(
     "application/vnd.comicbook+zip",
     "application/x-cbz",
     "application/zip",
+    "application/pdf",
     "application/octet-stream",
 )
 

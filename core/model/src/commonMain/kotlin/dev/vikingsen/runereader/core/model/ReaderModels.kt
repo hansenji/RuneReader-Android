@@ -77,6 +77,12 @@ sealed interface PageSource {
         val uri: String,
         val entryName: String,
     ) : PageSource
+
+    data class PdfPage(
+        override val pageNumber: Int,
+        val documentId: Long,
+        val uri: String,
+    ) : PageSource
 }
 
 sealed interface ReaderSpread {

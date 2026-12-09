@@ -240,6 +240,31 @@ class ReaderViewModelTest {
     }
 
     @Test
+    fun `PDF format loads into Reading state and resolves PdfPage sources`() = runTest {
+        val pdfInfo = kavitaChapterInfo(chapterId = 201, format = ContentFormat.PDF, pageCount = 4)
+        stubDefaults()
+        coEvery { readerRepository.loadKavitaChapter(201, 10, 20, 30) } returns Result.success(pdfInfo)
+        coEvery { readerRepository.resolvePage(any(), any()) } answers {
+            val page = secondArg<Int>()
+            PageSource.PdfPage(pageNumber = page, documentId = -201L, uri = "/cache/201/chapter.pdf")
+        }
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(201, 10, 20, 30))
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        val state = vm.uiState.value as ReaderUiState.Reading
+        assertEquals(ContentFormat.PDF, state.chapterInfo.format)
+        assertEquals(4, state.chapterInfo.pageCount)
+        val source = state.resolvedPages[0] as PageSource.PdfPage
+        assertEquals(-201L, source.documentId)
+        assertEquals("/cache/201/chapter.pdf", source.uri)
+        collectJob.cancel()
+    }
+
+    @Test
     fun `LTR, RTL, VERTICAL, and Double-Page Spread transitions preserve currentPage and map spreadIndexForPage`() = runTest {
         val info = kavitaChapterInfo(pageCount = 6)
         stubDefaults(
@@ -555,6 +580,19 @@ class ReaderViewModelTest {
             entryName = "003.png",
         )
         assertEquals(cbz, cbz.toCoilModel())
+
+        val pdf = PageSource.PdfPage(
+            pageNumber = 1,
+            documentId = -201L,
+            uri = "/cache/201/chapter.pdf",
+        )
+        assertEquals(pdf, pdf.toCoilModel())
+
+        val kavitaPdfInfo = kavitaChapterInfo(chapterId = 201, format = ContentFormat.PDF)
+        assertEquals(
+            pdf,
+            resolveScrubberPreviewModel(kavitaPdfInfo, 1, mapOf(1 to pdf)),
+        )
 
         val kavitaInfo = kavitaChapterInfo(chapterId = 99)
         assertEquals(

@@ -10,7 +10,7 @@
 
     <string name="reader_coming_soon_badge">Coming Soon</string>
     <string name="reader_coming_soon_title">%1$s Reader Coming Soon</string>
-    <string name="reader_coming_soon_message">Rune Reader v1 focuses on CBZ and CBR comic archives. Support for %1$s reading is planned for a future update.</string>
+    <string name="reader_coming_soon_message">Rune Reader currently supports CBZ, CBR, and PDF files. Support for %1$s reading is planned for a future update.</string>
     <string name="reader_format_epub">EPUB</string>
     <string name="reader_format_pdf">PDF</string>
     <string name="reader_format_unknown">This format</string>

@@ -452,6 +452,42 @@ class KavitaRemoteDataSource(
         return totalBytes
     }
 
+    suspend fun downloadChapterPdf(
+        chapterId: Int,
+        onContentLength: (Long?) -> Unit = {},
+        onChunk: suspend (bytes: ByteArray, length: Int) -> Unit,
+    ): Long {
+        val (base, apiKey) = requireAuthenticatedBaseUrlAndApiKey()
+        var totalBytes = 0L
+        httpClient.prepareGet("$base/api/Reader/pdf") {
+            parameter("chapterId", chapterId)
+            if (!apiKey.isNullOrBlank()) {
+                parameter("apiKey", apiKey)
+            }
+            headers.remove(HttpHeaders.Accept)
+            header(HttpHeaders.Accept, "application/pdf, */*")
+            timeout {
+                requestTimeoutMillis = ARCHIVE_DOWNLOAD_REQUEST_TIMEOUT_MS
+                socketTimeoutMillis = ARCHIVE_DOWNLOAD_SOCKET_TIMEOUT_MS
+            }
+        }.execute { response ->
+            ensureSuccess(response)
+            onContentLength(response.contentLength()?.takeIf { it > 0L })
+            val channel = response.bodyAsChannel()
+            val buffer = ByteArray(ARCHIVE_STREAM_BUFFER_BYTES)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val read = channel.readAvailable(buffer, 0, buffer.size)
+                if (read < 0) break
+                if (read > 0) {
+                    onChunk(buffer, read)
+                    totalBytes += read
+                }
+            }
+        }
+        return totalBytes
+    }
+
     suspend fun getNextChapter(
         seriesId: Int,
         volumeId: Int,

@@ -9,7 +9,7 @@ enum class ContentFormat(val kavitaValue: Int) {
     ;
 
     val isComicReadable: Boolean
-        get() = this == IMAGE || this == ARCHIVE
+        get() = this == IMAGE || this == ARCHIVE || this == PDF
 
     companion object {
         fun fromKavitaInt(value: Int): ContentFormat =

@@ -1,6 +1,7 @@
 package dev.vikingsen.runereader.data.offline
 
 import dev.vikingsen.runereader.core.archive.ArchivePageExtractor
+import dev.vikingsen.runereader.core.archive.PdfPageRenderer
 import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
 import dev.vikingsen.runereader.core.network.KavitaHttpException
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
@@ -19,6 +20,7 @@ internal class ChapterArchiveDownloader(
     private val remoteDataSource: KavitaRemoteDataSource,
     private val archiveExtractor: ArchivePageExtractor,
     private val storageHelper: OfflineStorageHelper,
+    private val pdfPageRenderer: PdfPageRenderer? = null,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     suspend fun downloadChapterCbz(
@@ -146,7 +148,123 @@ internal class ChapterArchiveDownloader(
         }
     }
 
+    suspend fun downloadChapterPdf(
+        chapterId: Int,
+        seriesId: Int,
+        volumeId: Int,
+        isPinned: Boolean,
+        canContinue: () -> Boolean = { true },
+        onProgress: (suspend (downloadedBytes: Long, totalBytes: Long?) -> Unit)? = null,
+    ): ChapterArchiveDownloadOutcome {
+        return try {
+            storageHelper.withChapterLock(chapterId) {
+                val existing = offlineCacheDao.getChapterArchive(chapterId)
+                if (existing != null && storageHelper.exists(existing.filePath) &&
+                    (pdfPageRenderer?.isPdf(existing.filePath) ?: existing.filePath.endsWith(".pdf", ignoreCase = true))
+                ) {
+                    if (isPinned && !existing.isPinned) {
+                        offlineCacheDao.promoteChapterArchiveToPinned(chapterId)
+                    } else if (!existing.isPinned) {
+                        offlineCacheDao.touchChapterArchive(chapterId, clock())
+                    }
+                    return@withChapterLock ChapterArchiveDownloadOutcome.DOWNLOADED
+                }
+
+                if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
+                    storageHelper.evictUnpinnedToLimit()
+                    if (!storageHelper.hasSufficientFreeSpace()) {
+                        return@withChapterLock ChapterArchiveDownloadOutcome.STOPPED
+                    }
+                }
+
+                val headerBytes = ByteArray(5)
+                var headerCount = 0
+                var bytesSinceSpaceCheck = 0L
+                var downloadedBytes = 0L
+                var expectedTotalBytes: Long? = null
+
+                val pdfPath = storageHelper.writeChapterPdf(chapterId) { sink ->
+                    val chunkHandler: suspend (ByteArray, Int) -> Unit = { chunk, length ->
+                        if (!canContinue()) {
+                            throw StreamInterruptedException()
+                        }
+                        if (headerCount < 5) {
+                            val toCopy = minOf(5 - headerCount, length)
+                            System.arraycopy(chunk, 0, headerBytes, headerCount, toCopy)
+                            headerCount += toCopy
+                            if (headerCount == 5 && !PdfPageRenderer.isPdfHeader(headerBytes, headerCount)) {
+                                throw NotPdfDocumentException()
+                            }
+                        }
+                        if (!isPinned) {
+                            bytesSinceSpaceCheck += length
+                            if (bytesSinceSpaceCheck >= SPACE_CHECK_INTERVAL_BYTES) {
+                                bytesSinceSpaceCheck = 0L
+                                if (!storageHelper.hasSufficientFreeSpace(length.toLong())) {
+                                    throw InsufficientDiskSpaceException()
+                                }
+                            }
+                        }
+                        sink.write(chunk, 0, length)
+                        downloadedBytes += length
+                        if (onProgress != null) {
+                            onProgress(downloadedBytes, expectedTotalBytes)
+                        }
+                    }
+
+                    remoteDataSource.downloadChapterPdf(
+                        chapterId = chapterId,
+                        onContentLength = { expectedTotalBytes = it },
+                        onChunk = chunkHandler,
+                    )
+                }
+
+                if (headerCount < 5 || !PdfPageRenderer.isPdfHeader(headerBytes, headerCount)) {
+                    storageHelper.deleteFile(pdfPath)
+                    return@withChapterLock ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+                }
+
+                val pageCount = pdfPageRenderer?.getPageCount(pdfPath.toString())?.getOrNull() ?: 1
+                if (pageCount <= 0) {
+                    storageHelper.deleteFile(pdfPath)
+                    return@withChapterLock ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+                }
+
+                storageHelper.upsertChapterArchiveRecord(
+                    chapterId = chapterId,
+                    seriesId = seriesId,
+                    volumeId = volumeId,
+                    path = pdfPath,
+                    pageCount = pageCount,
+                    isPinned = isPinned,
+                )
+                if (!isPinned) {
+                    storageHelper.evictUnpinnedToLimit()
+                }
+                ChapterArchiveDownloadOutcome.DOWNLOADED
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: UnauthenticatedException) {
+            throw e
+        } catch (_: StreamInterruptedException) {
+            ChapterArchiveDownloadOutcome.STOPPED
+        } catch (_: NotPdfDocumentException) {
+            ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+        } catch (_: InsufficientDiskSpaceException) {
+            storageHelper.evictUnpinnedToLimit()
+            ChapterArchiveDownloadOutcome.STOPPED
+        } catch (_: Throwable) {
+            if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
+                ChapterArchiveDownloadOutcome.STOPPED
+            } else {
+                ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+            }
+        }
+    }
+
     private class NotCbzArchiveException : Exception()
+    private class NotPdfDocumentException : Exception()
     private class InsufficientDiskSpaceException : Exception()
     private class StreamInterruptedException : Exception()
 

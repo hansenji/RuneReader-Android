@@ -61,6 +61,7 @@ val dataModule = module {
             remoteDataSource = get(),
             archiveExtractor = get(),
             storageHelper = get(),
+            pdfPageRenderer = get(),
         )
     }
 
@@ -104,7 +105,36 @@ val dataModule = module {
         )
     }
     single<LibraryRepositoryImpl>() bind LibraryRepository::class
-    single<ReaderRepositoryImpl>() bind ReaderRepository::class
+    single<ReaderRepository> {
+        val downloader = get<ChapterArchiveDownloader>()
+        val offlineCacheDao = get<dev.vikingsen.runereader.core.database.dao.OfflineCacheDao>()
+        ReaderRepositoryImpl(
+            remoteDataSource = get(),
+            chapterDao = get(),
+            seriesDao = get(),
+            libraryDao = get(),
+            offlineCacheDao = offlineCacheDao,
+            readingProgressDao = get(),
+            localComicDao = get(),
+            seriesReaderOverrideDao = get(),
+            archiveExtractor = get(),
+            progressSyncEngine = get(),
+            pdfPageRenderer = get(),
+            ensureKavitaPdfCached = { chapterId, seriesId, volumeId ->
+                val outcome = downloader.downloadChapterPdf(
+                    chapterId = chapterId,
+                    seriesId = seriesId,
+                    volumeId = volumeId,
+                    isPinned = false,
+                )
+                if (outcome == dev.vikingsen.runereader.data.offline.ChapterArchiveDownloadOutcome.DOWNLOADED) {
+                    offlineCacheDao.getChapterArchive(chapterId)?.filePath
+                } else {
+                    null
+                }
+            },
+        )
+    }
     single<OfflineRepositoryImpl>() bind OfflineRepository::class
     single<LocalComicRepository> {
         LocalComicRepositoryImpl(
@@ -114,6 +144,7 @@ val dataModule = module {
             archiveExtractor = get(),
             storageProvider = get(),
             uriHandler = get(),
+            pdfPageRenderer = get(),
         )
     }
     single<SettingsRepositoryImpl>() bind SettingsRepository::class
