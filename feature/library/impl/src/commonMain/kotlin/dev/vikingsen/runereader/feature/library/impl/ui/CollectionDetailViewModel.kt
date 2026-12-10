@@ -44,7 +44,6 @@ class CollectionDetailViewModel(
     private val networkMonitor: NetworkMonitor,
 ) : ViewModel() {
 
-    private val rawSeriesFlow = MutableStateFlow<List<Series>>(emptyList())
     private val isLoadingFlow = MutableStateFlow(true)
     private val isRefreshingFlow = MutableStateFlow(false)
     private val hasErrorFlow = MutableStateFlow(false)
@@ -75,7 +74,7 @@ class CollectionDetailViewModel(
     }
 
     val uiState: StateFlow<CollectionDetailUiState> = combine(
-        rawSeriesFlow,
+        libraryRepository.observeSeriesInCollection(collectionId),
         seriesDownloadStatusFlow,
         isLoadingFlow,
         isRefreshingFlow,
@@ -87,7 +86,7 @@ class CollectionDetailViewModel(
         }
         CollectionDetailUiState(
             title = title,
-            isLoading = isLoading,
+            isLoading = isLoading && merged.isEmpty(),
             isRefreshing = isRefreshing,
             series = merged,
             isOnline = isOnline,
@@ -160,8 +159,7 @@ class CollectionDetailViewModel(
             hasErrorFlow.value = false
             try {
                 libraryRepository.getSeriesInCollection(collectionId)
-                    .onSuccess { list ->
-                        rawSeriesFlow.value = list
+                    .onSuccess {
                         hasErrorFlow.value = false
                     }
                     .onFailure {

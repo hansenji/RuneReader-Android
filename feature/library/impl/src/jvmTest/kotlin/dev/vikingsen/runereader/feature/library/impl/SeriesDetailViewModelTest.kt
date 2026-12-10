@@ -39,6 +39,7 @@ class SeriesDetailViewModelTest {
     private val downloadStatesFlow = MutableStateFlow<Map<Int, DownloadStatus>>(emptyMap())
     private val pinnedChaptersFlow = MutableStateFlow<List<PinnedChapterSummary>>(emptyList())
     private val isOnlineFlow = MutableStateFlow(true)
+    private val seriesDetailFlow = MutableStateFlow<SeriesDetail?>(null)
 
     private fun sampleDetail(): SeriesDetail {
         val ch1 = Chapter(
@@ -131,6 +132,7 @@ class SeriesDetailViewModelTest {
         },
         networkMonitor: NetworkMonitor = mockk(relaxed = true),
     ): SeriesDetailViewModel {
+        every { libraryRepository.observeSeriesDetail(seriesId) } returns seriesDetailFlow
         every { offlineRepository.observeDownloadStates() } returns downloadStatesFlow
         every { offlineRepository.observePinnedChapters() } returns pinnedChaptersFlow
         every { networkMonitor.isOnline } returns isOnlineFlow
@@ -147,7 +149,11 @@ class SeriesDetailViewModelTest {
     @Test
     fun `loads series detail and selects in-progress chapter as primaryChapter`() = runTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
-        coEvery { libraryRepository.getSeriesDetail(1) } returns Result.success(sampleDetail())
+        val detail = sampleDetail()
+        coEvery { libraryRepository.getSeriesDetail(1) } coAnswers {
+            seriesDetailFlow.value = detail
+            Result.success(detail)
+        }
 
         val viewModel = createViewModel(libraryRepository = libraryRepository)
         val job = launch { viewModel.uiState.collect {} }
@@ -164,7 +170,11 @@ class SeriesDetailViewModelTest {
     @Test
     fun `merges live download states into chapters volumes and series`() = runTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
-        coEvery { libraryRepository.getSeriesDetail(1) } returns Result.success(sampleDetail())
+        val initialDetail = sampleDetail()
+        coEvery { libraryRepository.getSeriesDetail(1) } coAnswers {
+            seriesDetailFlow.value = initialDetail
+            Result.success(initialDetail)
+        }
 
         val viewModel = createViewModel(libraryRepository = libraryRepository)
         val job = launch { viewModel.uiState.collect {} }
@@ -189,8 +199,19 @@ class SeriesDetailViewModelTest {
     fun `toggleWantToRead markRead download and resetProgress delegate to repositories`() = runTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
         val offlineRepository: OfflineRepository = mockk(relaxed = true)
-        coEvery { libraryRepository.getSeriesDetail(1) } returns Result.success(sampleDetail())
-        coEvery { libraryRepository.setWantToRead(1, true) } returns Result.success(Unit)
+        val detail = sampleDetail()
+        coEvery { libraryRepository.getSeriesDetail(1) } coAnswers {
+            if (seriesDetailFlow.value == null) {
+                seriesDetailFlow.value = detail
+            }
+            Result.success(seriesDetailFlow.value!!)
+        }
+        coEvery { libraryRepository.setWantToRead(1, true) } coAnswers {
+            seriesDetailFlow.value = seriesDetailFlow.value?.let {
+                it.copy(series = it.series.copy(isWantToRead = true))
+            }
+            Result.success(Unit)
+        }
         coEvery { libraryRepository.markSeriesRead(1, true) } returns Result.success(Unit)
         coEvery { libraryRepository.markVolumeRead(1, 10, true) } returns Result.success(Unit)
         coEvery { libraryRepository.markChapterRead(1, 10, 102, true) } returns Result.success(Unit)
@@ -241,10 +262,17 @@ class SeriesDetailViewModelTest {
     @Test
     fun `error state recovers on refresh`() = runTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
-        coEvery { libraryRepository.getSeriesDetail(1) } returnsMany listOf(
-            Result.failure(RuntimeException("Network down")),
-            Result.success(sampleDetail()),
-        )
+        val detail = sampleDetail()
+        var attempt = 0
+        coEvery { libraryRepository.getSeriesDetail(1) } coAnswers {
+            attempt++
+            if (attempt == 1) {
+                Result.failure(RuntimeException("Network down"))
+            } else {
+                seriesDetailFlow.value = detail
+                Result.success(detail)
+            }
+        }
 
         val viewModel = createViewModel(libraryRepository = libraryRepository)
         val job = launch { viewModel.uiState.collect {} }
@@ -256,6 +284,25 @@ class SeriesDetailViewModelTest {
 
         assertFalse(viewModel.uiState.value.hasError)
         assertEquals("Test Manga", viewModel.uiState.value.detail?.series?.name)
+        job.cancel()
+    }
+
+    @Test
+    fun `renders cached Room SeriesDetail immediately even when offline refresh fails`() = runTest {
+        val libraryRepository: LibraryRepository = mockk(relaxed = true)
+        seriesDetailFlow.value = sampleDetail()
+        isOnlineFlow.value = false
+        coEvery { libraryRepository.getSeriesDetail(1) } returns Result.failure(RuntimeException("Offline"))
+
+        val viewModel = createViewModel(libraryRepository = libraryRepository)
+        val job = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isLoading)
+        assertFalse(state.hasError)
+        assertEquals("Test Manga", state.detail?.series?.name)
+        assertEquals(102, state.primaryChapter?.id)
         job.cancel()
     }
 

@@ -5,8 +5,14 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import dev.vikingsen.runereader.core.database.entity.CollectionEntity
+import dev.vikingsen.runereader.core.database.entity.CollectionSeriesEntity
+import dev.vikingsen.runereader.core.database.entity.HomeShelfSeriesEntity
 import dev.vikingsen.runereader.core.database.entity.OfflineChapterArchiveEntity
+import dev.vikingsen.runereader.core.database.entity.ReadingListEntity
+import dev.vikingsen.runereader.core.database.entity.ReadingListItemEntity
 import dev.vikingsen.runereader.core.database.entity.SeriesReaderOverrideEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.After
@@ -37,8 +43,8 @@ class RuneReaderDatabaseMigrationTest {
     }
 
     @Test
-    fun `exported schema snapshots exist for versions 1 through 3`() {
-        for (version in 1..3) {
+    fun `exported schema snapshots exist for versions 1 through 4`() {
+        for (version in 1..4) {
             val schema = loadSchemaJson(version)
             assertEquals(version, schema.getJSONObject("database").getInt("version"))
         }
@@ -123,7 +129,11 @@ class RuneReaderDatabaseMigrationTest {
         }
 
         val migratedDb = Room.databaseBuilder(context, RuneReaderDatabase::class.java, dbName)
-            .addMigrations(RuneReaderDatabase.MIGRATION_1_2, RuneReaderDatabase.MIGRATION_2_3)
+            .addMigrations(
+                RuneReaderDatabase.MIGRATION_1_2,
+                RuneReaderDatabase.MIGRATION_2_3,
+                RuneReaderDatabase.MIGRATION_3_4,
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -190,7 +200,10 @@ class RuneReaderDatabaseMigrationTest {
         }
 
         val migratedDb = Room.databaseBuilder(context, RuneReaderDatabase::class.java, dbName)
-            .addMigrations(RuneReaderDatabase.MIGRATION_2_3)
+            .addMigrations(
+                RuneReaderDatabase.MIGRATION_2_3,
+                RuneReaderDatabase.MIGRATION_3_4,
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -209,6 +222,75 @@ class RuneReaderDatabaseMigrationTest {
             )
             migratedDb.seriesReaderOverrideDao().upsert(override)
             assertEquals(override, migratedDb.seriesReaderOverrideDao().getByLocalComicId(99L))
+        } finally {
+            migratedDb.close()
+        }
+    }
+
+    @Test
+    fun `migrate 3 to 4 preserves v3 data and enables home shelf tables`() = runTest {
+        val dbName = "migration_test_3_to_4.db"
+        createDatabaseFromSchema(dbName, version = 3) { db ->
+            db.execSQL(
+                """
+                INSERT INTO series (
+                    id, libraryId, libraryName, name, localizedName, sortName, summary,
+                    formatValue, pages, pagesRead, minNumber, maxNumber, publicationStatus,
+                    genresJson, tagsJson, writersJson, isWantToRead, lastModifiedEpochMs, sortIndex
+                ) VALUES (
+                    30, 1, 'Comics', 'Saga', NULL, 'saga', 'Space opera',
+                    1, 150, 20, 1.0, 10.0, 0,
+                    '["Sci-Fi"]', '[]', '["Brian K. Vaughan"]', 1, 1700000000000, 0
+                )
+                """.trimIndent(),
+            )
+        }
+
+        val migratedDb = Room.databaseBuilder(context, RuneReaderDatabase::class.java, dbName)
+            .addMigrations(RuneReaderDatabase.MIGRATION_3_4)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            assertEquals("Saga", migratedDb.seriesDao().getById(30)?.name)
+
+            migratedDb.homeShelfDao().replaceShelf(
+                HomeShelfSeriesEntity.SHELF_ON_DECK,
+                listOf(HomeShelfSeriesEntity(HomeShelfSeriesEntity.SHELF_ON_DECK, seriesId = 30, position = 0)),
+            )
+            migratedDb.homeShelfDao().replaceCollections(
+                listOf(CollectionEntity(id = 1, title = "Sci-Fi", summary = null, seriesCount = 5, promoted = true, sortIndex = 0)),
+            )
+            migratedDb.homeShelfDao().replaceReadingLists(
+                listOf(ReadingListEntity(id = 2, title = "Must Read", summary = null, itemCount = 3, promoted = false, sortIndex = 0)),
+            )
+            migratedDb.homeShelfDao().replaceCollectionSeries(
+                collectionId = 1,
+                entries = listOf(CollectionSeriesEntity(collectionId = 1, seriesId = 30, position = 0)),
+            )
+            migratedDb.homeShelfDao().replaceReadingListItems(
+                readingListId = 2,
+                items = listOf(
+                    ReadingListItemEntity(
+                        id = 100,
+                        readingListId = 2,
+                        seriesId = 30,
+                        seriesName = "Saga",
+                        volumeId = 1,
+                        volumeNumber = "1",
+                        chapterId = 10,
+                        chapterNumber = "1",
+                        title = "Issue 1",
+                        sortOrder = 0,
+                    ),
+                ),
+            )
+
+            assertEquals(listOf(30), migratedDb.homeShelfDao().observeShelfSeries(HomeShelfSeriesEntity.SHELF_ON_DECK).first().map { it.id })
+            assertEquals(listOf("Sci-Fi"), migratedDb.homeShelfDao().observeCollections().first().map { it.title })
+            assertEquals(listOf("Must Read"), migratedDb.homeShelfDao().observeReadingLists().first().map { it.title })
+            assertEquals(listOf(30), migratedDb.homeShelfDao().observeCollectionSeries(1).first().map { it.id })
+            assertEquals(listOf(100), migratedDb.homeShelfDao().observeReadingListItems(2).first().map { it.id })
         } finally {
             migratedDb.close()
         }

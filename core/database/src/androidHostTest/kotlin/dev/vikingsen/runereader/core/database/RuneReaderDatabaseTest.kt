@@ -598,7 +598,11 @@ class RuneReaderDatabaseTest {
         }
 
         val migratedDb = Room.databaseBuilder(context, RuneReaderDatabase::class.java, dbName)
-            .addMigrations(RuneReaderDatabase.MIGRATION_1_2, RuneReaderDatabase.MIGRATION_2_3)
+            .addMigrations(
+                RuneReaderDatabase.MIGRATION_1_2,
+                RuneReaderDatabase.MIGRATION_2_3,
+                RuneReaderDatabase.MIGRATION_3_4,
+            )
             .allowMainThreadQueries()
             .build()
         try {
@@ -635,6 +639,7 @@ class RuneReaderDatabaseTest {
         assertNotNull(koin.get<dev.vikingsen.runereader.core.database.dao.OfflineCacheDao>())
         assertNotNull(koin.get<dev.vikingsen.runereader.core.database.dao.LocalComicDao>())
         assertNotNull(koin.get<dev.vikingsen.runereader.core.database.dao.SeriesReaderOverrideDao>())
+        assertNotNull(koin.get<dev.vikingsen.runereader.core.database.dao.HomeShelfDao>())
         providedDb.close()
     }
 

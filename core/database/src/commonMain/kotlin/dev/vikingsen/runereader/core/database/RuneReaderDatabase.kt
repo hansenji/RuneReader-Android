@@ -10,6 +10,7 @@ import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import dev.vikingsen.runereader.core.database.dao.ChapterDao
+import dev.vikingsen.runereader.core.database.dao.HomeShelfDao
 import dev.vikingsen.runereader.core.database.dao.LibraryDao
 import dev.vikingsen.runereader.core.database.dao.LocalComicDao
 import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
@@ -19,10 +20,15 @@ import dev.vikingsen.runereader.core.database.dao.SeriesReaderOverrideDao
 import dev.vikingsen.runereader.core.database.dao.VolumeDao
 import dev.vikingsen.runereader.core.database.entity.ChapterDownloadEntity
 import dev.vikingsen.runereader.core.database.entity.ChapterEntity
+import dev.vikingsen.runereader.core.database.entity.CollectionEntity
+import dev.vikingsen.runereader.core.database.entity.CollectionSeriesEntity
+import dev.vikingsen.runereader.core.database.entity.HomeShelfSeriesEntity
 import dev.vikingsen.runereader.core.database.entity.LibraryEntity
 import dev.vikingsen.runereader.core.database.entity.LocalComicEntity
 import dev.vikingsen.runereader.core.database.entity.OfflineChapterArchiveEntity
 import dev.vikingsen.runereader.core.database.entity.OfflinePageCacheEntity
+import dev.vikingsen.runereader.core.database.entity.ReadingListEntity
+import dev.vikingsen.runereader.core.database.entity.ReadingListItemEntity
 import dev.vikingsen.runereader.core.database.entity.ReadingProgressEntity
 import dev.vikingsen.runereader.core.database.entity.SeriesEntity
 import dev.vikingsen.runereader.core.database.entity.SeriesReaderOverrideEntity
@@ -40,8 +46,13 @@ import dev.vikingsen.runereader.core.database.entity.VolumeEntity
         ChapterDownloadEntity::class,
         LocalComicEntity::class,
         SeriesReaderOverrideEntity::class,
+        HomeShelfSeriesEntity::class,
+        CollectionEntity::class,
+        ReadingListEntity::class,
+        CollectionSeriesEntity::class,
+        ReadingListItemEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @ConstructedBy(RuneReaderDatabaseConstructor::class)
@@ -54,6 +65,7 @@ abstract class RuneReaderDatabase : RoomDatabase() {
     abstract fun offlineCacheDao(): OfflineCacheDao
     abstract fun localComicDao(): LocalComicDao
     abstract fun seriesReaderOverrideDao(): SeriesReaderOverrideDao
+    abstract fun homeShelfDao(): HomeShelfDao
 
     suspend fun clearKavitaUserData() {
         useWriterConnection { transactor ->
@@ -63,6 +75,11 @@ abstract class RuneReaderDatabase : RoomDatabase() {
                 offlineCacheDao().deleteAllChapterDownloads()
                 offlineCacheDao().deleteAllChapterArchives()
                 offlineCacheDao().deleteAllPages()
+                homeShelfDao().deleteAllShelves()
+                homeShelfDao().deleteAllCollectionSeries()
+                homeShelfDao().deleteAllReadingListItems()
+                homeShelfDao().deleteAllCollections()
+                homeShelfDao().deleteAllReadingLists()
                 chapterDao().deleteAll()
                 volumeDao().deleteAll()
                 seriesDao().deleteAll()
@@ -134,6 +151,96 @@ abstract class RuneReaderDatabase : RoomDatabase() {
                 connection.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_series_reader_override_localComicId` " +
                         "ON `series_reader_override` (`localComicId`)",
+                )
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `home_shelf_series` (
+                        `shelfType` TEXT NOT NULL,
+                        `seriesId` INTEGER NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        PRIMARY KEY(`shelfType`, `seriesId`),
+                        FOREIGN KEY(`seriesId`) REFERENCES `series`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_home_shelf_series_seriesId` " +
+                        "ON `home_shelf_series` (`seriesId`)",
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_home_shelf_series_shelfType_position` " +
+                        "ON `home_shelf_series` (`shelfType`, `position`)",
+                )
+                connection.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `collections` (
+                        `id` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `summary` TEXT,
+                        `seriesCount` INTEGER NOT NULL,
+                        `promoted` INTEGER NOT NULL,
+                        `sortIndex` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                connection.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `reading_lists` (
+                        `id` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `summary` TEXT,
+                        `itemCount` INTEGER NOT NULL,
+                        `promoted` INTEGER NOT NULL,
+                        `sortIndex` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                connection.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `collection_series` (
+                        `collectionId` INTEGER NOT NULL,
+                        `seriesId` INTEGER NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        PRIMARY KEY(`collectionId`, `seriesId`),
+                        FOREIGN KEY(`seriesId`) REFERENCES `series`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_collection_series_seriesId` " +
+                        "ON `collection_series` (`seriesId`)",
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_collection_series_collectionId_position` " +
+                        "ON `collection_series` (`collectionId`, `position`)",
+                )
+                connection.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `reading_list_items` (
+                        `id` INTEGER NOT NULL,
+                        `readingListId` INTEGER NOT NULL,
+                        `seriesId` INTEGER NOT NULL,
+                        `seriesName` TEXT NOT NULL,
+                        `volumeId` INTEGER NOT NULL,
+                        `volumeNumber` TEXT,
+                        `chapterId` INTEGER NOT NULL,
+                        `chapterNumber` TEXT,
+                        `title` TEXT,
+                        `sortOrder` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_reading_list_items_readingListId_sortOrder` " +
+                        "ON `reading_list_items` (`readingListId`, `sortOrder`)",
                 )
             }
         }

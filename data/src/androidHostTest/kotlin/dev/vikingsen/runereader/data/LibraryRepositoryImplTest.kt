@@ -10,7 +10,12 @@ import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.network.createKavitaJson
+import dev.vikingsen.runereader.core.network.dto.AppUserCollectionDto
 import dev.vikingsen.runereader.core.network.dto.ChapterDto
+import dev.vikingsen.runereader.core.network.dto.PagedSeriesResponse
+import dev.vikingsen.runereader.core.network.dto.PaginationHeader
+import dev.vikingsen.runereader.core.network.dto.ReadingListDto
+import dev.vikingsen.runereader.core.network.dto.ReadingListItemDto
 import dev.vikingsen.runereader.core.network.dto.SeriesDetailDto
 import dev.vikingsen.runereader.core.network.dto.SeriesDto
 import dev.vikingsen.runereader.core.network.dto.SeriesMetadataDto
@@ -18,6 +23,7 @@ import dev.vikingsen.runereader.core.network.dto.VolumeDto
 import dev.vikingsen.runereader.data.repository.LibraryRepositoryImpl
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -51,6 +57,7 @@ class LibraryRepositoryImplTest {
             volumeDao = db.volumeDao(),
             chapterDao = db.chapterDao(),
             offlineCacheDao = db.offlineCacheDao(),
+            homeShelfDao = db.homeShelfDao(),
             json = createKavitaJson(),
         )
     }
@@ -309,5 +316,123 @@ class LibraryRepositoryImplTest {
         assertEquals(4, target.libraryId)
         io.mockk.coVerify(exactly = 1) { remoteDataSource.getContinuePoint(60) }
         io.mockk.coVerify(exactly = 0) { remoteDataSource.getSeriesDetail(any()) }
+    }
+
+    @Test
+    fun `home shelves persist to Room in server order and survive failed refresh`() = runTest {
+        coEvery { remoteDataSource.getOnDeck(0, 1, 20) } returns listOf(
+            SeriesDto(id = 20, libraryId = 1, name = "Saga", format = ContentFormat.ARCHIVE.kavitaValue, pages = 100, pagesRead = 10),
+            SeriesDto(id = 10, libraryId = 1, name = "Berserk", format = ContentFormat.ARCHIVE.kavitaValue, pages = 200, pagesRead = 50),
+        )
+        coEvery { remoteDataSource.getRecentlyUpdatedSeries(1, 20) } returns listOf(
+            SeriesDto(id = 10, libraryId = 1, name = "Berserk", format = ContentFormat.ARCHIVE.kavitaValue, pages = 200, pagesRead = 50),
+        )
+        coEvery { remoteDataSource.getRecentlyAddedSeries(0, 1, 20) } returns listOf(
+            SeriesDto(id = 30, libraryId = 1, name = "Dune", format = ContentFormat.EPUB.kavitaValue, pages = 300, pagesRead = 0),
+        )
+        coEvery { remoteDataSource.getWantToRead(1, 50) } returns listOf(
+            SeriesDto(id = 40, libraryId = 1, name = "Monstress", format = ContentFormat.ARCHIVE.kavitaValue, pages = 120, pagesRead = 0),
+        )
+        coEvery { remoteDataSource.getCollections(false) } returns listOf(
+            AppUserCollectionDto(id = 1, title = "Sci-Fi", itemCount = 4, promoted = true),
+            AppUserCollectionDto(id = 2, title = "Fantasy", itemCount = 7, promoted = false),
+        )
+        coEvery { remoteDataSource.getReadingLists() } returns listOf(
+            ReadingListDto(id = 11, title = "Weekend", itemCount = 3, promoted = false),
+        )
+
+        assertTrue(repo.getOnDeck().isSuccess)
+        assertTrue(repo.getRecentlyUpdated().isSuccess)
+        assertTrue(repo.getRecentlyAdded().isSuccess)
+        assertTrue(repo.getWantToRead().isSuccess)
+        assertTrue(repo.getCollections().isSuccess)
+        assertTrue(repo.getReadingLists().isSuccess)
+
+        assertEquals(listOf(20, 10), repo.observeOnDeck().first().map { it.id })
+        assertEquals(listOf(10), repo.observeRecentlyUpdated().first().map { it.id })
+        assertEquals(listOf(30), repo.observeRecentlyAdded().first().map { it.id })
+        assertEquals(listOf(40), repo.observeWantToRead().first().map { it.id })
+        assertEquals(listOf("Sci-Fi", "Fantasy"), repo.observeCollections().first().map { it.title })
+        assertEquals(listOf("Weekend"), repo.observeReadingLists().first().map { it.title })
+
+        // Failed refresh preserves cached Room data
+        coEvery { remoteDataSource.getOnDeck(0, 1, 20) } throws IOException("Offline")
+        assertTrue(repo.getOnDeck().isFailure)
+        assertEquals(listOf(20, 10), repo.observeOnDeck().first().map { it.id })
+
+        // setWantToRead(false) removes series from Want To Read shelf immediately
+        coEvery { remoteDataSource.removeWantToRead(listOf(40)) } returns Unit
+        assertTrue(repo.setWantToRead(40, false).isSuccess)
+        assertTrue(repo.observeWantToRead().first().isEmpty())
+
+        // clearKavitaUserData clears all cached home shelves
+        db.clearKavitaUserData()
+        assertTrue(repo.observeOnDeck().first().isEmpty())
+        assertTrue(repo.observeCollections().first().isEmpty())
+        assertTrue(repo.observeReadingLists().first().isEmpty())
+    }
+
+    @Test
+    fun `series detail, collection series, and reading list items observe Room as source of truth`() = runTest {
+        coEvery { remoteDataSource.getSeriesAllV2(pageNumber = 1, pageSize = 100, filter = any()) } returns PagedSeriesResponse(
+            items = listOf(
+                SeriesDto(id = 70, libraryId = 1, name = "Monstress", format = ContentFormat.ARCHIVE.kavitaValue, pages = 100, pagesRead = 10),
+                SeriesDto(id = 71, libraryId = 1, name = "Saga", format = ContentFormat.ARCHIVE.kavitaValue, pages = 200, pagesRead = 50),
+            ),
+            pagination = PaginationHeader(currentPage = 1, itemsPerPage = 100, totalItems = 2, totalPages = 1),
+        )
+        coEvery { remoteDataSource.getReadingListItems(9) } returns listOf(
+            ReadingListItemDto(id = 2, readingListId = 9, seriesId = 71, seriesName = "Saga", volumeId = 1, chapterId = 20, order = 1),
+            ReadingListItemDto(id = 1, readingListId = 9, seriesId = 70, seriesName = "Monstress", volumeId = 1, chapterId = 10, order = 0),
+        )
+        coEvery { remoteDataSource.getSeries(70) } returns SeriesDto(
+            id = 70,
+            libraryId = 1,
+            name = "Monstress",
+            format = ContentFormat.ARCHIVE.kavitaValue,
+            pages = 100,
+            pagesRead = 10,
+        )
+        coEvery { remoteDataSource.getSeriesMetadata(70) } returns SeriesMetadataDto(summary = "Fantasy epic")
+        coEvery { remoteDataSource.getSeriesDetail(70) } returns SeriesDetailDto(
+            volumes = listOf(
+                VolumeDto(
+                    id = 700,
+                    seriesId = 70,
+                    number = 1,
+                    name = "Vol. 1",
+                    pages = 100,
+                    pagesRead = 10,
+                    chapters = listOf(
+                        ChapterDto(id = 7001, volumeId = 700, seriesId = 70, number = "1", title = "Ch. 1", pages = 50, pagesRead = 10),
+                    ),
+                ),
+            ),
+        )
+
+        assertTrue(repo.getSeriesInCollection(5).isSuccess)
+        assertTrue(repo.getReadingListItems(9).isSuccess)
+        assertTrue(repo.getSeriesDetail(70).isSuccess)
+
+        assertEquals(listOf(70, 71), repo.observeSeriesInCollection(5).first().map { it.id })
+        assertEquals(listOf(1, 2), repo.observeReadingListItems(9).first().map { it.id })
+        val observedDetail = repo.observeSeriesDetail(70).first()!!
+        assertEquals("Monstress", observedDetail.series.name)
+        assertEquals("Fantasy epic", observedDetail.series.summary)
+        assertEquals(1, observedDetail.volumes.size)
+        assertEquals(7001, observedDetail.volumes.first().chapters.first().id)
+
+        // Failed refreshes keep Room data intact
+        coEvery { remoteDataSource.getSeriesAllV2(pageNumber = 1, pageSize = 100, filter = any()) } throws IOException("Offline")
+        coEvery { remoteDataSource.getReadingListItems(9) } throws IOException("Offline")
+        assertTrue(repo.getSeriesInCollection(5).isFailure)
+        assertTrue(repo.getReadingListItems(9).isFailure)
+        assertEquals(listOf(70, 71), repo.observeSeriesInCollection(5).first().map { it.id })
+        assertEquals(listOf(1, 2), repo.observeReadingListItems(9).first().map { it.id })
+
+        db.clearKavitaUserData()
+        assertTrue(repo.observeSeriesInCollection(5).first().isEmpty())
+        assertTrue(repo.observeReadingListItems(9).first().isEmpty())
+        assertEquals(null, repo.observeSeriesDetail(70).first())
     }
 }

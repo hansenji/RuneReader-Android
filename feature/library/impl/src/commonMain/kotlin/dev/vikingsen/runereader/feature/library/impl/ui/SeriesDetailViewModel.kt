@@ -53,7 +53,6 @@ class SeriesDetailViewModel(
     private val networkMonitor: NetworkMonitor,
 ) : ViewModel() {
 
-    private val rawDetailFlow = MutableStateFlow<SeriesDetail?>(null)
     private val isLoadingFlow = MutableStateFlow(true)
     private val isRefreshingFlow = MutableStateFlow(false)
     private val hasErrorFlow = MutableStateFlow(false)
@@ -89,7 +88,7 @@ class SeriesDetailViewModel(
     }
 
     val uiState: StateFlow<SeriesDetailUiState> = combine(
-        rawDetailFlow,
+        libraryRepository.observeSeriesDetail(seriesId),
         offlineRepository.observeDownloadStates(),
         offlineRepository.observePinnedChapters(),
         networkMonitor.isOnline,
@@ -99,7 +98,7 @@ class SeriesDetailViewModel(
         val mergedDetail = rawDetail?.let { mergeDownloads(it, downloadStates, pinnedByChapter) }
         val resolvedTab = controls.selectedTab ?: mergedDetail?.let { defaultTabFor(it) } ?: SeriesDetailTab.VOLUMES
         SeriesDetailUiState(
-            isLoading = controls.isLoading,
+            isLoading = controls.isLoading && mergedDetail == null,
             isRefreshing = controls.isRefreshing,
             detail = mergedDetail,
             primaryChapter = mergedDetail?.resolvePrimaryChapter(),
@@ -131,15 +130,10 @@ class SeriesDetailViewModel(
     }
 
     fun toggleWantToRead() {
-        val current = rawDetailFlow.value?.series ?: return
+        val current = uiState.value.detail?.series ?: return
         val newValue = !current.isWantToRead
         viewModelScope.launch {
             libraryRepository.setWantToRead(seriesId, newValue)
-                .onSuccess {
-                    rawDetailFlow.value = rawDetailFlow.value?.let { detail ->
-                        detail.copy(series = detail.series.copy(isWantToRead = newValue))
-                    }
-                }
                 .onFailure { _events.emit(SeriesDetailEvent.ActionFailed) }
         }
     }
@@ -240,8 +234,7 @@ class SeriesDetailViewModel(
             hasErrorFlow.value = false
             try {
                 libraryRepository.getSeriesDetail(seriesId)
-                    .onSuccess { detail ->
-                        rawDetailFlow.value = detail
+                    .onSuccess {
                         hasErrorFlow.value = false
                     }
                     .onFailure {

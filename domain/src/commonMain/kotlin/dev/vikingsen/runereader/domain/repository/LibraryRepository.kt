@@ -25,6 +25,18 @@ interface LibraryRepository {
         readFilter: ReadStatusFilter = ReadStatusFilter.ALL,
     ): Flow<PagingData<Series>>
 
+    fun observeOnDeck(): Flow<List<Series>>
+
+    fun observeRecentlyUpdated(): Flow<List<Series>>
+
+    fun observeRecentlyAdded(): Flow<List<Series>>
+
+    fun observeWantToRead(): Flow<List<Series>>
+
+    fun observeCollections(): Flow<List<Collection>>
+
+    fun observeReadingLists(): Flow<List<ReadingList>>
+
     suspend fun getOnDeck(libraryId: Int = 0): Result<List<Series>>
 
     suspend fun getRecentlyUpdated(): Result<List<Series>>
@@ -37,11 +49,17 @@ interface LibraryRepository {
 
     suspend fun getCollections(): Result<List<Collection>>
 
+    fun observeSeriesInCollection(collectionId: Int): Flow<List<Series>>
+
     suspend fun getSeriesInCollection(collectionId: Int): Result<List<Series>>
 
     suspend fun getReadingLists(): Result<List<ReadingList>>
 
+    fun observeReadingListItems(readingListId: Int): Flow<List<ReadingListItem>>
+
     suspend fun getReadingListItems(readingListId: Int): Result<List<ReadingListItem>>
+
+    fun observeSeriesDetail(seriesId: Int): Flow<SeriesDetail?>
 
     suspend fun getSeriesDetail(seriesId: Int): Result<SeriesDetail>
 

@@ -48,7 +48,12 @@ class CollectionAndReadingListViewModelTest {
             pages = 100,
             pagesRead = 10,
         )
-        coEvery { libraryRepository.getSeriesInCollection(11) } returns Result.success(listOf(series))
+        val seriesFlow = MutableStateFlow<List<Series>>(emptyList())
+        every { libraryRepository.observeSeriesInCollection(11) } returns seriesFlow
+        coEvery { libraryRepository.getSeriesInCollection(11) } coAnswers {
+            seriesFlow.value = listOf(series)
+            Result.success(listOf(series))
+        }
         every { offlineRepository.observePinnedChapters() } returns MutableStateFlow(
             listOf(
                 PinnedChapterSummary(
@@ -103,10 +108,18 @@ class CollectionAndReadingListViewModelTest {
                 sortOrder = 0,
             ),
         )
-        coEvery { libraryRepository.getReadingListItems(22) } returnsMany listOf(
-            Result.failure(RuntimeException("offline")),
-            Result.success(items),
-        )
+        val itemsFlow = MutableStateFlow<List<ReadingListItem>>(emptyList())
+        every { libraryRepository.observeReadingListItems(22) } returns itemsFlow
+        var attempt = 0
+        coEvery { libraryRepository.getReadingListItems(22) } coAnswers {
+            attempt++
+            if (attempt == 1) {
+                Result.failure(RuntimeException("offline"))
+            } else {
+                itemsFlow.value = items
+                Result.success(items)
+            }
+        }
 
         val viewModel = ReadingListDetailViewModel(
             readingListId = 22,
@@ -124,5 +137,63 @@ class CollectionAndReadingListViewModelTest {
         assertEquals(1, viewModel.uiState.value.items.size)
         assertEquals("Crossover", viewModel.uiState.value.items.first().seriesName)
         job.cancel()
+    }
+
+    @Test
+    fun `CollectionDetailViewModel and ReadingListDetailViewModel render cached Room data offline`() = runTest {
+        val libraryRepository: LibraryRepository = mockk(relaxed = true)
+        val offlineRepository: OfflineRepository = mockk(relaxed = true)
+        val settingsRepository: SettingsRepository = mockk(relaxed = true)
+        val networkMonitor: NetworkMonitor = mockk(relaxed = true)
+
+        val cachedSeries = listOf(
+            Series(id = 7, libraryId = 1, name = "Cached Series", format = ContentFormat.ARCHIVE, pages = 50, pagesRead = 5),
+        )
+        val cachedItems = listOf(
+            ReadingListItem(
+                id = 1,
+                readingListId = 22,
+                seriesId = 7,
+                seriesName = "Cached Series",
+                volumeId = 70,
+                chapterId = 700,
+                sortOrder = 0,
+            ),
+        )
+        every { libraryRepository.observeSeriesInCollection(11) } returns MutableStateFlow(cachedSeries)
+        every { libraryRepository.observeReadingListItems(22) } returns MutableStateFlow(cachedItems)
+        coEvery { libraryRepository.getSeriesInCollection(11) } returns Result.failure(RuntimeException("offline"))
+        coEvery { libraryRepository.getReadingListItems(22) } returns Result.failure(RuntimeException("offline"))
+        every { offlineRepository.observePinnedChapters() } returns MutableStateFlow(emptyList())
+        every { settingsRepository.observePreferences() } returns MutableStateFlow(AppPreferences())
+        every { networkMonitor.isOnline } returns MutableStateFlow(false)
+
+        val collectionVm = CollectionDetailViewModel(
+            collectionId = 11,
+            title = "Favorites",
+            libraryRepository = libraryRepository,
+            offlineRepository = offlineRepository,
+            settingsRepository = settingsRepository,
+            networkMonitor = networkMonitor,
+        )
+        val readingListVm = ReadingListDetailViewModel(
+            readingListId = 22,
+            title = "Event Order",
+            libraryRepository = libraryRepository,
+        )
+        val j1 = launch { collectionVm.uiState.collect {} }
+        val j2 = launch { readingListVm.uiState.collect {} }
+        advanceUntilIdle()
+
+        assertFalse(collectionVm.uiState.value.isLoading)
+        assertFalse(collectionVm.uiState.value.hasError)
+        assertEquals(cachedSeries, collectionVm.uiState.value.series)
+
+        assertFalse(readingListVm.uiState.value.isLoading)
+        assertFalse(readingListVm.uiState.value.hasError)
+        assertEquals(cachedItems, readingListVm.uiState.value.items)
+
+        j1.cancel()
+        j2.cancel()
     }
 }

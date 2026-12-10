@@ -18,6 +18,7 @@ internal actual val coreDatabasePlatformModule: Module = module {
             .addMigrations(
                 RuneReaderDatabase.MIGRATION_1_2,
                 RuneReaderDatabase.MIGRATION_2_3,
+                RuneReaderDatabase.MIGRATION_3_4,
             )
             .build()
     }
