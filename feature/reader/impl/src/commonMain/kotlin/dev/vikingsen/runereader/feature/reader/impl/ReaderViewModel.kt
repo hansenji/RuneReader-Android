@@ -375,6 +375,7 @@ internal class ReaderViewModel(
                         )
                     }
                     saveProgressInternal(internalState.value, immediate = false)
+                    prefetchAdjacentEpubChapters(book, clamped)
                 },
                 onFailure = { throwable ->
                     internalState.update { current ->
@@ -385,6 +386,21 @@ internal class ReaderViewModel(
                     }
                 },
             )
+        }
+    }
+
+    private fun prefetchAdjacentEpubChapters(book: EpubBook, currentSpineIndex: Int) {
+        val nextIdx = currentSpineIndex + 1
+        if (nextIdx in book.spine.indices) {
+            viewModelScope.launch {
+                epubParser.loadChapter(book, nextIdx)
+            }
+        }
+        val prevIdx = currentSpineIndex - 1
+        if (prevIdx in book.spine.indices) {
+            viewModelScope.launch {
+                epubParser.loadChapter(book, prevIdx)
+            }
         }
     }
 

@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okio.FileSystem
 import okio.Path.Companion.toPath
@@ -81,11 +82,44 @@ class ReaderRepositoryImpl(
         libraryId: Int,
     ): Result<ReaderChapterInfo> = withContext(Dispatchers.IO) {
         try {
+            // Fast path: if this Kavita EPUB is already cached/pinned locally on disk,
+            // open it immediately without blocking on Kavita's slow chapter-info/dimensions call.
+            val localCachedEpub = offlineCacheDao.getChapterArchive(chapterId)
+                ?.filePath
+                ?.takeIf { it.endsWith(".epub", ignoreCase = true) && fileSystem.exists(it.toPath()) }
+            if (localCachedEpub != null) {
+                val fastInfo = loadOfflineChapterInfo(
+                    chapterId = chapterId,
+                    seriesId = seriesId,
+                    volumeId = volumeId,
+                    libraryId = libraryId,
+                )
+                if (fastInfo != null && fastInfo.format == ContentFormat.EPUB && fastInfo.localUri != null) {
+                    withTimeoutOrNull(CACHED_EPUB_PROGRESS_SYNC_TIMEOUT_MS) {
+                        runCatching {
+                            progressSyncEngine.resolveProgressOnChapterOpen(
+                                chapterId = fastInfo.chapterId,
+                                seriesId = fastInfo.seriesId,
+                                volumeId = fastInfo.volumeId,
+                                libraryId = fastInfo.libraryId,
+                                totalPages = fastInfo.pageCount,
+                            )
+                        }
+                    }
+                    return@withContext Result.success(fastInfo)
+                }
+            }
+
+            val knownEpubSeries = seriesId > 0 &&
+                seriesDao.getById(seriesId)?.formatValue == ContentFormat.EPUB.kavitaValue
             val hasFullRouteIds = seriesId > 0 && volumeId > 0 && libraryId > 0
             val (remoteResult, preloadedNext, preloadedPrev, preloadedProfile) = coroutineScope {
                 val chapterDeferred = async {
                     runCatching {
-                        remoteDataSource.getChapterInfo(chapterId, includeDimensions = true)
+                        remoteDataSource.getChapterInfo(
+                            chapterId = chapterId,
+                            includeDimensions = !knownEpubSeries,
+                        )
                     }
                 }
                 val nextDeferred = if (hasFullRouteIds) {
@@ -126,13 +160,31 @@ class ReaderRepositoryImpl(
                 } else {
                     null
                 }
+                val progressDeferred = if (hasFullRouteIds) {
+                    async {
+                        runCatching {
+                            val cachedPages = chapterDao.getById(chapterId)?.pages ?: 0
+                            progressSyncEngine.resolveProgressOnChapterOpen(
+                                chapterId = chapterId,
+                                seriesId = seriesId,
+                                volumeId = volumeId,
+                                libraryId = libraryId,
+                                totalPages = cachedPages,
+                            )
+                        }
+                    }
+                } else {
+                    null
+                }
                 val chRes = chapterDeferred.await()
                 if (chRes.isFailure) {
                     nextDeferred?.cancel()
                     prevDeferred?.cancel()
                     profileDeferred?.cancel()
+                    progressDeferred?.cancel()
                     Quad(chRes, null, null, null)
                 } else {
+                    progressDeferred?.await()
                     Quad(
                         chRes,
                         nextDeferred?.await(),
@@ -149,13 +201,6 @@ class ReaderRepositoryImpl(
                 val resolvedLibraryId = dto.libraryId.takeIf { it > 0 } ?: libraryId
 
                 val (nextId, prevId, readingProfile) = if (hasFullRouteIds) {
-                    progressSyncEngine.resolveProgressOnChapterOpen(
-                        chapterId = chapterId,
-                        seriesId = resolvedSeriesId,
-                        volumeId = resolvedVolumeId,
-                        libraryId = resolvedLibraryId,
-                        totalPages = dto.pages,
-                    )
                     Triple(preloadedNext, preloadedPrev, preloadedProfile)
                 } else {
                     coroutineScope {
@@ -769,4 +814,8 @@ class ReaderRepositoryImpl(
         val third: C,
         val fourth: D,
     )
+
+    private companion object {
+        private const val CACHED_EPUB_PROGRESS_SYNC_TIMEOUT_MS = 500L
+    }
 }

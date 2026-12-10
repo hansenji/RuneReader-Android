@@ -20,10 +20,18 @@ class OkioEpubDocumentParser(
 
     private val zipCacheMutex = Mutex()
     private val zipCache = LinkedHashMap<String, CachedZipFs>(MAX_OPEN_ZIPS, 0.75f, true)
+    private val bookCache = LinkedHashMap<BookCacheKey, EpubBook>(MAX_CACHED_BOOKS, 0.75f, true)
+    private val chapterCache = LinkedHashMap<ChapterCacheKey, EpubChapterContent>(MAX_CACHED_CHAPTERS, 0.75f, true)
 
     override suspend fun parseBook(uri: String): Result<EpubBook> = withContext(Dispatchers.IO) {
         runCatching {
-            val zipFs = openZip(uri)
+            val opened = openZipWithKey(uri)
+            val cachedBook = zipCacheMutex.withLock { bookCache[opened.bookKey] }
+            if (cachedBook != null) {
+                return@runCatching if (cachedBook.uri == uri) cachedBook else cachedBook.copy(uri = uri)
+            }
+
+            val zipFs = opened.zipFs
             val containerXml = readEntryText(zipFs, CONTAINER_XML_PATH)
             val opfPath = EpubOpfParser.parseContainerXml(containerXml)
             val opfXml = readEntryText(zipFs, opfPath)
@@ -40,13 +48,21 @@ class OkioEpubDocumentParser(
                 spine = parsedOpf.spine,
             )
 
-            EpubBook(
+            val book = EpubBook(
                 uri = uri,
                 metadata = parsedOpf.metadata,
                 spine = updatedSpine,
                 toc = resolvedToc,
                 rootDirectory = parsedOpf.rootDirectory,
             )
+            zipCacheMutex.withLock {
+                bookCache[opened.bookKey] = book
+                while (bookCache.size > MAX_CACHED_BOOKS) {
+                    val oldest = bookCache.keys.firstOrNull() ?: break
+                    bookCache.remove(oldest)
+                }
+            }
+            book
         }
     }
 
@@ -59,9 +75,22 @@ class OkioEpubDocumentParser(
                 ?: throw IndexOutOfBoundsException(
                     "Invalid spineIndex $spineIndex for book with ${book.spine.size} spine items",
                 )
-            val zipFs = openZip(book.uri)
-            val html = readEntryText(zipFs, spineItem.href)
-            EpubChapterParser.parseChapter(html = html, spineItem = spineItem)
+            val opened = openZipWithKey(book.uri)
+            val chapterKey = ChapterCacheKey(opened.bookKey, spineIndex)
+            val cachedChapter = zipCacheMutex.withLock { chapterCache[chapterKey] }
+            if (cachedChapter != null) {
+                return@runCatching cachedChapter
+            }
+            val html = readEntryText(opened.zipFs, spineItem.href)
+            val parsed = EpubChapterParser.parseChapter(html = html, spineItem = spineItem)
+            zipCacheMutex.withLock {
+                chapterCache[chapterKey] = parsed
+                while (chapterCache.size > MAX_CACHED_CHAPTERS) {
+                    val oldest = chapterCache.keys.firstOrNull() ?: break
+                    chapterCache.remove(oldest)
+                }
+            }
+            parsed
         }
     }
 
@@ -124,18 +153,22 @@ class OkioEpubDocumentParser(
         return emptyList()
     }
 
-    private suspend fun openZip(uriOrPath: String): FileSystem {
+    private suspend fun openZip(uriOrPath: String): FileSystem =
+        openZipWithKey(uriOrPath).zipFs
+
+    private suspend fun openZipWithKey(uriOrPath: String): OpenedZip {
         val archivePath = resolveArchivePath(uriOrPath)
         val canonical = runCatching { fileSystem.canonicalize(archivePath).toString() }
             .getOrDefault(archivePath.toString())
         val meta = fileSystem.metadata(archivePath)
         val lastModified = meta.lastModifiedAtMillis ?: 0L
         val length = meta.size ?: 0L
+        val bookKey = BookCacheKey(canonical = canonical, lastModified = lastModified, length = length)
 
         zipCacheMutex.withLock {
             val existing = zipCache[canonical]
             if (existing != null && existing.lastModified == lastModified && existing.length == length) {
-                return existing.zipFs
+                return OpenedZip(bookKey = bookKey, zipFs = existing.zipFs)
             }
         }
 
@@ -151,7 +184,7 @@ class OkioEpubDocumentParser(
                 zipCache.remove(oldestKey)
             }
         }
-        return opened
+        return OpenedZip(bookKey = bookKey, zipFs = opened)
     }
 
     private fun resolveArchivePath(uriOrPath: String): Path {
@@ -200,8 +233,26 @@ class OkioEpubDocumentParser(
         val zipFs: FileSystem,
     )
 
+    private data class BookCacheKey(
+        val canonical: String,
+        val lastModified: Long,
+        val length: Long,
+    )
+
+    private data class ChapterCacheKey(
+        val bookKey: BookCacheKey,
+        val spineIndex: Int,
+    )
+
+    private class OpenedZip(
+        val bookKey: BookCacheKey,
+        val zipFs: FileSystem,
+    )
+
     private companion object {
         private const val MAX_OPEN_ZIPS = 8
+        private const val MAX_CACHED_BOOKS = 4
+        private const val MAX_CACHED_CHAPTERS = 12
         private const val CONTAINER_XML_PATH = "META-INF/container.xml"
         private val ROOT_PATH = "/".toPath()
     }
