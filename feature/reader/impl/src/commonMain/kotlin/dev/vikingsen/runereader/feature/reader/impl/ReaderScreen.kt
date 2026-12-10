@@ -239,7 +239,15 @@ internal fun ReaderScreen(
         else -> false
     }
 
-    ReaderSystemBarsEffect(hideSystemBars = hideSystemBars)
+    val useLightSystemBars = (uiState as? ReaderUiState.EpubReading)?.preferences?.epubTheme?.let {
+        it == dev.vikingsen.runereader.core.model.EpubTheme.LIGHT ||
+            it == dev.vikingsen.runereader.core.model.EpubTheme.SEPIA
+    } ?: false
+
+    ReaderSystemBarsEffect(
+        hideSystemBars = hideSystemBars,
+        useLightSystemBars = useLightSystemBars,
+    )
 
     val interactionEvents = remember {
         MutableSharedFlow<Unit>(

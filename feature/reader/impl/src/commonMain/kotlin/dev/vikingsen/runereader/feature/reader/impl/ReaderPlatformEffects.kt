@@ -11,7 +11,10 @@ internal expect fun ReaderBackHandler(
 )
 
 @Composable
-internal expect fun ReaderSystemBarsEffect(hideSystemBars: Boolean)
+internal expect fun ReaderSystemBarsEffect(
+    hideSystemBars: Boolean,
+    useLightSystemBars: Boolean = false,
+)
 
 @Composable
 internal expect fun ReaderScreenTimeoutEffect(

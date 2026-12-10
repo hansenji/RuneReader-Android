@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -177,7 +177,8 @@ private fun EpubPaginatedCanvas(
         modifier = modifier
             .fillMaxSize()
             .background(palette.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            .windowInsetsPadding(WindowInsets.displayCutout)
+            .padding(bottom = 8.dp),
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -250,16 +251,13 @@ private fun EpubPaginatedCanvas(
                 pageCount = { spreads.size.coerceAtLeast(1) },
             )
 
-            // Sync pager when spreads recompute (font size / rotation) or explicit navigation occurs
-            LaunchedEffect(chapter.spineIndex, spreads.size, state.navigationEventId) {
+            // Sync pager when spreads recompute (font size / rotation) or explicit navigation occurs,
+            // then collect settled spread changes without racing against the restore jump.
+            LaunchedEffect(chapter.spineIndex, spreads, state.navigationEventId) {
                 val clamped = targetSpreadIndex.coerceIn(0, (spreads.size - 1).coerceAtLeast(0))
                 if (pagerState.currentPage != clamped) {
                     pagerState.scrollToPage(clamped)
                 }
-            }
-
-            // Report settled spread changes to ViewModel
-            LaunchedEffect(pagerState, spreads, pages, chapter) {
                 snapshotFlow { pagerState.settledPage }
                     .distinctUntilChanged()
                     .collect { spreadIdx ->
@@ -738,7 +736,7 @@ private fun EpubScrollCanvas(
         modifier = modifier
             .fillMaxSize()
             .background(palette.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .windowInsetsPadding(WindowInsets.displayCutout)
             .pointerInput(onToggleHud) {
                 detectTapGestures(onTap = { onToggleHud() })
             },

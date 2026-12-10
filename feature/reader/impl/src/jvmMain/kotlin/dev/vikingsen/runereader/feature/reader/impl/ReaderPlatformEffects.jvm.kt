@@ -13,7 +13,10 @@ internal actual fun ReaderBackHandler(
 }
 
 @Composable
-internal actual fun ReaderSystemBarsEffect(hideSystemBars: Boolean) = Unit
+internal actual fun ReaderSystemBarsEffect(
+    hideSystemBars: Boolean,
+    useLightSystemBars: Boolean,
+) = Unit
 
 @Composable
 internal actual fun ReaderScreenTimeoutEffect(

@@ -27,7 +27,10 @@ internal actual fun ReaderBackHandler(
 }
 
 @Composable
-internal actual fun ReaderSystemBarsEffect(hideSystemBars: Boolean) {
+internal actual fun ReaderSystemBarsEffect(
+    hideSystemBars: Boolean,
+    useLightSystemBars: Boolean,
+) {
     val view = LocalView.current
     val controller = remember(view) {
         view.context.findActivity()?.window?.let { window ->
@@ -35,10 +38,12 @@ internal actual fun ReaderSystemBarsEffect(hideSystemBars: Boolean) {
         }
     }
 
-    LaunchedEffect(controller, hideSystemBars) {
+    LaunchedEffect(controller, hideSystemBars, useLightSystemBars) {
         controller ?: return@LaunchedEffect
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.isAppearanceLightStatusBars = useLightSystemBars
+        controller.isAppearanceLightNavigationBars = useLightSystemBars
         if (hideSystemBars) {
             controller.hide(WindowInsetsCompat.Type.systemBars())
         } else {
@@ -48,6 +53,8 @@ internal actual fun ReaderSystemBarsEffect(hideSystemBars: Boolean) {
 
     DisposableEffect(controller) {
         onDispose {
+            controller?.isAppearanceLightStatusBars = false
+            controller?.isAppearanceLightNavigationBars = false
             controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
