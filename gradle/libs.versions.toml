@@ -27,6 +27,7 @@ ktor = "3.6.1"
 coil = "3.6.3"
 okio = "3.10.2"
 pdfbox = "3.0.4"
+ksoup = "0.2.6"
 coroutines = "1.11.0"
 serializationJson = "1.11.0"
 junit = "4.13.2"
@@ -116,6 +117,7 @@ coil-network-ktor3 = { module = "io.coil-kt.coil3:coil-network-ktor3", version.r
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 okio-fakefilesystem = { module = "com.squareup.okio:okio-fakefilesystem", version.ref = "okio" }
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+ksoup = { module = "com.fleeksoft.ksoup:ksoup", version.ref = "ksoup" }
 
 # KotlinX
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }

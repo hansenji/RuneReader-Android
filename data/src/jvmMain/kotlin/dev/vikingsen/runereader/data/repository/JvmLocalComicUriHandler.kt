@@ -44,7 +44,11 @@ class JvmLocalComicUriHandler(
         }
         fileSystem.createDirectories(localComicsDir)
         val hash = sourceCanonical.encodeUtf8().sha256().hex()
-        val ext = if (sourcePath.name.endsWith(".pdf", ignoreCase = true)) "pdf" else "cbz"
+        val ext = when {
+            sourcePath.name.endsWith(".epub", ignoreCase = true) -> "epub"
+            sourcePath.name.endsWith(".pdf", ignoreCase = true) -> "pdf"
+            else -> "cbz"
+        }
         val destPath = localComicsDir / "$hash.$ext"
         val existedBefore = fileSystem.exists(destPath)
         try {

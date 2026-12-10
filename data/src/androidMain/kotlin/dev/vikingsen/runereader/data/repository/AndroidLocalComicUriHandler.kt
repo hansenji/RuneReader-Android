@@ -9,6 +9,7 @@ import dev.vikingsen.runereader.core.archive.PdfPageRenderer
 import dev.vikingsen.runereader.core.database.dao.LocalComicDao
 import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
 import dev.vikingsen.runereader.core.database.dao.SeriesReaderOverrideDao
+import dev.vikingsen.runereader.core.epub.EpubDocumentParser
 import dev.vikingsen.runereader.data.offline.AndroidAppStorageProvider
 import dev.vikingsen.runereader.data.offline.AppStorageProvider
 import kotlin.time.Clock
@@ -118,7 +119,15 @@ class AndroidLocalComicUriHandler(
         localComicsDir: Path,
     ): PersistedLocalComicUri {
         fileSystem.createDirectories(localComicsDir)
-        val ext = if (resolveDisplayName(sourceUriString).endsWith(".pdf", ignoreCase = true)) "pdf" else "cbz"
+        val displayName = resolveDisplayName(sourceUriString)
+        val mimeType = runCatching { context.contentResolver.getType(parsedUri) }.getOrNull()
+        val ext = when {
+            displayName.endsWith(".epub", ignoreCase = true) ||
+                mimeType.equals("application/epub+zip", ignoreCase = true) -> "epub"
+            displayName.endsWith(".pdf", ignoreCase = true) ||
+                mimeType.equals("application/pdf", ignoreCase = true) -> "pdf"
+            else -> "cbz"
+        }
         val fileName = "${sha256Hex(sourceUriString).take(24)}_${Uuid.random().toString().take(8)}.$ext"
         val destPath = localComicsDir / fileName
         val inputStream = context.contentResolver.openInputStream(parsedUri)
@@ -151,7 +160,11 @@ class AndroidLocalComicUriHandler(
         val canonicalSource = runCatching { fileSystem.canonicalize(sourcePath).toString() }
             .getOrDefault(sourcePath.toString())
         val hash = sha256Hex(canonicalSource)
-        val ext = if (sourcePath.name.endsWith(".pdf", ignoreCase = true)) "pdf" else "cbz"
+        val ext = when {
+            sourcePath.name.endsWith(".epub", ignoreCase = true) -> "epub"
+            sourcePath.name.endsWith(".pdf", ignoreCase = true) -> "pdf"
+            else -> "cbz"
+        }
         val destPath = localComicsDir / "$hash.$ext"
         val existedBefore = fileSystem.exists(destPath)
         try {
@@ -185,6 +198,7 @@ fun LocalComicRepositoryImpl(
     seriesReaderOverrideDao: SeriesReaderOverrideDao,
     archiveExtractor: ArchivePageExtractor,
     pdfPageRenderer: PdfPageRenderer? = null,
+    epubParser: EpubDocumentParser? = null,
     clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     storageProvider: AppStorageProvider = AndroidAppStorageProvider(context),
 ): LocalComicRepositoryImpl = LocalComicRepositoryImpl(
@@ -195,5 +209,6 @@ fun LocalComicRepositoryImpl(
     storageProvider = storageProvider,
     uriHandler = AndroidLocalComicUriHandler(context = context, storageProvider = storageProvider),
     pdfPageRenderer = pdfPageRenderer,
+    epubParser = epubParser,
     clock = clock,
 )

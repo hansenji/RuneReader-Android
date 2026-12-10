@@ -46,8 +46,8 @@ internal class TwoTierPrefetchEngine(
         val startPage = currentPage.coerceIn(0, chapterInfo.pageCount - 1)
         val endPage = (startPage + IMMEDIATE_WINDOW_AHEAD).coerceAtMost(chapterInfo.pageCount - 1)
 
-        if (chapterInfo.format == ContentFormat.PDF) {
-            // Active PDF is already downloaded locally on chapter open; only run lookahead near the end.
+        if (chapterInfo.format == ContentFormat.PDF || chapterInfo.format == ContentFormat.EPUB) {
+            // Active PDF/EPUB is already downloaded locally on chapter open; only run lookahead near the end.
             if (isNearEnd(startPage, chapterInfo.pageCount) && tier2LookaheadChapterId != chapterId) {
                 tier2LookaheadJob?.cancel()
                 tier2LookaheadChapterId = chapterId
@@ -261,6 +261,17 @@ internal class TwoTierPrefetchEngine(
 
         if (format == ContentFormat.PDF) {
             archiveDownloader.downloadChapterPdf(
+                chapterId = chapterId,
+                seriesId = seriesId,
+                volumeId = volumeId,
+                isPinned = false,
+                canContinue = { networkMonitor.isOnline.value && (!prefsWifiOnly || networkMonitor.isUnmetered) },
+            )
+            return
+        }
+
+        if (format == ContentFormat.EPUB) {
+            archiveDownloader.downloadChapterEpub(
                 chapterId = chapterId,
                 seriesId = seriesId,
                 volumeId = volumeId,

@@ -1,6 +1,11 @@
 package dev.vikingsen.runereader.feature.reader.impl
 
 import androidx.compose.runtime.Immutable
+import dev.vikingsen.runereader.core.epub.EpubBlock
+import dev.vikingsen.runereader.core.epub.EpubBook
+import dev.vikingsen.runereader.core.epub.EpubChapterContent
+import dev.vikingsen.runereader.core.epub.EpubLocator
+import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.FitMode
@@ -22,6 +27,12 @@ internal data class ReaderSessionSettings(
     val screenTimeout: ReaderScreenTimeout = ReaderScreenTimeout.SYSTEM_DEFAULT,
     val volumeKeysEnabled: Boolean = false,
     val showPageCounterWhenHudHidden: Boolean = true,
+)
+
+@Immutable
+internal data class EpubFootnoteState(
+    val id: String,
+    val blocks: List<EpubBlock>,
 )
 
 @Immutable
@@ -66,6 +77,28 @@ internal sealed interface ReaderUiState {
         val currentSpread: ReaderSpread?
             get() = spreads.getOrNull(currentSpreadIndex)
     }
+
+    @Immutable
+    data class EpubReading(
+        val chapterInfo: ReaderChapterInfo,
+        val book: EpubBook,
+        val currentSpineIndex: Int,
+        val chapterContent: EpubChapterContent?,
+        val isLoadingChapter: Boolean,
+        val locator: EpubLocator,
+        val preferences: AppPreferences,
+        val isHudVisible: Boolean,
+        val isTocSheetVisible: Boolean,
+        val isSettingsSheetVisible: Boolean,
+        val activeLightboxImage: EpubBlock.ImageBlock?,
+        val activeFootnote: EpubFootnoteState?,
+        val chapterTransitionBanner: String?,
+        val errorMessage: String?,
+        val startAtEnd: Boolean = false,
+        val navigationEventId: Long = 0L,
+        val screenTimeout: ReaderScreenTimeout = preferences.readerScreenTimeout,
+        val volumeKeysEnabled: Boolean = preferences.volumeKeysEnabled,
+    ) : ReaderUiState
 }
 
 internal sealed interface ReaderEffect {

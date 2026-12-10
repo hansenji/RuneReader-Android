@@ -3,11 +3,22 @@ package dev.vikingsen.runereader.data.offline
 import dev.vikingsen.runereader.core.archive.ArchivePageExtractor
 import dev.vikingsen.runereader.core.archive.PdfPageRenderer
 import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
+import dev.vikingsen.runereader.core.epub.EpubDocumentParser
 import dev.vikingsen.runereader.core.network.KavitaHttpException
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.network.UnauthenticatedException
 import kotlinx.coroutines.CancellationException
 import kotlin.time.Clock
+
+class EpubDownloadForbiddenException(
+    message: String = DEFAULT_MESSAGE,
+    cause: Throwable? = null,
+) : Exception(message, cause) {
+    companion object {
+        const val DEFAULT_MESSAGE: String =
+            "Download permission is required on your Kavita server to read EPUB books."
+    }
+}
 
 internal enum class ChapterArchiveDownloadOutcome {
     DOWNLOADED,
@@ -21,6 +32,7 @@ internal class ChapterArchiveDownloader(
     private val archiveExtractor: ArchivePageExtractor,
     private val storageHelper: OfflineStorageHelper,
     private val pdfPageRenderer: PdfPageRenderer? = null,
+    private val epubParser: EpubDocumentParser? = null,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     suspend fun downloadChapterCbz(
@@ -263,8 +275,144 @@ internal class ChapterArchiveDownloader(
         }
     }
 
+    suspend fun downloadChapterEpub(
+        chapterId: Int,
+        seriesId: Int,
+        volumeId: Int,
+        isPinned: Boolean,
+        canContinue: () -> Boolean = { true },
+        onProgress: (suspend (downloadedBytes: Long, totalBytes: Long?) -> Unit)? = null,
+    ): ChapterArchiveDownloadOutcome {
+        return try {
+            storageHelper.withChapterLock(chapterId) {
+                val existing = offlineCacheDao.getChapterArchive(chapterId)
+                if (existing != null &&
+                    storageHelper.exists(existing.filePath) &&
+                    existing.filePath.endsWith(".epub", ignoreCase = true)
+                ) {
+                    if (isPinned && !existing.isPinned) {
+                        offlineCacheDao.promoteChapterArchiveToPinned(chapterId)
+                    } else if (!existing.isPinned) {
+                        offlineCacheDao.touchChapterArchive(chapterId, clock())
+                    }
+                    return@withChapterLock ChapterArchiveDownloadOutcome.DOWNLOADED
+                }
+
+                if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
+                    storageHelper.evictUnpinnedToLimit()
+                    if (!storageHelper.hasSufficientFreeSpace()) {
+                        return@withChapterLock ChapterArchiveDownloadOutcome.STOPPED
+                    }
+                }
+
+                val headerBytes = ByteArray(2)
+                var headerCount = 0
+                var bytesSinceSpaceCheck = 0L
+                var downloadedBytes = 0L
+                var expectedTotalBytes: Long? = null
+
+                val epubPath = storageHelper.writeChapterEpub(chapterId) { sink ->
+                    val chunkHandler: suspend (ByteArray, Int) -> Unit = { chunk, length ->
+                        if (!canContinue()) {
+                            throw StreamInterruptedException()
+                        }
+                        if (headerCount < 2) {
+                            val toCopy = minOf(2 - headerCount, length)
+                            System.arraycopy(chunk, 0, headerBytes, headerCount, toCopy)
+                            headerCount += toCopy
+                            if (headerCount == 2 && !isZipHeader(headerBytes)) {
+                                throw NotEpubDocumentException()
+                            }
+                        }
+                        if (!isPinned) {
+                            bytesSinceSpaceCheck += length
+                            if (bytesSinceSpaceCheck >= SPACE_CHECK_INTERVAL_BYTES) {
+                                bytesSinceSpaceCheck = 0L
+                                if (!storageHelper.hasSufficientFreeSpace(length.toLong())) {
+                                    throw InsufficientDiskSpaceException()
+                                }
+                            }
+                        }
+                        sink.write(chunk, 0, length)
+                        downloadedBytes += length
+                        if (onProgress != null) {
+                            onProgress(downloadedBytes, expectedTotalBytes)
+                        }
+                    }
+
+                    if (onProgress != null) {
+                        remoteDataSource.downloadChapterArchive(
+                            chapterId = chapterId,
+                            onContentLength = { expectedTotalBytes = it },
+                            onChunk = chunkHandler,
+                        )
+                    } else {
+                        remoteDataSource.downloadChapterArchive(chapterId, chunkHandler)
+                    }
+                }
+
+                if (headerCount < 2 || !isZipHeader(headerBytes)) {
+                    storageHelper.deleteFile(epubPath)
+                    return@withChapterLock ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+                }
+
+                val spineCount = if (epubParser != null) {
+                    val book = epubParser.parseBook(epubPath.toString()).getOrNull()
+                    if (book == null || book.spine.isEmpty()) {
+                        storageHelper.deleteFile(epubPath)
+                        return@withChapterLock ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+                    }
+                    book.spine.size
+                } else {
+                    1
+                }
+
+                storageHelper.upsertChapterArchiveRecord(
+                    chapterId = chapterId,
+                    seriesId = seriesId,
+                    volumeId = volumeId,
+                    path = epubPath,
+                    pageCount = spineCount,
+                    isPinned = isPinned,
+                )
+                if (!isPinned) {
+                    storageHelper.evictUnpinnedToLimit()
+                }
+                ChapterArchiveDownloadOutcome.DOWNLOADED
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: UnauthenticatedException) {
+            throw e
+        } catch (e: EpubDownloadForbiddenException) {
+            throw e
+        } catch (e: KavitaHttpException) {
+            if (e.statusCode == 403) {
+                throw EpubDownloadForbiddenException(cause = e)
+            } else if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
+                ChapterArchiveDownloadOutcome.STOPPED
+            } else {
+                ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+            }
+        } catch (_: StreamInterruptedException) {
+            ChapterArchiveDownloadOutcome.STOPPED
+        } catch (_: NotEpubDocumentException) {
+            ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+        } catch (_: InsufficientDiskSpaceException) {
+            storageHelper.evictUnpinnedToLimit()
+            ChapterArchiveDownloadOutcome.STOPPED
+        } catch (_: Throwable) {
+            if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
+                ChapterArchiveDownloadOutcome.STOPPED
+            } else {
+                ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
+            }
+        }
+    }
+
     private class NotCbzArchiveException : Exception()
     private class NotPdfDocumentException : Exception()
+    private class NotEpubDocumentException : Exception()
     private class InsufficientDiskSpaceException : Exception()
     private class StreamInterruptedException : Exception()
 

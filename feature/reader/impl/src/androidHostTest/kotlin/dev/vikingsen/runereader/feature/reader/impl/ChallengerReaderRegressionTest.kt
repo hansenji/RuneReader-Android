@@ -284,6 +284,7 @@ class ChallengerReaderRegressionTest {
             offlineRepository = offlineRepo,
             settingsRepository = settingsRepo,
             computeReaderSpreadsUseCase = computeSpreads,
+            epubParser = mockk(relaxed = true),
         )
 
         val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {

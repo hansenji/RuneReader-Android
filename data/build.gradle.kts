@@ -28,6 +28,7 @@ kotlin {
             implementation(project(":core:network"))
             implementation(project(":core:database"))
             implementation(project(":core:archive"))
+            implementation(project(":core:epub"))
             implementation(project(":domain"))
             implementation(libs.androidx.paging.common)
             implementation(libs.androidx.room.runtime)
@@ -48,6 +49,7 @@ kotlin {
             implementation(libs.androidx.sqlite.bundled)
             implementation(libs.junit)
             implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.ktor.client.mock)
             implementation(libs.okio.fakefilesystem)
         }
         getByName("androidHostTest").dependencies {

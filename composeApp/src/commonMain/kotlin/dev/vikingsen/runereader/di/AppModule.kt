@@ -3,6 +3,7 @@ package dev.vikingsen.runereader.di
 import dev.vikingsen.runereader.AppNavViewModel
 import dev.vikingsen.runereader.core.archive.coreArchiveModule
 import dev.vikingsen.runereader.core.database.di.coreDatabaseModule
+import dev.vikingsen.runereader.core.epub.coreEpubModule
 import dev.vikingsen.runereader.core.network.di.coreNetworkModule
 import dev.vikingsen.runereader.core.preferences.di.corePreferencesModule
 import dev.vikingsen.runereader.data.di.dataModule
@@ -25,6 +26,7 @@ val sharedAppModules: List<Module> = listOf(
     coreNetworkModule,
     coreDatabaseModule,
     coreArchiveModule,
+    coreEpubModule,
     domainModule,
     dataModule,
     featureLoginModule,

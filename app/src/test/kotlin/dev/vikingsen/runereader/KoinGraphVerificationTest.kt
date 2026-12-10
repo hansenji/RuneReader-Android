@@ -4,6 +4,10 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import dev.vikingsen.runereader.core.archive.LocalCbzPageFetcherFactory
 import dev.vikingsen.runereader.core.archive.coreArchiveModule
+import dev.vikingsen.runereader.core.epub.EpubDocumentParser
+import dev.vikingsen.runereader.core.epub.EpubResourceFetcherFactory
+import dev.vikingsen.runereader.core.epub.EpubResourceKeyer
+import dev.vikingsen.runereader.core.epub.coreEpubModule
 import dev.vikingsen.runereader.core.database.RuneReaderDatabase
 import dev.vikingsen.runereader.core.database.di.coreDatabaseModule
 import dev.vikingsen.runereader.core.network.coil.KavitaImageFetcher
@@ -83,6 +87,7 @@ class KoinGraphVerificationTest {
                 coreNetworkModule,
                 coreDatabaseModule,
                 coreArchiveModule,
+                coreEpubModule,
                 domainModule,
                 dataModule,
                 featureLoginModule,
@@ -100,6 +105,9 @@ class KoinGraphVerificationTest {
         assertNotNull(koin.get<KavitaImageKeyer>())
         assertNotNull(koin.get<KavitaImageFetcher.Factory>())
         assertNotNull(koin.get<LocalCbzPageFetcherFactory>())
+        assertNotNull(koin.get<EpubDocumentParser>())
+        assertNotNull(koin.get<EpubResourceKeyer>())
+        assertNotNull(koin.get<EpubResourceFetcherFactory>())
         assertNotNull(koin.get<AppSyncCoordinator>())
         assertNotNull(koin.get<NetworkMonitor>())
 

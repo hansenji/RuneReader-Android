@@ -9,7 +9,10 @@ enum class ContentFormat(val kavitaValue: Int) {
     ;
 
     val isComicReadable: Boolean
-        get() = this == IMAGE || this == ARCHIVE || this == PDF
+        get() = this == IMAGE || this == ARCHIVE || this == PDF || this == EPUB
+
+    val isEpub: Boolean
+        get() = this == EPUB
 
     companion object {
         fun fromKavitaInt(value: Int): ContentFormat =
@@ -99,4 +102,27 @@ enum class ReadStatusFilter {
     UNREAD,
     IN_PROGRESS,
     COMPLETED,
+}
+
+enum class EpubFontFamily {
+    SERIF,
+    SANS_SERIF,
+    MONOSPACE,
+}
+
+enum class EpubTheme {
+    LIGHT,
+    SEPIA,
+    DARK,
+    OLED_BLACK,
+}
+
+enum class EpubTextAlign {
+    START,
+    JUSTIFY,
+}
+
+enum class EpubLayoutMode {
+    PAGINATED,
+    SCROLL,
 }

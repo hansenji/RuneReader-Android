@@ -413,7 +413,7 @@ internal class PinnedDownloadManager(
 
     private data class ResolvedChapterDownload(
         val entity: ChapterDownloadEntity,
-        val isPdf: Boolean,
+        val format: ContentFormat,
     )
 
     private suspend fun executeChapterDownloadInline(
@@ -438,7 +438,7 @@ internal class PinnedDownloadManager(
                 )
                 val outcome = downloadSingleChapterBody(
                     initialEntity = resolved.entity,
-                    isPdfChapter = resolved.isPdf,
+                    format = resolved.format,
                     completedChapters = 0,
                     totalChapters = 1,
                     onProgressUpdate = {},
@@ -500,7 +500,7 @@ internal class PinnedDownloadManager(
             )
             downloadSingleChapterBody(
                 initialEntity = resolved.entity,
-                isPdfChapter = resolved.isPdf,
+                format = resolved.format,
                 completedChapters = completedChapters,
                 totalChapters = totalChapters,
                 onProgressUpdate = onProgressUpdate,
@@ -561,16 +561,15 @@ internal class PinnedDownloadManager(
             ?: remoteInfo?.fileName?.takeIf { it.isNotBlank() }
             ?: existingEntity?.chapterTitle?.takeIf { it.isNotBlank() }
             ?: "Chapter $chapterId"
-        val totalPages = remoteInfo?.pages?.takeIf { it > 0 }
-            ?: cachedChapter?.pages?.takeIf { it > 0 }
-            ?: existingEntity?.totalPages?.takeIf { it > 0 }
-            ?: 0
-
-        require(totalPages > 0) { "Cannot pin chapter $chapterId with 0 pages" }
-
         val format = remoteInfo?.seriesFormat?.let { ContentFormat.fromKavitaInt(it) }
             ?: cachedSeries?.formatValue?.let { ContentFormat.fromKavitaInt(it) }
             ?: ContentFormat.ARCHIVE
+        val totalPages = remoteInfo?.pages?.takeIf { it > 0 }
+            ?: cachedChapter?.pages?.takeIf { it > 0 }
+            ?: existingEntity?.totalPages?.takeIf { it > 0 }
+            ?: if (format == ContentFormat.EPUB) 1 else 0
+
+        require(totalPages > 0) { "Cannot pin chapter $chapterId with 0 pages" }
 
         return ResolvedChapterDownload(
             entity = ChapterDownloadEntity(
@@ -584,13 +583,13 @@ internal class PinnedDownloadManager(
                 downloadedPages = 0,
                 updatedAtEpochMs = clock(),
             ),
-            isPdf = format == ContentFormat.PDF,
+            format = format,
         )
     }
 
     private suspend fun downloadSingleChapterBody(
         initialEntity: ChapterDownloadEntity,
-        isPdfChapter: Boolean,
+        format: ContentFormat,
         completedChapters: Int,
         totalChapters: Int,
         onProgressUpdate: suspend (DownloadNotificationState) -> Unit,
@@ -650,16 +649,22 @@ internal class PinnedDownloadManager(
             }
         }
 
-        val archiveOutcome = if (isPdfChapter) {
-            archiveDownloader.downloadChapterPdf(
+        val archiveOutcome = when (format) {
+            ContentFormat.PDF -> archiveDownloader.downloadChapterPdf(
                 chapterId = chapterId,
                 seriesId = downloadEntity.seriesId,
                 volumeId = downloadEntity.volumeId,
                 isPinned = true,
                 onProgress = onArchiveProgress,
             )
-        } else {
-            archiveDownloader.downloadChapterCbz(
+            ContentFormat.EPUB -> archiveDownloader.downloadChapterEpub(
+                chapterId = chapterId,
+                seriesId = downloadEntity.seriesId,
+                volumeId = downloadEntity.volumeId,
+                isPinned = true,
+                onProgress = onArchiveProgress,
+            )
+            else -> archiveDownloader.downloadChapterCbz(
                 chapterId = chapterId,
                 seriesId = downloadEntity.seriesId,
                 volumeId = downloadEntity.volumeId,
@@ -668,7 +673,9 @@ internal class PinnedDownloadManager(
             )
         }
 
-        if (isPdfChapter && archiveOutcome != ChapterArchiveDownloadOutcome.DOWNLOADED) {
+        if ((format == ContentFormat.PDF || format == ContentFormat.EPUB) &&
+            archiveOutcome != ChapterArchiveDownloadOutcome.DOWNLOADED
+        ) {
             markChapterFailed(chapterId)
             return ChapterOutcome.PERMANENT_FAILURE
         }
@@ -720,10 +727,16 @@ internal class PinnedDownloadManager(
             }
         }
 
+        val finalTotalPages = if (format == ContentFormat.EPUB) {
+            offlineCacheDao.getChapterArchive(chapterId)?.pageCount?.takeIf { it > 0 } ?: totalPages
+        } else {
+            totalPages
+        }
         offlineCacheDao.upsertChapterDownload(
             downloadEntity.copy(
                 statusValue = DownloadStatus.DOWNLOADED.name,
-                downloadedPages = totalPages,
+                totalPages = finalTotalPages,
+                downloadedPages = finalTotalPages,
                 updatedAtEpochMs = clock(),
             ),
         )

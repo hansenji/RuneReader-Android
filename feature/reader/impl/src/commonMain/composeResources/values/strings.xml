@@ -63,4 +63,45 @@
     <string name="reader_setting_volume_keys_desc">Turn pages with volume buttons</string>
     <string name="reader_setting_page_counter">Show Page Counter</string>
     <string name="reader_setting_page_counter_desc">Display subtle page indicator when HUD is hidden</string>
+
+    <!-- EPUB / Light Novel Reader -->
+    <string name="epub_toc_title">Table of Contents</string>
+    <string name="epub_toc_cd">Table of contents</string>
+    <string name="epub_toc_empty">No table of contents available</string>
+    <string name="epub_chapter_fallback">Chapter %1$d</string>
+    <string name="epub_page_in_chapter">Page %1$d / %2$d</string>
+    <string name="epub_chapter_progress">Ch %1$d / %2$d</string>
+    <string name="epub_loading_chapter">Loading chapter…</string>
+    <string name="epub_empty_chapter">This chapter has no readable text.</string>
+    <string name="epub_settings_title">Reading Settings</string>
+    <string name="epub_setting_theme">Theme</string>
+    <string name="epub_theme_light">Light</string>
+    <string name="epub_theme_sepia">Sepia</string>
+    <string name="epub_theme_dark">Dark</string>
+    <string name="epub_theme_oled">OLED</string>
+    <string name="epub_setting_layout">Layout</string>
+    <string name="epub_layout_paginated">Paginated</string>
+    <string name="epub_layout_scroll">Scroll</string>
+    <string name="epub_setting_spread">Two-Page Spread</string>
+    <string name="epub_setting_font_family">Font</string>
+    <string name="epub_font_serif">Serif</string>
+    <string name="epub_font_sans">Sans</string>
+    <string name="epub_font_mono">Mono</string>
+    <string name="epub_setting_font_size">Font Size</string>
+    <string name="epub_font_size_value">%1$d sp</string>
+    <string name="epub_decrease_font_cd">Decrease font size</string>
+    <string name="epub_increase_font_cd">Increase font size</string>
+    <string name="epub_setting_line_height">Line Spacing</string>
+    <string name="epub_decrease_line_height_cd">Decrease line spacing</string>
+    <string name="epub_increase_line_height_cd">Increase line spacing</string>
+    <string name="epub_setting_margins">Margins</string>
+    <string name="epub_margin_narrow">Narrow</string>
+    <string name="epub_margin_medium">Medium</string>
+    <string name="epub_margin_wide">Wide</string>
+    <string name="epub_setting_text_align">Alignment</string>
+    <string name="epub_align_start">Left</string>
+    <string name="epub_align_justify">Justify</string>
+    <string name="epub_footnote_title">Footnote</string>
+    <string name="epub_lightbox_close_cd">Close illustration</string>
+    <string name="epub_illustration_cd">Book illustration</string>
 </resources>

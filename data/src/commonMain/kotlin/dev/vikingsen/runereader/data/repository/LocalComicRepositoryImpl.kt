@@ -6,6 +6,7 @@ import dev.vikingsen.runereader.core.database.dao.LocalComicDao
 import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
 import dev.vikingsen.runereader.core.database.dao.SeriesReaderOverrideDao
 import dev.vikingsen.runereader.core.database.entity.LocalComicEntity
+import dev.vikingsen.runereader.core.epub.EpubDocumentParser
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.data.mapper.toDomain
 import dev.vikingsen.runereader.data.offline.AppStorageProvider
@@ -30,6 +31,7 @@ class LocalComicRepositoryImpl(
     private val storageProvider: AppStorageProvider,
     private val uriHandler: LocalComicUriHandler,
     private val pdfPageRenderer: PdfPageRenderer? = null,
+    private val epubParser: EpubDocumentParser? = null,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : LocalComicRepository {
 
@@ -68,11 +70,34 @@ class LocalComicRepositoryImpl(
             val persistedUri = resolved.uri
 
             val isPdf = pdfPageRenderer?.isPdf(persistedUri) == true
+            val explicitlyEpub = !isPdf && (
+                displayName.endsWith(".epub", ignoreCase = true) ||
+                    persistedUri.endsWith(".epub", ignoreCase = true)
+                )
+            val parsedEpub = when {
+                isPdf -> null
+                explicitlyEpub -> {
+                    val parser = epubParser
+                        ?: throw UnsupportedOperationException("EPUB parser is not available")
+                    parser.parseBook(persistedUri).getOrThrow()
+                }
+                epubParser != null -> epubParser.parseBook(persistedUri).getOrNull()
+                else -> null
+            }
+
             val pageCount: Int
             val coverResult: CoverImageResult?
+            val title: String
             if (isPdf) {
                 pageCount = pdfPageRenderer.getPageCount(persistedUri).getOrThrow()
                 coverResult = extractPdfCoverImage(persistedUri)
+                title = stripArchiveExtension(displayName)
+            } else if (parsedEpub != null) {
+                require(parsedEpub.spine.isNotEmpty()) { "EPUB contains no readable chapters" }
+                pageCount = parsedEpub.spine.size
+                coverResult = extractEpubCoverImage(persistedUri, parsedEpub.metadata.coverHref)
+                title = parsedEpub.metadata.title.takeIf { it.isNotBlank() }
+                    ?: stripArchiveExtension(displayName)
             } else {
                 val pages = archiveExtractor.listPages(persistedUri).getOrThrow()
                 pageCount = pages.size
@@ -80,12 +105,12 @@ class LocalComicRepositoryImpl(
                     persistedUri = persistedUri,
                     firstEntryName = pages.first().entryName,
                 )
+                title = stripArchiveExtension(displayName)
             }
             createdCoverFile = coverResult?.createdFile
             val coverPath = coverResult?.path
 
             val now = clock()
-            val title = stripArchiveExtension(displayName)
             val entity = LocalComicEntity(
                 uri = persistedUri,
                 title = title,
@@ -202,8 +227,58 @@ class LocalComicRepositoryImpl(
         )
     }.getOrNull()
 
+    private suspend fun extractEpubCoverImage(
+        persistedUri: String,
+        coverHref: String?,
+    ): CoverImageResult? = runCatching {
+        val parser = epubParser ?: return null
+        val coverBytes = parser.extractCoverImage(persistedUri).getOrThrow()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        fileSystem.createDirectories(localCoversDir)
+        val ext = inferCoverExtension(coverHref, coverBytes)
+        val coverPath = localCoversDir / "${sha256Hex(persistedUri)}.$ext"
+        val existedBefore = fileSystem.exists(coverPath)
+        try {
+            fileSystem.sink(coverPath).buffer().use { dst ->
+                dst.write(coverBytes)
+            }
+        } catch (t: Throwable) {
+            if (!existedBefore) {
+                runCatching { fileSystem.delete(coverPath) }
+            }
+            throw t
+        }
+        CoverImageResult(
+            path = coverPath.toString(),
+            createdFile = if (existedBefore) null else coverPath,
+        )
+    }.getOrNull()
+
+    private fun inferCoverExtension(coverHref: String?, bytes: ByteArray): String {
+        val fromHref = coverHref
+            ?.substringBefore('?')
+            ?.substringBefore('#')
+            ?.substringAfterLast('.', "")
+            ?.lowercase()
+            ?.takeIf { it in setOf("jpg", "jpeg", "png", "webp", "gif", "avif") }
+        if (fromHref != null) return fromHref
+        return when {
+            bytes.size >= 4 &&
+                bytes[0] == 0x89.toByte() &&
+                bytes[1] == 0x50.toByte() &&
+                bytes[2] == 0x4E.toByte() &&
+                bytes[3] == 0x47.toByte() -> "png"
+            bytes.size >= 3 &&
+                bytes[0] == 0xFF.toByte() &&
+                bytes[1] == 0xD8.toByte() &&
+                bytes[2] == 0xFF.toByte() -> "jpg"
+            else -> "img"
+        }
+    }
+
     private fun stripArchiveExtension(name: String): String =
-        name.replace(Regex("\\.(cbz|zip|pdf)$", RegexOption.IGNORE_CASE), "").ifBlank { name }
+        name.replace(Regex("\\.(cbz|zip|pdf|epub)$", RegexOption.IGNORE_CASE), "").ifBlank { name }
 
     private fun sha256Hex(input: String): String =
         input.encodeUtf8().sha256().hex()

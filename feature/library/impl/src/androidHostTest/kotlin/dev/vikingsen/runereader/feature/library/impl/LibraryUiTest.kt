@@ -233,7 +233,7 @@ class LibraryUiTest {
         composeRule.onNodeWithText("Local Manga").assertIsDisplayed()
         composeRule.onNodeWithText("Open Settings").performClick()
         assertTrue(openSettingsClicked)
-        composeRule.onNodeWithText("Import CBZ / PDF").performClick()
+        composeRule.onNodeWithText("Import CBZ / PDF / EPUB").performClick()
         assertTrue(importClicked)
     }
 

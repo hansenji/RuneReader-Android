@@ -25,11 +25,11 @@
     <string name="library_connect_server_cta">Open Settings</string>
     <string name="library_session_expired_title">Session Expired</string>
     <string name="library_session_expired_body">Sign in again in Settings to resume syncing and streaming from Kavita.</string>
-    <string name="library_import_cbz">Import CBZ / PDF</string>
+    <string name="library_import_cbz">Import CBZ / PDF / EPUB</string>
     <string name="library_local_comics_section">Local Comics</string>
     <string name="library_downloaded_series_section">Downloaded Kavita Series</string>
     <string name="library_local_empty_title">No Local Comics or Downloads</string>
-    <string name="library_local_empty_body">Import a .cbz or .pdf file from your device or download chapters from your Kavita library.</string>
+    <string name="library_local_empty_body">Import a .cbz, .pdf, or .epub file from your device or download chapters from your Kavita library.</string>
     <string name="library_kavita_empty_title">No Series Found</string>
     <string name="library_kavita_empty_body">Try adjusting your search or read status filter, or pull down to refresh.</string>
     <string name="library_error_load">Unable to load library items.</string>

@@ -11,6 +11,7 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.test.core.app.ApplicationProvider
+import dev.vikingsen.runereader.core.epub.EpubDocumentParser
 import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.OfflineStorageStats
@@ -110,6 +111,7 @@ class MainActivityAdaptiveTest {
         val networkMonitor = mockk<NetworkMonitor>(relaxed = true) {
             every { isOnline } returns MutableStateFlow(true)
         }
+        val epubParser = mockk<EpubDocumentParser>(relaxed = true)
 
         startKoin {
             modules(
@@ -121,6 +123,7 @@ class MainActivityAdaptiveTest {
                     single { readerRepository }
                     single { settingsRepository }
                     single { networkMonitor }
+                    single { epubParser }
                 },
                 domainModule,
                 featureLoginModule,

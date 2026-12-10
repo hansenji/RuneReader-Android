@@ -27,7 +27,8 @@ Building on the Okio migration and platform-decoupling refactor (`7102f82`–`82
 Domain models (`ContentFormat.EPUB`, `ContentFormat.PDF`, `ReadingProgress.locator`) and the reader format gate are already in place:
 
 - [x] **PDF Reader** — Support PDF chapters via native local rendering (`PdfRenderer` on Android, Apache PDFBox on Desktop JVM) via `PdfPageRenderer` + Coil 3 `PdfPageFetcher`, Kavita `/api/Reader/pdf` streaming/caching/pinned downloads, and local `.pdf` import (SAF, `ACTION_VIEW`, Desktop file picker), reusing the existing comic canvas, spreads, fit/zoom, and progress sync.
-- [ ] **EPUB / Light Novel Reader** — Add a locally rendered reflowable EPUB reader (e.g., Readium Kotlin Toolkit or local EPUB renderer) with typography/margin/theme controls, table of contents, and progress sync.
+- [x] **EPUB / Light Novel Reader** — Added dedicated KMP `:core:epub` module (Ksoup OPF/NAV/NCX/XHTML parser + Okio ZIP resource engine + Coil 3 `EpubResourceFetcher`), native Compose `TextMeasurer` paginator with 1-page / 2-page spreads and Vertical Scroll toggle, typography/margin/theme controls (Light, Sepia, Dark, OLED Black) persisted in `AppPreferences`, hierarchical TOC sheet, illustration tap-to-zoom lightbox, internal links & footnote popups, Kavita `/api/Download/chapter` caching & pinned downloads (with HTTP 403 permission guidance), progress sync (`pageNum` + best-effort Kavita `bookScrollId` XPath), and local `.epub` import (SAF, `ACTION_VIEW`, Desktop file picker & CLI).
+  - *Documented future enhancements*: per-EPUB typography/theme/layout overrides in Room, text selection & persistent highlights/notes, in-book full-text search, and `<ruby>` / furigana rendering.
 
 ---
 

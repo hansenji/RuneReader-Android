@@ -64,13 +64,19 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.vikingsen.runereader.core.epub.EpubBlock
 import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.DoublePageMode
+import dev.vikingsen.runereader.core.model.EpubFontFamily
+import dev.vikingsen.runereader.core.model.EpubLayoutMode
+import dev.vikingsen.runereader.core.model.EpubTextAlign
+import dev.vikingsen.runereader.core.model.EpubTheme
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.feature.reader.api.ReaderRoute
+import dev.vikingsen.runereader.feature.reader.impl.epub.EpubReaderScreen
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -108,9 +114,17 @@ internal fun ReaderRouteScreen(
         viewModel.onReaderStop()
     }
 
-    val isSettingsOpen = (uiState as? ReaderUiState.Reading)?.isSettingsSheetVisible == true
-    ReaderBackHandler(enabled = !isSettingsOpen) {
-        viewModel.navigateBack()
+    val isOverlayOpen = (uiState as? ReaderUiState.Reading)?.isSettingsSheetVisible == true ||
+        (uiState as? ReaderUiState.EpubReading)?.let {
+            it.isSettingsSheetVisible || it.isTocSheetVisible || it.activeFootnote != null
+        } == true
+    val epubLightboxOpen = (uiState as? ReaderUiState.EpubReading)?.activeLightboxImage != null
+    ReaderBackHandler(enabled = !isOverlayOpen) {
+        if (epubLightboxOpen) {
+            viewModel.dismissEpubLightbox()
+        } else {
+            viewModel.navigateBack()
+        }
     }
 
     ReaderScreen(
@@ -142,6 +156,25 @@ internal fun ReaderRouteScreen(
         onAutoAdvancePreviousChapter = viewModel::autoAdvanceToPreviousChapter,
         onDismissChapterTransitionBanner = viewModel::dismissChapterTransitionBanner,
         onRequestPage = viewModel::ensurePageResolved,
+        onSetEpubTocVisible = viewModel::setEpubTocVisible,
+        onSelectEpubSpine = { spineIdx, anchorId ->
+            viewModel.selectEpubSpine(spineIndex = spineIdx, anchorId = anchorId)
+        },
+        onEpubLocatorChanged = viewModel::onEpubLocatorChanged,
+        onNextEpubSpineChapter = viewModel::nextEpubSpineChapter,
+        onPreviousEpubSpineChapter = viewModel::previousEpubSpineChapter,
+        onEpubLinkClick = viewModel::handleEpubLinkClick,
+        onOpenEpubLightbox = viewModel::openEpubLightbox,
+        onDismissEpubLightbox = viewModel::dismissEpubLightbox,
+        onDismissEpubFootnote = viewModel::dismissEpubFootnote,
+        onEpubThemeChange = viewModel::setEpubTheme,
+        onEpubLayoutModeChange = viewModel::setEpubLayoutMode,
+        onEpubSpreadModeChange = viewModel::setEpubSpreadMode,
+        onEpubFontFamilyChange = viewModel::setEpubFontFamily,
+        onEpubFontSizeChange = viewModel::setEpubFontSizeSp,
+        onEpubLineHeightChange = viewModel::setEpubLineHeight,
+        onEpubMarginChange = viewModel::setEpubHorizontalMarginDp,
+        onEpubTextAlignChange = viewModel::setEpubTextAlign,
     )
 }
 
@@ -175,12 +208,36 @@ internal fun ReaderScreen(
     onAutoAdvancePreviousChapter: () -> Unit = onOpenPreviousChapter,
     onDismissChapterTransitionBanner: () -> Unit = {},
     onRequestPage: (Int) -> Unit,
+    onSetEpubTocVisible: (Boolean) -> Unit = {},
+    onSelectEpubSpine: (spineIndex: Int, anchorId: String?) -> Unit = { _, _ -> },
+    onEpubLocatorChanged: (blockIndex: Int, charOffset: Int, currentBlock: EpubBlock?, atEndOfChapter: Boolean) -> Unit = { _, _, _, _ -> },
+    onNextEpubSpineChapter: () -> Unit = {},
+    onPreviousEpubSpineChapter: () -> Unit = {},
+    onEpubLinkClick: (href: String, isFootnoteRef: Boolean) -> Unit = { _, _ -> },
+    onOpenEpubLightbox: (EpubBlock.ImageBlock) -> Unit = {},
+    onDismissEpubLightbox: () -> Unit = {},
+    onDismissEpubFootnote: () -> Unit = {},
+    onEpubThemeChange: (EpubTheme) -> Unit = {},
+    onEpubLayoutModeChange: (EpubLayoutMode) -> Unit = {},
+    onEpubSpreadModeChange: (DoublePageMode) -> Unit = {},
+    onEpubFontFamilyChange: (EpubFontFamily) -> Unit = {},
+    onEpubFontSizeChange: (Int) -> Unit = {},
+    onEpubLineHeightChange: (Float) -> Unit = {},
+    onEpubMarginChange: (Int) -> Unit = {},
+    onEpubTextAlignChange: (EpubTextAlign) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val readingState = uiState as? ReaderUiState.Reading
-    val hideSystemBars = readingState != null &&
-        !readingState.isHudVisible &&
-        !readingState.isSettingsSheetVisible
+    val epubState = uiState as? ReaderUiState.EpubReading
+    val hideSystemBars = when {
+        readingState != null -> !readingState.isHudVisible && !readingState.isSettingsSheetVisible
+        epubState != null -> !epubState.isHudVisible &&
+            !epubState.isSettingsSheetVisible &&
+            !epubState.isTocSheetVisible &&
+            epubState.activeFootnote == null &&
+            epubState.activeLightboxImage == null
+        else -> false
+    }
 
     ReaderSystemBarsEffect(hideSystemBars = hideSystemBars)
 
@@ -196,7 +253,9 @@ internal fun ReaderScreen(
     }
 
     ReaderScreenTimeoutEffect(
-        timeout = readingState?.settings?.screenTimeout ?: ReaderScreenTimeout.SYSTEM_DEFAULT,
+        timeout = readingState?.settings?.screenTimeout
+            ?: epubState?.screenTimeout
+            ?: ReaderScreenTimeout.SYSTEM_DEFAULT,
         interactionEvents = interactionEvents,
     )
 
@@ -249,6 +308,9 @@ internal fun ReaderScreen(
                     return@onPreviewKeyEvent false
                 }
                 interactionEvents.tryEmit(Unit)
+                if (epubState != null) {
+                    return@onPreviewKeyEvent false
+                }
                 if (readingState == null) {
                     if (keyEvent.key == Key.Escape) {
                         onBackClick()
@@ -417,6 +479,36 @@ internal fun ReaderScreen(
                         onShowPageCounterChange = onShowPageCounterChange,
                     )
                 }
+            }
+            is ReaderUiState.EpubReading -> {
+                EpubReaderScreen(
+                    state = uiState,
+                    onBackClick = onBackClick,
+                    onToggleHud = onToggleHud,
+                    onSetHudVisible = onSetHudVisible,
+                    onSetTocVisible = onSetEpubTocVisible,
+                    onSetSettingsVisible = onSetSettingsSheetVisible,
+                    onSelectSpine = onSelectEpubSpine,
+                    onLocatorChanged = onEpubLocatorChanged,
+                    onNextChapter = onNextEpubSpineChapter,
+                    onPreviousChapter = onPreviousEpubSpineChapter,
+                    onLinkClick = onEpubLinkClick,
+                    onOpenLightbox = onOpenEpubLightbox,
+                    onDismissLightbox = onDismissEpubLightbox,
+                    onDismissFootnote = onDismissEpubFootnote,
+                    onDismissTransitionBanner = onDismissChapterTransitionBanner,
+                    onThemeChange = onEpubThemeChange,
+                    onLayoutModeChange = onEpubLayoutModeChange,
+                    onSpreadModeChange = onEpubSpreadModeChange,
+                    onFontFamilyChange = onEpubFontFamilyChange,
+                    onFontSizeChange = onEpubFontSizeChange,
+                    onLineHeightChange = onEpubLineHeightChange,
+                    onMarginChange = onEpubMarginChange,
+                    onTextAlignChange = onEpubTextAlignChange,
+                    onScreenTimeoutChange = onScreenTimeoutChange,
+                    onVolumeKeysChange = onVolumeKeysChange,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
     }

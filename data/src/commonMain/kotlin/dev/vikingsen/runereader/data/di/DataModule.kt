@@ -62,6 +62,7 @@ val dataModule = module {
             archiveExtractor = get(),
             storageHelper = get(),
             pdfPageRenderer = get(),
+            epubParser = getOrNull(),
         )
     }
 
@@ -133,6 +134,20 @@ val dataModule = module {
                     null
                 }
             },
+            epubParser = getOrNull(),
+            ensureKavitaEpubCached = { chapterId, seriesId, volumeId ->
+                val outcome = downloader.downloadChapterEpub(
+                    chapterId = chapterId,
+                    seriesId = seriesId,
+                    volumeId = volumeId,
+                    isPinned = false,
+                )
+                if (outcome == dev.vikingsen.runereader.data.offline.ChapterArchiveDownloadOutcome.DOWNLOADED) {
+                    offlineCacheDao.getChapterArchive(chapterId)?.filePath
+                } else {
+                    null
+                }
+            },
         )
     }
     single<OfflineRepositoryImpl>() bind OfflineRepository::class
@@ -145,6 +160,7 @@ val dataModule = module {
             storageProvider = get(),
             uriHandler = get(),
             pdfPageRenderer = get(),
+            epubParser = getOrNull(),
         )
     }
     single<SettingsRepositoryImpl>() bind SettingsRepository::class
