@@ -74,6 +74,15 @@ class MainActivityAdaptiveTest {
         }
         val libraryRepository = mockk<LibraryRepository>(relaxed = true) {
             every { observeLibraries() } returns flowOf(emptyList())
+            every { observeOnDeck() } returns flowOf(emptyList())
+            every { observeRecentlyUpdated() } returns flowOf(emptyList())
+            every { observeRecentlyAdded() } returns flowOf(emptyList())
+            every { observeWantToRead() } returns flowOf(emptyList())
+            every { observeCollections() } returns flowOf(emptyList())
+            every { observeReadingLists() } returns flowOf(emptyList())
+            every { observeSeriesInCollection(any()) } returns flowOf(emptyList())
+            every { observeReadingListItems(any()) } returns flowOf(emptyList())
+            every { observeSeriesDetail(any()) } returns flowOf(null)
             coEvery { getOnDeck(any()) } returns Result.success(emptyList())
             coEvery { getRecentlyUpdated() } returns Result.success(emptyList())
             coEvery { getRecentlyAdded(any()) } returns Result.success(emptyList())

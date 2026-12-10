@@ -15,6 +15,7 @@ import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -37,43 +38,83 @@ class HomeViewModel(
     private val networkMonitor: NetworkMonitor,
 ) : ViewModel() {
 
-    private val contentState = MutableStateFlow(HomeContentState())
+    private val syncState = MutableStateFlow(HomeSyncState())
     private val quickLaunchingSeriesIdFlow = MutableStateFlow<Int?>(null)
     private var activeLoadJob: Job? = null
 
     private val _events = MutableSharedFlow<HomeEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<HomeEvent> = _events.asSharedFlow()
 
+    private val shelvesFlow: Flow<HomeShelvesSnapshot> = combine(
+        combine(
+            libraryRepository.observeOnDeck(),
+            libraryRepository.observeRecentlyUpdated(),
+            libraryRepository.observeRecentlyAdded(),
+        ) { onDeck, recentlyUpdated, recentlyAdded ->
+            Triple(onDeck, recentlyUpdated, recentlyAdded)
+        },
+        combine(
+            libraryRepository.observeWantToRead(),
+            libraryRepository.observeReadingLists(),
+            libraryRepository.observeCollections(),
+        ) { wantToRead, readingLists, collections ->
+            Triple(wantToRead, readingLists, collections)
+        },
+    ) { (onDeck, recentlyUpdated, recentlyAdded), (wantToRead, readingLists, collections) ->
+        HomeShelvesSnapshot(
+            onDeck = onDeck,
+            recentlyUpdated = recentlyUpdated,
+            recentlyAdded = recentlyAdded,
+            wantToRead = wantToRead,
+            readingLists = readingLists,
+            collections = collections,
+        )
+    }
+
     val uiState: StateFlow<HomeUiState> = combine(
-        authRepository.authState,
-        networkMonitor.isOnline,
-        localComicRepository.observeLocalComics(),
-        offlineRepository.observePinnedChapters(),
-        contentState,
-    ) { authState, isOnline, localComics, pinnedChapters, content ->
-        val downloadedSeriesIds = pinnedChapters
-            .asSequence()
-            .filter { it.status == DownloadStatus.DOWNLOADED }
-            .map { it.seriesId }
-            .toSet()
+        combine(
+            authRepository.authState,
+            networkMonitor.isOnline,
+            localComicRepository.observeLocalComics(),
+            offlineRepository.observePinnedChapters(),
+        ) { authState, isOnline, localComics, pinnedChapters ->
+            HomeBaseState(
+                authState = authState,
+                isOnline = isOnline,
+                localComics = localComics,
+                downloadedSeriesIds = pinnedChapters
+                    .asSequence()
+                    .filter { it.status == DownloadStatus.DOWNLOADED }
+                    .map { it.seriesId }
+                    .toSet(),
+            )
+        },
+        shelvesFlow,
+        syncState,
+        quickLaunchingSeriesIdFlow,
+    ) { base, shelves, sync, launchingId ->
+        val visibleShelves = if (base.authState is AuthState.Authenticated) {
+            shelves
+        } else {
+            HomeShelvesSnapshot()
+        }
 
         HomeUiState(
-            authState = authState,
-            isOnline = isOnline,
-            isLoading = content.isLoading,
-            isRefreshing = content.isRefreshing,
-            hasError = content.hasError,
-            onDeck = content.onDeck,
-            recentlyUpdated = content.recentlyUpdated,
-            recentlyAdded = content.recentlyAdded,
-            wantToRead = content.wantToRead,
-            readingLists = content.readingLists,
-            collections = content.collections,
-            localComics = localComics,
-            downloadedSeriesIds = downloadedSeriesIds,
+            authState = base.authState,
+            isOnline = base.isOnline,
+            isLoading = sync.isLoading && !visibleShelves.hasAnyKavitaContent,
+            isRefreshing = sync.isRefreshing,
+            hasError = sync.hasError,
+            onDeck = visibleShelves.onDeck,
+            recentlyUpdated = visibleShelves.recentlyUpdated,
+            recentlyAdded = visibleShelves.recentlyAdded,
+            wantToRead = visibleShelves.wantToRead,
+            readingLists = visibleShelves.readingLists,
+            collections = visibleShelves.collections,
+            localComics = base.localComics,
+            downloadedSeriesIds = base.downloadedSeriesIds,
+            quickLaunchingSeriesId = launchingId,
         )
-    }.combine(quickLaunchingSeriesIdFlow) { state, launchingId ->
-        state.copy(quickLaunchingSeriesId = launchingId)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -96,7 +137,7 @@ class HomeViewModel(
                         SessionKey.SessionExpired -> Unit
                         SessionKey.NonConnected -> {
                             activeLoadJob?.cancel()
-                            contentState.value = HomeContentState()
+                            syncState.value = HomeSyncState()
                         }
                     }
                 }
@@ -107,12 +148,12 @@ class HomeViewModel(
                 .drop(1)
                 .collect { isOnline ->
                     val currentAuth = authRepository.authState.value
-                    val currentContent = contentState.value
+                    val currentSync = syncState.value
                     if (isOnline &&
                         currentAuth is AuthState.Authenticated &&
                         !currentAuth.sessionExpired &&
-                        currentContent.hasError &&
-                        !currentContent.isRefreshing
+                        currentSync.hasError &&
+                        !currentSync.isRefreshing
                     ) {
                         launchLoad(isRefresh = false)
                     }
@@ -165,9 +206,8 @@ class HomeViewModel(
     }
 
     private suspend fun loadConnectedHome(isRefresh: Boolean) {
-        val previous = contentState.value
-        contentState.value = previous.copy(
-            isLoading = !isRefresh && !previous.hasAnyKavitaContent,
+        syncState.value = HomeSyncState(
+            isLoading = !isRefresh,
             isRefreshing = isRefresh,
             hasError = false,
         )
@@ -180,32 +220,19 @@ class HomeViewModel(
             val readingListsDeferred = async { libraryRepository.getReadingLists() }
             val collectionsDeferred = async { libraryRepository.getCollections() }
 
-            val onDeckResult = onDeckDeferred.await()
-            val recentlyUpdatedResult = recentlyUpdatedDeferred.await()
-            val recentlyAddedResult = recentlyAddedDeferred.await()
-            val wantToReadResult = wantToReadDeferred.await()
-            val readingListsResult = readingListsDeferred.await()
-            val collectionsResult = collectionsDeferred.await()
+            val results = listOf(
+                onDeckDeferred.await(),
+                recentlyUpdatedDeferred.await(),
+                recentlyAddedDeferred.await(),
+                wantToReadDeferred.await(),
+                readingListsDeferred.await(),
+                collectionsDeferred.await(),
+            )
 
-            val allFailed = listOf(
-                onDeckResult,
-                recentlyUpdatedResult,
-                recentlyAddedResult,
-                wantToReadResult,
-                readingListsResult,
-                collectionsResult,
-            ).all { it.isFailure }
-
-            contentState.value = HomeContentState(
-                onDeck = onDeckResult.getOrElse { previous.onDeck },
-                recentlyUpdated = recentlyUpdatedResult.getOrElse { previous.recentlyUpdated },
-                recentlyAdded = recentlyAddedResult.getOrElse { previous.recentlyAdded },
-                wantToRead = wantToReadResult.getOrElse { previous.wantToRead },
-                readingLists = readingListsResult.getOrElse { previous.readingLists },
-                collections = collectionsResult.getOrElse { previous.collections },
+            syncState.value = HomeSyncState(
                 isLoading = false,
                 isRefreshing = false,
-                hasError = allFailed,
+                hasError = results.all { it.isFailure },
             )
         }
     }
@@ -228,16 +255,20 @@ class HomeViewModel(
         data class Connected(val serverUrl: String, val username: String) : SessionKey
     }
 
-    private data class HomeContentState(
+    private data class HomeBaseState(
+        val authState: AuthState,
+        val isOnline: Boolean,
+        val localComics: List<dev.vikingsen.runereader.core.model.LocalComic>,
+        val downloadedSeriesIds: Set<Int>,
+    )
+
+    private data class HomeShelvesSnapshot(
         val onDeck: List<Series> = emptyList(),
         val recentlyUpdated: List<Series> = emptyList(),
         val recentlyAdded: List<Series> = emptyList(),
         val wantToRead: List<Series> = emptyList(),
         val readingLists: List<ReadingList> = emptyList(),
         val collections: List<Collection> = emptyList(),
-        val isLoading: Boolean = false,
-        val isRefreshing: Boolean = false,
-        val hasError: Boolean = false,
     ) {
         val hasAnyKavitaContent: Boolean
             get() = onDeck.isNotEmpty() ||
@@ -247,4 +278,10 @@ class HomeViewModel(
                 readingLists.isNotEmpty() ||
                 collections.isNotEmpty()
     }
+
+    private data class HomeSyncState(
+        val isLoading: Boolean = false,
+        val isRefreshing: Boolean = false,
+        val hasError: Boolean = false,
+    )
 }

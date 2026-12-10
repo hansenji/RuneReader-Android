@@ -2,8 +2,11 @@ package dev.vikingsen.runereader.data.mapper
 
 import dev.vikingsen.runereader.core.database.entity.ChapterDownloadEntity
 import dev.vikingsen.runereader.core.database.entity.ChapterEntity
+import dev.vikingsen.runereader.core.database.entity.CollectionEntity
 import dev.vikingsen.runereader.core.database.entity.LibraryEntity
 import dev.vikingsen.runereader.core.database.entity.LocalComicEntity
+import dev.vikingsen.runereader.core.database.entity.ReadingListEntity
+import dev.vikingsen.runereader.core.database.entity.ReadingListItemEntity
 import dev.vikingsen.runereader.core.database.entity.ReadingProgressEntity
 import dev.vikingsen.runereader.core.database.entity.SeriesEntity
 import dev.vikingsen.runereader.core.database.entity.SeriesReaderOverrideEntity
@@ -221,15 +224,33 @@ internal fun aggregateDownloadStatus(statuses: List<DownloadStatus>): DownloadSt
     }
 }
 
-internal fun AppUserCollectionDto.toDomain(): Collection = Collection(
+internal fun AppUserCollectionDto.toEntity(sortIndex: Int): CollectionEntity = CollectionEntity(
     id = id,
     title = title,
     summary = summary,
     seriesCount = effectiveSeriesCount,
     promoted = promoted,
+    sortIndex = sortIndex,
 )
 
-internal fun ReadingListDto.toDomain(): ReadingList = ReadingList(
+internal fun CollectionEntity.toDomain(): Collection = Collection(
+    id = id,
+    title = title,
+    summary = summary,
+    seriesCount = seriesCount,
+    promoted = promoted,
+)
+
+internal fun ReadingListDto.toEntity(sortIndex: Int): ReadingListEntity = ReadingListEntity(
+    id = id,
+    title = title,
+    summary = summary,
+    itemCount = itemCount,
+    promoted = promoted,
+    sortIndex = sortIndex,
+)
+
+internal fun ReadingListEntity.toDomain(): ReadingList = ReadingList(
     id = id,
     title = title,
     summary = summary,
@@ -237,7 +258,7 @@ internal fun ReadingListDto.toDomain(): ReadingList = ReadingList(
     promoted = promoted,
 )
 
-internal fun ReadingListItemDto.toDomain(fallbackReadingListId: Int): ReadingListItem = ReadingListItem(
+internal fun ReadingListItemDto.toEntity(fallbackReadingListId: Int): ReadingListItemEntity = ReadingListItemEntity(
     id = id,
     readingListId = if (readingListId != 0) readingListId else fallbackReadingListId,
     seriesId = seriesId,
@@ -248,6 +269,19 @@ internal fun ReadingListItemDto.toDomain(fallbackReadingListId: Int): ReadingLis
     chapterNumber = chapterNumber,
     title = title,
     sortOrder = effectiveSortOrder,
+)
+
+internal fun ReadingListItemEntity.toDomain(): ReadingListItem = ReadingListItem(
+    id = id,
+    readingListId = readingListId,
+    seriesId = seriesId,
+    seriesName = seriesName,
+    volumeId = volumeId,
+    volumeNumber = volumeNumber,
+    chapterId = chapterId,
+    chapterNumber = chapterNumber,
+    title = title,
+    sortOrder = sortOrder,
 )
 
 internal fun ReadingProgressEntity.toDomain(): ReadingProgress = ReadingProgress(

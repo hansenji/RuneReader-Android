@@ -232,6 +232,7 @@ class ChallengerDataRegressionTest {
             volumeDao = db.volumeDao(),
             chapterDao = db.chapterDao(),
             offlineCacheDao = db.offlineCacheDao(),
+            homeShelfDao = db.homeShelfDao(),
             json = json,
         )
 
@@ -305,6 +306,7 @@ class ChallengerDataRegressionTest {
             volumeDao = db.volumeDao(),
             chapterDao = db.chapterDao(),
             offlineCacheDao = db.offlineCacheDao(),
+            homeShelfDao = db.homeShelfDao(),
             json = createKavitaJson(),
         )
 

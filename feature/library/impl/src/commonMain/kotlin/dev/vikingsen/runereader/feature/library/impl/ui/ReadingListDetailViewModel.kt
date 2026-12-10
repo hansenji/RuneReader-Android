@@ -27,20 +27,19 @@ class ReadingListDetailViewModel(
     private val libraryRepository: LibraryRepository,
 ) : ViewModel() {
 
-    private val itemsFlow = MutableStateFlow<List<ReadingListItem>>(emptyList())
     private val isLoadingFlow = MutableStateFlow(true)
     private val isRefreshingFlow = MutableStateFlow(false)
     private val hasErrorFlow = MutableStateFlow(false)
 
     val uiState: StateFlow<ReadingListDetailUiState> = combine(
-        itemsFlow,
+        libraryRepository.observeReadingListItems(readingListId),
         isLoadingFlow,
         isRefreshingFlow,
         hasErrorFlow,
     ) { items, isLoading, isRefreshing, hasError ->
         ReadingListDetailUiState(
             title = title,
-            isLoading = isLoading,
+            isLoading = isLoading && items.isEmpty(),
             isRefreshing = isRefreshing,
             items = items,
             hasError = hasError && items.isEmpty(),
@@ -69,8 +68,7 @@ class ReadingListDetailViewModel(
             hasErrorFlow.value = false
             try {
                 libraryRepository.getReadingListItems(readingListId)
-                    .onSuccess { list ->
-                        itemsFlow.value = list
+                    .onSuccess {
                         hasErrorFlow.value = false
                     }
                     .onFailure {

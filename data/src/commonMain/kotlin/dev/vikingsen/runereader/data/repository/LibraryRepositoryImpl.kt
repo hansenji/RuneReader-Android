@@ -9,11 +9,14 @@ import androidx.paging.PagingState
 import androidx.paging.RemoteMediator
 import androidx.paging.map
 import dev.vikingsen.runereader.core.database.dao.ChapterDao
+import dev.vikingsen.runereader.core.database.dao.HomeShelfDao
 import dev.vikingsen.runereader.core.database.dao.LibraryDao
 import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
 import dev.vikingsen.runereader.core.database.dao.SeriesDao
 import dev.vikingsen.runereader.core.database.dao.VolumeDao
 import dev.vikingsen.runereader.core.database.entity.ChapterDownloadEntity
+import dev.vikingsen.runereader.core.database.entity.CollectionSeriesEntity
+import dev.vikingsen.runereader.core.database.entity.HomeShelfSeriesEntity
 import dev.vikingsen.runereader.core.database.entity.SeriesEntity
 import dev.vikingsen.runereader.core.model.Collection
 import dev.vikingsen.runereader.core.model.Library
@@ -43,6 +46,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 
@@ -53,6 +57,7 @@ class LibraryRepositoryImpl(
     private val volumeDao: VolumeDao,
     private val chapterDao: ChapterDao,
     private val offlineCacheDao: OfflineCacheDao,
+    private val homeShelfDao: HomeShelfDao,
     private val json: Json,
 ) : LibraryRepository {
 
@@ -106,14 +111,37 @@ class LibraryRepositoryImpl(
         }
     }
 
+    override fun observeOnDeck(): Flow<List<Series>> =
+        observeSeriesShelf(HomeShelfSeriesEntity.SHELF_ON_DECK)
+
+    override fun observeRecentlyUpdated(): Flow<List<Series>> =
+        observeSeriesShelf(HomeShelfSeriesEntity.SHELF_RECENTLY_UPDATED)
+
+    override fun observeRecentlyAdded(): Flow<List<Series>> =
+        observeSeriesShelf(HomeShelfSeriesEntity.SHELF_RECENTLY_ADDED)
+
+    override fun observeWantToRead(): Flow<List<Series>> =
+        observeSeriesShelf(HomeShelfSeriesEntity.SHELF_WANT_TO_READ)
+
+    override fun observeCollections(): Flow<List<Collection>> =
+        homeShelfDao.observeCollections().map { list -> list.map { it.toDomain() } }
+
+    override fun observeReadingLists(): Flow<List<ReadingList>> =
+        homeShelfDao.observeReadingLists().map { list -> list.map { it.toDomain() } }
+
     override suspend fun getOnDeck(libraryId: Int): Result<List<Series>> = runCatchingCancellable {
         val dtos = remoteDataSource.getOnDeck(libraryId = libraryId, pageNumber = 1, pageSize = 20)
-        cacheSeriesList(dtos)
+        val series = cacheSeriesList(dtos)
+        replaceSeriesShelf(HomeShelfSeriesEntity.SHELF_ON_DECK, series.map { it.id })
+        series
     }
 
     override suspend fun getRecentlyUpdated(): Result<List<Series>> = runCatchingCancellable {
         val dtos = remoteDataSource.getRecentlyUpdatedSeries(pageNumber = 1, pageSize = 20)
-        if (dtos.isEmpty()) return@runCatchingCancellable emptyList()
+        if (dtos.isEmpty()) {
+            replaceSeriesShelf(HomeShelfSeriesEntity.SHELF_RECENTLY_UPDATED, emptyList())
+            return@runCatchingCancellable emptyList()
+        }
         val entities = dtos.mapIndexed { idx, dto ->
             val existing = seriesDao.getById(dto.id)
             if (existing != null) {
@@ -129,17 +157,23 @@ class LibraryRepositoryImpl(
                 dto.toEntity(json = json, sortIndex = idx, existing = null)
             }
         }
-        persistAndMapSeriesEntities(entities)
+        val series = persistAndMapSeriesEntities(entities)
+        replaceSeriesShelf(HomeShelfSeriesEntity.SHELF_RECENTLY_UPDATED, series.map { it.id })
+        series
     }
 
     override suspend fun getRecentlyAdded(libraryId: Int): Result<List<Series>> = runCatchingCancellable {
         val dtos = remoteDataSource.getRecentlyAddedSeries(libraryId = libraryId, pageNumber = 1, pageSize = 20)
-        cacheSeriesList(dtos)
+        val series = cacheSeriesList(dtos)
+        replaceSeriesShelf(HomeShelfSeriesEntity.SHELF_RECENTLY_ADDED, series.map { it.id })
+        series
     }
 
     override suspend fun getWantToRead(): Result<List<Series>> = runCatchingCancellable {
         val dtos = remoteDataSource.getWantToRead(pageNumber = 1, pageSize = 50)
-        cacheSeriesList(dtos, forceWantToRead = true)
+        val series = cacheSeriesList(dtos, forceWantToRead = true)
+        replaceSeriesShelf(HomeShelfSeriesEntity.SHELF_WANT_TO_READ, series.map { it.id })
+        series
     }
 
     override suspend fun setWantToRead(seriesId: Int, wantToRead: Boolean): Result<Unit> =
@@ -150,10 +184,40 @@ class LibraryRepositoryImpl(
                 remoteDataSource.removeWantToRead(listOf(seriesId))
             }
             seriesDao.updateWantToRead(seriesId, wantToRead)
+            if (wantToRead) {
+                if (seriesDao.getById(seriesId) != null) {
+                    val position = homeShelfDao.nextShelfPosition(HomeShelfSeriesEntity.SHELF_WANT_TO_READ)
+                    homeShelfDao.upsertShelfEntry(
+                        HomeShelfSeriesEntity(
+                            shelfType = HomeShelfSeriesEntity.SHELF_WANT_TO_READ,
+                            seriesId = seriesId,
+                            position = position,
+                        ),
+                    )
+                }
+            } else {
+                homeShelfDao.deleteShelfEntry(HomeShelfSeriesEntity.SHELF_WANT_TO_READ, seriesId)
+            }
         }
 
     override suspend fun getCollections(): Result<List<Collection>> = runCatchingCancellable {
-        remoteDataSource.getCollections(ownedOnly = false).map { it.toDomain() }
+        val entities = remoteDataSource.getCollections(ownedOnly = false)
+            .mapIndexed { idx, dto -> dto.toEntity(sortIndex = idx) }
+        homeShelfDao.replaceCollections(entities)
+        entities.map { it.toDomain() }
+    }
+
+    override fun observeSeriesInCollection(collectionId: Int): Flow<List<Series>> = combine(
+        homeShelfDao.observeCollectionSeries(collectionId),
+        offlineCacheDao.observeAllChapterDownloads(),
+    ) { seriesEntities, allDownloads ->
+        val downloadsBySeries = allDownloads.groupBy { it.seriesId }
+        seriesEntities.map { entity ->
+            val status = aggregateDownloadStatus(
+                downloadsBySeries[entity.id].orEmpty().map { it.toDownloadStatus() },
+            )
+            entity.toDomain(json = json, downloadStatus = status)
+        }
     }
 
     override suspend fun getSeriesInCollection(collectionId: Int): Result<List<Series>> =
@@ -172,19 +236,54 @@ class LibraryRepositoryImpl(
                 pageSize = 100,
                 filter = filter,
             )
-            cacheSeriesList(response.items)
+            val series = cacheSeriesList(response.items)
+            val entries = series.map { it.id }.distinct().mapIndexed { idx, seriesId ->
+                CollectionSeriesEntity(
+                    collectionId = collectionId,
+                    seriesId = seriesId,
+                    position = idx,
+                )
+            }
+            homeShelfDao.replaceCollectionSeries(collectionId, entries)
+            series
         }
 
     override suspend fun getReadingLists(): Result<List<ReadingList>> = runCatchingCancellable {
-        remoteDataSource.getReadingLists().map { it.toDomain() }
+        val entities = remoteDataSource.getReadingLists()
+            .mapIndexed { idx, dto -> dto.toEntity(sortIndex = idx) }
+        homeShelfDao.replaceReadingLists(entities)
+        entities.map { it.toDomain() }
     }
+
+    override fun observeReadingListItems(readingListId: Int): Flow<List<ReadingListItem>> =
+        homeShelfDao.observeReadingListItems(readingListId).map { list ->
+            list.map { it.toDomain() }
+        }
 
     override suspend fun getReadingListItems(readingListId: Int): Result<List<ReadingListItem>> =
         runCatchingCancellable {
-            remoteDataSource.getReadingListItems(readingListId)
-                .map { it.toDomain(fallbackReadingListId = readingListId) }
+            val entities = remoteDataSource.getReadingListItems(readingListId)
+                .map { it.toEntity(fallbackReadingListId = readingListId) }
                 .sortedBy { it.sortOrder }
+            homeShelfDao.replaceReadingListItems(readingListId, entities)
+            entities.map { it.toDomain() }
         }
+
+    override fun observeSeriesDetail(seriesId: Int): Flow<SeriesDetail?> = combine(
+        seriesDao.observeById(seriesId),
+        volumeDao.observeBySeriesId(seriesId),
+        chapterDao.observeBySeriesId(seriesId),
+        offlineCacheDao.observeDownloadsBySeriesId(seriesId),
+    ) { seriesEntity, volumeEntities, chapterEntities, downloads ->
+        seriesEntity?.let {
+            assembleSeriesDetail(
+                seriesEntity = it,
+                volumeEntities = volumeEntities,
+                chapterEntities = chapterEntities,
+                downloads = downloads,
+            )
+        }
+    }
 
     override suspend fun getSeriesDetail(seriesId: Int): Result<SeriesDetail> =
         try {
@@ -420,6 +519,30 @@ class LibraryRepositoryImpl(
         }
     }
 
+    private fun observeSeriesShelf(shelfType: String): Flow<List<Series>> = combine(
+        homeShelfDao.observeShelfSeries(shelfType),
+        offlineCacheDao.observeAllChapterDownloads(),
+    ) { seriesEntities, allDownloads ->
+        val downloadsBySeries = allDownloads.groupBy { it.seriesId }
+        seriesEntities.map { entity ->
+            val status = aggregateDownloadStatus(
+                downloadsBySeries[entity.id].orEmpty().map { it.toDownloadStatus() },
+            )
+            entity.toDomain(json = json, downloadStatus = status)
+        }
+    }
+
+    private suspend fun replaceSeriesShelf(shelfType: String, seriesIds: List<Int>) {
+        val entries = seriesIds.distinct().mapIndexed { idx, seriesId ->
+            HomeShelfSeriesEntity(
+                shelfType = shelfType,
+                seriesId = seriesId,
+                position = idx,
+            )
+        }
+        homeShelfDao.replaceShelf(shelfType, entries)
+    }
+
     private suspend fun cacheSeriesList(
         dtos: List<SeriesDto>,
         forceWantToRead: Boolean = false,
@@ -454,8 +577,22 @@ class LibraryRepositoryImpl(
         val seriesEntity = seriesDao.getById(seriesId) ?: return null
         val volumeEntities = volumeDao.getBySeriesId(seriesId)
         val chapterEntities = chapterDao.getBySeriesId(seriesId)
-        val downloadsByChapter = offlineCacheDao.getDownloadsBySeriesId(seriesId)
-            .associateBy { it.chapterId }
+        val downloads = offlineCacheDao.getDownloadsBySeriesId(seriesId)
+        return assembleSeriesDetail(
+            seriesEntity = seriesEntity,
+            volumeEntities = volumeEntities,
+            chapterEntities = chapterEntities,
+            downloads = downloads,
+        )
+    }
+
+    private fun assembleSeriesDetail(
+        seriesEntity: SeriesEntity,
+        volumeEntities: List<dev.vikingsen.runereader.core.database.entity.VolumeEntity>,
+        chapterEntities: List<dev.vikingsen.runereader.core.database.entity.ChapterEntity>,
+        downloads: List<ChapterDownloadEntity>,
+    ): SeriesDetail {
+        val downloadsByChapter = downloads.associateBy { it.chapterId }
 
         val volumeIds = volumeEntities.map { it.id }.toSet()
         val domainVolumes = volumeEntities.map { volEntity ->
