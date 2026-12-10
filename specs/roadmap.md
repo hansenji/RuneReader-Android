@@ -37,6 +37,7 @@ Domain models (`ContentFormat.EPUB`, `ContentFormat.PDF`, `ReadingProgress.locat
 - [ ] **Multi-Server Profiles & Switching** — Support configuring multiple server profiles with quick switching, isolated per-server credentials/tokens, and server-scoped caches, downloads, and reading state.
 - [ ] **OPDS Catalog Client (OPDS 1.2 / 2.0)** — Browse, search, and paginate OPDS feeds (Atom XML and OPDS 2.0 JSON), support authenticated catalogs, and stream or download acquisitions into the reader and offline library.
 - [ ] **KOSync Progress Sync** — Integrate the KOSync protocol (KOReader / Kobo reader sync, e.g., via Calibre-Web-Automated) to sync reading progress across devices for OPDS and local books.
+- [ ] **CrossPoint Sync** — Integrate CrossPoint Sync (`sync.crosspointreader.com` and self-hosted `crosspoint-sync` instances), building on KOSync progress sync with the extended `/api/v1` API for cross-device reading progress, bookmarks, highlights/notes, and reading stats.
 - [ ] **Unified Source Abstraction** — Generalize repository and domain contracts so Kavita servers, OPDS catalogs, and local files share a consistent library, download, and reading experience.
 
 ---
@@ -45,6 +46,7 @@ Domain models (`ContentFormat.EPUB`, `ContentFormat.PDF`, `ReadingProgress.locat
 
 - [ ] **Kavita Bookmarks & Page Actions** — Integrate `/api/Reader/bookmark`, `/api/Reader/unbookmark`, and `/api/Reader/all-bookmarks`, plus a Bookmarks gallery and page save/share.
 - [ ] **Visual Reading Enhancements** — Automatic margin/whitespace cropping, custom brightness, grayscale/e-ink contrast filters (for Boox / e-ink Android tablets), and customizable tap-zone layouts.
+- [ ] **Offline Dictionary Support** — Inline word lookup popup in the EPUB reader powered by offline StarDict (`.zip`) dictionaries (modeled after `chmouel/liseur`): in-app language downloads (e.g., `reader-dict.com`) or local archive import, normalized word matching, optional fallback to online lookup (Wiktionary) or external dictionary apps, and optional saved vocabulary with passage context.
 - [ ] **Local Folder Sync & Grouping** — Watch a SAF directory tree instead of importing `.cbz` files individually, group local issues into series using folder structure or `ComicInfo.xml` metadata (`ComicInfoParser`), and support seamless auto-advance across local issues.
 - [ ] **Native Local CBR (RAR5) & CB7 Support** — Add additional archive extractors behind `ArchivePageExtractor` in `:core:archive` so local device CBR/CB7 files work offline without Kavita.
 - [ ] **Ecosystem & Android Platform Integration** — An "On Deck" Glance home-screen widget, dynamic app shortcuts, and editable Kavita Reading Lists & Collections.
