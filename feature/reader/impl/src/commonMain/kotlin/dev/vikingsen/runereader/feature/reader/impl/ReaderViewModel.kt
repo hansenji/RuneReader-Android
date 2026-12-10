@@ -2,8 +2,19 @@ package dev.vikingsen.runereader.feature.reader.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.vikingsen.runereader.core.epub.EpubBlock
+import dev.vikingsen.runereader.core.epub.EpubBook
+import dev.vikingsen.runereader.core.epub.EpubChapterContent
+import dev.vikingsen.runereader.core.epub.EpubDocumentParser
+import dev.vikingsen.runereader.core.epub.EpubLocator
+import dev.vikingsen.runereader.core.epub.EpubLocatorCodec
 import dev.vikingsen.runereader.core.model.AppPreferences
+import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.DoublePageMode
+import dev.vikingsen.runereader.core.model.EpubFontFamily
+import dev.vikingsen.runereader.core.model.EpubLayoutMode
+import dev.vikingsen.runereader.core.model.EpubTextAlign
+import dev.vikingsen.runereader.core.model.EpubTheme
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.PageSource
 import dev.vikingsen.runereader.core.model.ReaderBackground
@@ -43,6 +54,7 @@ internal class ReaderViewModel(
     private val offlineRepository: OfflineRepository,
     private val settingsRepository: SettingsRepository,
     private val computeReaderSpreadsUseCase: ComputeReaderSpreadsUseCase,
+    private val epubParser: EpubDocumentParser,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ViewModel() {
 
@@ -60,6 +72,21 @@ internal class ReaderViewModel(
         val showChapterTransitionBanner: Boolean = false,
         val hasUserEditedOverride: Boolean = false,
         val hasUserEditedSessionPrefs: Boolean = false,
+        // EPUB-specific state
+        val epubBook: EpubBook? = null,
+        val epubSpineIndex: Int = 0,
+        val epubChapterContent: EpubChapterContent? = null,
+        val isEpubChapterLoading: Boolean = false,
+        val epubLocator: EpubLocator = EpubLocator(0, 0, 0),
+        val epubCurrentBlock: EpubBlock? = null,
+        val epubAtEndOfChapter: Boolean = false,
+        val epubStartAtEnd: Boolean = false,
+        val epubNavigationEventId: Long = 0L,
+        val isEpubTocVisible: Boolean = false,
+        val epubLightboxImage: EpubBlock.ImageBlock? = null,
+        val epubFootnote: EpubFootnoteState? = null,
+        val epubTransitionBanner: String? = null,
+        val epubChapterErrorMessage: String? = null,
     )
 
     private val internalState = MutableStateFlow(InternalState())
@@ -68,6 +95,7 @@ internal class ReaderViewModel(
     private val overrideWriteMutex = Mutex()
     private var lastOverrideWriteJob: Job? = null
     private var loadJob: Job? = null
+    private var epubChapterLoadJob: Job? = null
     private var isTransitioningChapter = false
 
     private val effectChannel = Channel<ReaderEffect>(Channel.BUFFERED)
@@ -117,7 +145,14 @@ internal class ReaderViewModel(
 
     fun dismissChapterTransitionBanner() {
         internalState.update {
-            if (it.showChapterTransitionBanner) it.copy(showChapterTransitionBanner = false) else it
+            if (it.showChapterTransitionBanner || it.epubTransitionBanner != null) {
+                it.copy(
+                    showChapterTransitionBanner = false,
+                    epubTransitionBanner = null,
+                )
+            } else {
+                it
+            }
         }
     }
 
@@ -211,6 +246,329 @@ internal class ReaderViewModel(
             )
         }
     }
+
+    // ---- EPUB Global Preference Updaters ----
+
+    fun setEpubFontFamily(fontFamily: EpubFontFamily) {
+        updateEpubPreference { it.copy(epubFontFamily = fontFamily) }
+    }
+
+    fun setEpubFontSizeSp(fontSizeSp: Int) {
+        val clamped = fontSizeSp.coerceIn(12, 32)
+        updateEpubPreference { it.copy(epubFontSizeSp = clamped) }
+    }
+
+    fun setEpubLineHeight(multiplier: Float) {
+        val clamped = (kotlin.math.round(multiplier * 10f) / 10f).coerceIn(1.2f, 2.0f)
+        updateEpubPreference { it.copy(epubLineHeightMultiplier = clamped) }
+    }
+
+    fun setEpubHorizontalMarginDp(marginDp: Int) {
+        val clamped = marginDp.coerceIn(8, 48)
+        updateEpubPreference { it.copy(epubHorizontalMarginDp = clamped) }
+    }
+
+    fun setEpubTextAlign(textAlign: EpubTextAlign) {
+        updateEpubPreference { it.copy(epubTextAlign = textAlign) }
+    }
+
+    fun setEpubTheme(theme: EpubTheme) {
+        updateEpubPreference { it.copy(epubTheme = theme) }
+    }
+
+    fun setEpubLayoutMode(layoutMode: EpubLayoutMode) {
+        updateEpubPreference { it.copy(epubLayoutMode = layoutMode) }
+    }
+
+    fun setEpubSpreadMode(spreadMode: DoublePageMode) {
+        updateEpubPreference { it.copy(epubSpreadMode = spreadMode) }
+    }
+
+    private fun updateEpubPreference(transform: (AppPreferences) -> AppPreferences) {
+        internalState.update { state ->
+            state.copy(basePreferences = transform(state.basePreferences))
+        }
+        viewModelScope.launch {
+            runCatching { settingsRepository.updatePreferences(transform) }
+        }
+    }
+
+    // ---- EPUB Navigation & Interaction Actions ----
+
+    fun setEpubTocVisible(visible: Boolean) {
+        internalState.update { it.copy(isEpubTocVisible = visible) }
+    }
+
+    fun openEpubLightbox(image: EpubBlock.ImageBlock) {
+        internalState.update { it.copy(epubLightboxImage = image) }
+    }
+
+    fun dismissEpubLightbox() {
+        internalState.update { it.copy(epubLightboxImage = null) }
+    }
+
+    fun dismissEpubFootnote() {
+        internalState.update { it.copy(epubFootnote = null) }
+    }
+
+    fun selectEpubSpine(
+        spineIndex: Int,
+        startAtEnd: Boolean = false,
+        anchorId: String? = null,
+        showTransitionBanner: Boolean = false,
+    ) {
+        val state = internalState.value
+        val book = state.epubBook ?: return
+        if (book.spine.isEmpty()) return
+        val clamped = spineIndex.coerceIn(0, book.spine.lastIndex)
+
+        epubChapterLoadJob?.cancel()
+        internalState.update {
+            it.copy(
+                epubSpineIndex = clamped,
+                isEpubChapterLoading = true,
+                isEpubTocVisible = false,
+                epubLightboxImage = null,
+                epubFootnote = null,
+                epubChapterErrorMessage = null,
+                epubStartAtEnd = startAtEnd,
+                epubAtEndOfChapter = startAtEnd,
+            )
+        }
+
+        epubChapterLoadJob = viewModelScope.launch {
+            val result = epubParser.loadChapter(book, clamped)
+            result.fold(
+                onSuccess = { chapter ->
+                    val targetBlockIndex = when {
+                        anchorId != null -> chapter.anchorToBlockIndex[anchorId]
+                            ?: chapter.blocks.firstOrNull { it.elementId == anchorId }?.blockIndex
+                            ?: 0
+                        startAtEnd -> chapter.blocks.lastOrNull()?.blockIndex ?: 0
+                        else -> 0
+                    }
+                    val targetBlock = chapter.blocks.firstOrNull { it.blockIndex == targetBlockIndex }
+                        ?: chapter.blocks.firstOrNull()
+                    val newLocator = EpubLocator(
+                        spineIndex = clamped,
+                        blockIndex = targetBlockIndex,
+                        charOffset = 0,
+                    )
+                    val banner = if (showTransitionBanner) {
+                        chapter.title?.takeIf { it.isNotBlank() }
+                            ?: book.spine.getOrNull(clamped)?.title?.takeIf { it.isNotBlank() }
+                    } else {
+                        null
+                    }
+                    internalState.update { current ->
+                        current.copy(
+                            epubSpineIndex = clamped,
+                            epubChapterContent = chapter,
+                            isEpubChapterLoading = false,
+                            epubLocator = newLocator,
+                            epubCurrentBlock = targetBlock,
+                            epubAtEndOfChapter = startAtEnd,
+                            epubStartAtEnd = startAtEnd,
+                            epubNavigationEventId = current.epubNavigationEventId + 1L,
+                            epubTransitionBanner = banner,
+                            epubChapterErrorMessage = null,
+                        )
+                    }
+                    saveProgressInternal(internalState.value, immediate = false)
+                    prefetchAdjacentEpubChapters(book, clamped)
+                },
+                onFailure = { throwable ->
+                    internalState.update { current ->
+                        current.copy(
+                            isEpubChapterLoading = false,
+                            epubChapterErrorMessage = throwable.message ?: "Failed to load chapter",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    private fun prefetchAdjacentEpubChapters(book: EpubBook, currentSpineIndex: Int) {
+        val nextIdx = currentSpineIndex + 1
+        if (nextIdx in book.spine.indices) {
+            viewModelScope.launch {
+                epubParser.loadChapter(book, nextIdx)
+            }
+        }
+        val prevIdx = currentSpineIndex - 1
+        if (prevIdx in book.spine.indices) {
+            viewModelScope.launch {
+                epubParser.loadChapter(book, prevIdx)
+            }
+        }
+    }
+
+    fun onEpubLocatorChanged(
+        blockIndex: Int,
+        charOffset: Int,
+        currentBlock: EpubBlock? = null,
+        atEndOfChapter: Boolean = false,
+    ) {
+        val state = internalState.value
+        val book = state.epubBook ?: return
+        val newLocator = EpubLocator(
+            spineIndex = state.epubSpineIndex,
+            blockIndex = blockIndex.coerceAtLeast(0),
+            charOffset = charOffset.coerceAtLeast(0),
+        )
+        val resolvedBlock = currentBlock
+            ?: state.epubChapterContent?.blocks?.firstOrNull { it.blockIndex == blockIndex }
+        if (
+            state.epubLocator == newLocator &&
+            state.epubAtEndOfChapter == atEndOfChapter &&
+            !state.epubStartAtEnd
+        ) {
+            return
+        }
+        internalState.update { current ->
+            current.copy(
+                epubLocator = newLocator,
+                epubCurrentBlock = resolvedBlock,
+                epubAtEndOfChapter = atEndOfChapter,
+                epubStartAtEnd = false,
+            )
+        }
+        val isBookEnd = state.epubSpineIndex >= book.spine.lastIndex && atEndOfChapter
+        viewModelScope.launch {
+            saveProgressInternal(internalState.value, immediate = isBookEnd)
+        }
+    }
+
+    fun nextEpubSpineChapter() {
+        val state = internalState.value
+        val book = state.epubBook ?: return
+        val info = state.chapterInfo ?: return
+        if (state.epubSpineIndex < book.spine.lastIndex) {
+            selectEpubSpine(
+                spineIndex = state.epubSpineIndex + 1,
+                startAtEnd = false,
+                showTransitionBanner = true,
+            )
+        } else if (info.nextChapterId != null) {
+            autoAdvanceToNextChapter()
+        }
+    }
+
+    fun previousEpubSpineChapter() {
+        val state = internalState.value
+        val book = state.epubBook ?: return
+        val info = state.chapterInfo ?: return
+        if (state.epubSpineIndex > 0) {
+            selectEpubSpine(
+                spineIndex = state.epubSpineIndex - 1,
+                startAtEnd = true,
+                showTransitionBanner = true,
+            )
+        } else if (info.prevChapterId != null) {
+            autoAdvanceToPreviousChapter()
+        }
+    }
+
+    fun handleEpubLinkClick(href: String, isFootnoteRef: Boolean) {
+        val trimmed = href.trim()
+        if (trimmed.isEmpty()) return
+        if (
+            trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("mailto:", ignoreCase = true)
+        ) {
+            return
+        }
+
+        val state = internalState.value
+        val book = state.epubBook ?: return
+        val chapter = state.epubChapterContent
+
+        val hashIdx = trimmed.indexOf('#')
+        val rawPath = if (hashIdx >= 0) trimmed.substring(0, hashIdx) else trimmed
+        val fragment = if (hashIdx >= 0) trimmed.substring(hashIdx + 1).takeIf { it.isNotBlank() } else null
+
+        if (rawPath.isEmpty()) {
+            if (fragment != null && chapter != null) {
+                val footnoteBlocks = chapter.footnotes[fragment]
+                if (!footnoteBlocks.isNullOrEmpty()) {
+                    internalState.update {
+                        it.copy(epubFootnote = EpubFootnoteState(id = fragment, blocks = footnoteBlocks))
+                    }
+                    return
+                }
+                val anchorBlock = chapter.anchorToBlockIndex[fragment]
+                    ?: chapter.blocks.firstOrNull { it.elementId == fragment }?.blockIndex
+                if (anchorBlock != null) {
+                    jumpToEpubBlockInCurrentChapter(anchorBlock)
+                }
+            }
+            return
+        }
+
+        val currentHref = book.spine.getOrNull(state.epubSpineIndex)?.href.orEmpty()
+        val resolvedHref = resolveRelativeEpubPath(currentHref, rawPath)
+        val targetSpineIndex = findSpineIndexForHref(book, resolvedHref, rawPath)
+        if (targetSpineIndex == null) return
+
+        if (targetSpineIndex == state.epubSpineIndex && chapter != null) {
+            if (fragment != null) {
+                val footnoteBlocks = chapter.footnotes[fragment]
+                if (!footnoteBlocks.isNullOrEmpty()) {
+                    internalState.update {
+                        it.copy(epubFootnote = EpubFootnoteState(id = fragment, blocks = footnoteBlocks))
+                    }
+                    return
+                }
+                val anchorBlock = chapter.anchorToBlockIndex[fragment]
+                    ?: chapter.blocks.firstOrNull { it.elementId == fragment }?.blockIndex
+                if (anchorBlock != null) {
+                    jumpToEpubBlockInCurrentChapter(anchorBlock)
+                }
+            }
+            return
+        }
+
+        if (isFootnoteRef && fragment != null) {
+            viewModelScope.launch {
+                val targetChapter = epubParser.loadChapter(book, targetSpineIndex).getOrNull()
+                val footnoteBlocks = targetChapter?.footnotes?.get(fragment)
+                if (!footnoteBlocks.isNullOrEmpty()) {
+                    internalState.update {
+                        it.copy(epubFootnote = EpubFootnoteState(id = fragment, blocks = footnoteBlocks))
+                    }
+                } else {
+                    selectEpubSpine(spineIndex = targetSpineIndex, anchorId = fragment)
+                }
+            }
+        } else {
+            selectEpubSpine(spineIndex = targetSpineIndex, anchorId = fragment)
+        }
+    }
+
+    private fun jumpToEpubBlockInCurrentChapter(blockIndex: Int) {
+        val state = internalState.value
+        val block = state.epubChapterContent?.blocks?.firstOrNull { it.blockIndex == blockIndex }
+        val newLocator = EpubLocator(
+            spineIndex = state.epubSpineIndex,
+            blockIndex = blockIndex,
+            charOffset = 0,
+        )
+        internalState.update { current ->
+            current.copy(
+                epubLocator = newLocator,
+                epubCurrentBlock = block,
+                epubStartAtEnd = false,
+                epubNavigationEventId = current.epubNavigationEventId + 1L,
+            )
+        }
+        viewModelScope.launch {
+            saveProgressInternal(internalState.value, immediate = false)
+        }
+    }
+
+    // ---- Comic / PDF Navigation Actions ----
 
     fun onSpreadSelected(spreadIndex: Int) {
         val state = internalState.value
@@ -393,6 +751,7 @@ internal class ReaderViewModel(
 
     private fun loadChapter() {
         loadJob?.cancel()
+        epubChapterLoadJob?.cancel()
         inFlightPages.clear()
         resolvedPages.value = emptyMap()
         isTransitioningChapter = false
@@ -402,6 +761,13 @@ internal class ReaderViewModel(
                 errorMessage = null,
                 chapterInfo = null,
                 showChapterTransitionBanner = false,
+                epubBook = null,
+                epubChapterContent = null,
+                isEpubChapterLoading = false,
+                epubLightboxImage = null,
+                epubFootnote = null,
+                epubTransitionBanner = null,
+                epubChapterErrorMessage = null,
             )
         }
 
@@ -437,6 +803,11 @@ internal class ReaderViewModel(
 
             result.fold(
                 onSuccess = { info ->
+                    if (info.format == ContentFormat.EPUB) {
+                        loadEpubBook(info)
+                        return@fold
+                    }
+
                     if (!info.format.isComicReadable || info.pageCount <= 0) {
                         internalState.update {
                             it.copy(
@@ -516,6 +887,129 @@ internal class ReaderViewModel(
         }
     }
 
+    private suspend fun loadEpubBook(info: ReaderChapterInfo) {
+        val uri = info.localUri
+        if (uri.isNullOrBlank()) {
+            internalState.update {
+                it.copy(
+                    isLoading = false,
+                    chapterInfo = null,
+                    errorMessage = "EPUB file is unavailable.",
+                )
+            }
+            return
+        }
+
+        val bookResult = epubParser.parseBook(uri)
+        val book = bookResult.getOrElse { throwable ->
+            internalState.update {
+                it.copy(
+                    isLoading = false,
+                    chapterInfo = null,
+                    errorMessage = throwable.message ?: "Unable to parse EPUB.",
+                )
+            }
+            return
+        }
+
+        if (book.spine.isEmpty()) {
+            internalState.update {
+                it.copy(
+                    isLoading = false,
+                    chapterInfo = info.copy(pageCount = 0),
+                    epubBook = null,
+                    errorMessage = null,
+                )
+            }
+            return
+        }
+
+        val kavitaRoute = route as? ReaderRoute.KavitaChapter
+        val startPosition = kavitaRoute?.startPosition ?: ChapterStartPosition.RESUME
+
+        var initialSpineIndex = 0
+        var initialBlockIndex = 0
+        var initialCharOffset = 0
+        var startAtEnd = false
+        var rawKavitaScrollId: String? = null
+
+        when (startPosition) {
+            ChapterStartPosition.FIRST_PAGE -> {
+                initialSpineIndex = 0
+            }
+            ChapterStartPosition.LAST_PAGE -> {
+                initialSpineIndex = book.spine.lastIndex
+                startAtEnd = true
+            }
+            ChapterStartPosition.RESUME -> {
+                val savedProgress = runCatching {
+                    readerRepository.observeProgress(
+                        chapterId = if (info.isLocal) null else info.chapterId,
+                        localComicId = info.localComicId,
+                    ).firstOrNull()
+                }.getOrNull()
+
+                val rawLocator = savedProgress?.locator
+                val parts = rawLocator?.split('|')
+                val decodedLocal = EpubLocatorCodec.decodeLocal(parts?.getOrNull(0))
+                if (decodedLocal != null) {
+                    initialSpineIndex = decodedLocal.spineIndex.coerceIn(0, book.spine.lastIndex)
+                    initialBlockIndex = decodedLocal.blockIndex
+                    initialCharOffset = decodedLocal.charOffset
+                } else {
+                    initialSpineIndex = (savedProgress?.pageNum ?: 0).coerceIn(0, book.spine.lastIndex)
+                    rawKavitaScrollId = parts?.getOrNull(1)?.takeIf { it.isNotBlank() }
+                        ?: rawLocator?.takeIf { it.isNotBlank() }
+                }
+            }
+        }
+
+        val chapterResult = epubParser.loadChapter(book, initialSpineIndex)
+        val chapter = chapterResult.getOrNull()
+        val chapterError = chapterResult.exceptionOrNull()?.message
+
+        if (chapter != null) {
+            if (startAtEnd) {
+                initialBlockIndex = chapter.blocks.lastOrNull()?.blockIndex ?: 0
+            } else if (rawKavitaScrollId != null) {
+                initialBlockIndex = EpubLocatorCodec.resolveKavitaScrollId(rawKavitaScrollId, chapter)
+                    ?: initialBlockIndex
+            }
+        }
+
+        val initialLocator = EpubLocator(
+            spineIndex = initialSpineIndex,
+            blockIndex = initialBlockIndex,
+            charOffset = initialCharOffset,
+        )
+        val initialBlock = chapter?.blocks?.firstOrNull { it.blockIndex == initialBlockIndex }
+            ?: chapter?.blocks?.firstOrNull()
+        val transitionBanner = if (kavitaRoute?.showTransitionBanner == true) {
+            info.chapterTitle.ifBlank { book.metadata.title }
+        } else {
+            null
+        }
+
+        internalState.update { state ->
+            state.copy(
+                isLoading = false,
+                chapterInfo = info,
+                epubBook = book,
+                epubSpineIndex = initialSpineIndex,
+                epubChapterContent = chapter,
+                isEpubChapterLoading = false,
+                epubLocator = initialLocator,
+                epubCurrentBlock = initialBlock,
+                epubAtEndOfChapter = startAtEnd,
+                epubStartAtEnd = startAtEnd,
+                epubNavigationEventId = state.epubNavigationEventId + 1L,
+                epubTransitionBanner = transitionBanner,
+                epubChapterErrorMessage = chapterError,
+                errorMessage = null,
+            )
+        }
+    }
+
     private fun onActivePageChanged(
         info: ReaderChapterInfo,
         pageIndex: Int,
@@ -555,6 +1049,41 @@ internal class ReaderViewModel(
         forceCompleted: Boolean = false,
     ) {
         val info = state.chapterInfo ?: return
+        if (info.format == ContentFormat.EPUB) {
+            val book = state.epubBook ?: return
+            if (book.spine.isEmpty()) return
+            val localEncoded = EpubLocatorCodec.encodeLocal(state.epubLocator)
+            val kavitaScrollId = EpubLocatorCodec.encodeKavitaScrollId(state.epubCurrentBlock).orEmpty()
+            val combinedLocator = "$localEncoded|$kavitaScrollId"
+            val isCompleted = forceCompleted ||
+                (state.epubSpineIndex >= book.spine.lastIndex && state.epubAtEndOfChapter)
+            val savedSpineIndex = if (forceCompleted) {
+                maxOf(state.epubSpineIndex, book.spine.lastIndex)
+            } else {
+                state.epubSpineIndex
+            }
+            val progress = ReadingProgress(
+                id = if (info.isLocal) {
+                    "local_${info.localComicId}"
+                } else {
+                    "kavita_${info.chapterId}"
+                },
+                chapterId = if (info.isLocal) null else info.chapterId,
+                localComicId = info.localComicId,
+                seriesId = info.seriesId.takeIf { it > 0 },
+                volumeId = info.volumeId.takeIf { it > 0 },
+                libraryId = info.libraryId.takeIf { it > 0 },
+                pageNum = savedSpineIndex,
+                totalPages = book.spine.size.coerceAtLeast(1),
+                locator = combinedLocator,
+                updatedAtEpochMs = clock(),
+                isDirty = !info.isLocal,
+                isCompleted = isCompleted,
+            )
+            readerRepository.saveProgress(progress, immediate = immediate || isCompleted)
+            return
+        }
+
         if (!info.format.isComicReadable || info.pageCount <= 0) return
 
         val spreads = computeSpreads(info, state.settings, state.isContainerWide)
@@ -593,6 +1122,28 @@ internal class ReaderViewModel(
     private fun InternalState.toUiState(pages: Map<Int, PageSource>): ReaderUiState {
         if (isLoading) return ReaderUiState.Loading
         val info = chapterInfo ?: return ReaderUiState.Error(errorMessage)
+        if (info.format == ContentFormat.EPUB && epubBook != null) {
+            return ReaderUiState.EpubReading(
+                chapterInfo = info,
+                book = epubBook,
+                currentSpineIndex = epubSpineIndex,
+                chapterContent = epubChapterContent,
+                isLoadingChapter = isEpubChapterLoading,
+                locator = epubLocator,
+                preferences = basePreferences,
+                isHudVisible = isHudVisible,
+                isTocSheetVisible = isEpubTocVisible,
+                isSettingsSheetVisible = isSettingsSheetVisible,
+                activeLightboxImage = epubLightboxImage,
+                activeFootnote = epubFootnote,
+                chapterTransitionBanner = epubTransitionBanner,
+                errorMessage = epubChapterErrorMessage,
+                startAtEnd = epubStartAtEnd,
+                navigationEventId = epubNavigationEventId,
+                screenTimeout = settings.screenTimeout,
+                volumeKeysEnabled = settings.volumeKeysEnabled,
+            )
+        }
         if (!info.format.isComicReadable) {
             return ReaderUiState.UnsupportedFormat(
                 seriesName = info.seriesName,
@@ -748,6 +1299,43 @@ internal class ReaderViewModel(
             DoublePageMode.ALWAYS -> true
             DoublePageMode.OFF -> false
         }
+    }
+
+    private fun resolveRelativeEpubPath(baseHref: String, relativePath: String): String {
+        val cleaned = relativePath.trimStart('/')
+        if (relativePath.startsWith("/")) return normalizeSegments(cleaned)
+        val baseDir = baseHref.substringBeforeLast('/', "")
+        val combined = if (baseDir.isEmpty()) cleaned else "$baseDir/$cleaned"
+        return normalizeSegments(combined)
+    }
+
+    private fun normalizeSegments(path: String): String {
+        val stack = ArrayDeque<String>()
+        for (segment in path.split('/')) {
+            when (segment) {
+                "", "." -> Unit
+                ".." -> if (stack.isNotEmpty()) stack.removeLast()
+                else -> stack.addLast(segment)
+            }
+        }
+        return stack.joinToString("/")
+    }
+
+    private fun findSpineIndexForHref(
+        book: EpubBook,
+        resolvedHref: String,
+        rawPath: String,
+    ): Int? {
+        val normalizedTarget = resolvedHref.trimStart('/')
+        val normalizedRaw = rawPath.trimStart('/')
+        book.spine.indexOfFirst { it.href.trimStart('/') == normalizedTarget }
+            .takeIf { it >= 0 }?.let { return it }
+        book.spine.indexOfFirst { it.href.trimStart('/') == normalizedRaw }
+            .takeIf { it >= 0 }?.let { return it }
+        book.spine.indexOfFirst {
+            it.href.endsWith("/$normalizedRaw") || it.href.substringAfterLast('/') == normalizedRaw.substringAfterLast('/')
+        }.takeIf { it >= 0 }?.let { return it }
+        return null
     }
 
     companion object {

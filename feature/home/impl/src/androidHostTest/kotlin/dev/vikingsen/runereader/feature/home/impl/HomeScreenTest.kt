@@ -100,9 +100,9 @@ class HomeScreenTest {
         composeRule.onNodeWithText("Saga").performClick()
         assertEquals(1, openedSeriesId)
 
-        composeRule.onNodeWithTag(HOME_FEED_LIST_TAG).performScrollToNode(hasText("EPUB"))
+        composeRule.onNodeWithTag(HOME_FEED_LIST_TAG).performScrollToNode(hasText("Novel Book"))
         composeRule.onNodeWithText("Recently Added").assertIsDisplayed()
-        composeRule.onNodeWithText("EPUB").assertIsDisplayed()
+        composeRule.onNodeWithText("Novel Book").assertIsDisplayed()
 
         composeRule.onNodeWithTag(HOME_FEED_LIST_TAG).performScrollToNode(hasText("Weekend Reads"))
         composeRule.onNodeWithText("Weekend Reads").performClick()
@@ -160,7 +160,7 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `quick launch button invokes onQuickLaunchSeries without opening details and hides for EPUB`() {
+    fun `quick launch button invokes onQuickLaunchSeries without opening details and hides for unsupported formats`() {
         var openedSeriesId: Int? = null
         var quickLaunchedSeriesId: Int? = null
 
@@ -179,7 +179,7 @@ class HomeScreenTest {
                     id = 2,
                     libraryId = 1,
                     name = "Novel Book",
-                    format = ContentFormat.EPUB,
+                    format = ContentFormat.UNKNOWN,
                     pages = 200,
                     pagesRead = 0,
                 ),

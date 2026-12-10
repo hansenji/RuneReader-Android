@@ -29,6 +29,7 @@ kotlin {
             implementation(project(":feature:reader:api"))
             implementation(project(":domain"))
             implementation(project(":core:model"))
+            implementation(project(":core:epub"))
 
             implementation(libs.jetbrains.compose.runtime)
             implementation(libs.jetbrains.compose.foundation)

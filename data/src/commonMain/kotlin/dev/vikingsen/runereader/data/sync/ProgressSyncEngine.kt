@@ -244,6 +244,33 @@ class ProgressSyncEngine(
         volumeId = volumeId ?: 0,
         seriesId = seriesId ?: 0,
         libraryId = libraryId ?: 0,
-        bookScrollId = locator,
+        bookScrollId = sanitizeBookScrollIdForKavita(locator),
     )
+
+    companion object {
+        private const val LOCAL_EPUB_LOCATOR_PREFIX = "epub:v1:"
+
+        /**
+         * Maps our Room `ReadingProgressEntity.locator` to Kavita's `ProgressDto.bookScrollId`.
+         *
+         * Convention:
+         * - Combined EPUB locator `"epub:v1:<spine>:<block>:<char>|<kavitaScrollId>"`:
+         *   Room keeps the full string so local resume has exact block/char precision, while Kavita
+         *   receives only the `<kavitaScrollId>` suffix after `|` (or `null` if blank).
+         * - Local-only EPUB locator `"epub:v1:<spine>:<block>:<char>"` (no `|`):
+         *   Never send our proprietary `epub:v1:...` string to Kavita; send `null`.
+         * - Any other non-blank locator (e.g., raw Kavita XPath / `id(...)`): send as-is.
+         */
+        internal fun sanitizeBookScrollIdForKavita(locator: String?): String? {
+            if (locator.isNullOrBlank()) return null
+            val pipeIndex = locator.indexOf('|')
+            if (pipeIndex >= 0) {
+                return locator.substring(pipeIndex + 1).trim().takeIf { it.isNotEmpty() }
+            }
+            if (locator.startsWith(LOCAL_EPUB_LOCATOR_PREFIX)) {
+                return null
+            }
+            return locator.trim().takeIf { it.isNotEmpty() }
+        }
+    }
 }

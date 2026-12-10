@@ -42,6 +42,8 @@ internal class OfflineStorageHelper(
 
     fun chapterPdfPath(chapterId: Int): Path = chapterDir(chapterId) / CHAPTER_PDF_FILE_NAME
 
+    fun chapterEpubPath(chapterId: Int): Path = chapterDir(chapterId) / CHAPTER_EPUB_FILE_NAME
+
     fun exists(filePath: String): Boolean = runCatching {
         fileSystem.exists(filePath.toPath())
     }.getOrDefault(false)
@@ -109,6 +111,11 @@ internal class OfflineStorageHelper(
         chapterId: Int,
         writer: suspend (BufferedSink) -> Unit,
     ): Path = writeChapterFile(chapterId, CHAPTER_PDF_FILE_NAME, writer)
+
+    suspend fun writeChapterEpub(
+        chapterId: Int,
+        writer: suspend (BufferedSink) -> Unit,
+    ): Path = writeChapterFile(chapterId, CHAPTER_EPUB_FILE_NAME, writer)
 
     private suspend fun writeChapterFile(
         chapterId: Int,
@@ -313,6 +320,7 @@ internal class OfflineStorageHelper(
         const val OFFLINE_PAGES_DIR = "offline_pages"
         const val CHAPTER_ARCHIVE_FILE_NAME = "chapter.cbz"
         const val CHAPTER_PDF_FILE_NAME = "chapter.pdf"
+        const val CHAPTER_EPUB_FILE_NAME = "chapter.epub"
         const val DEFAULT_MIN_FREE_DISK_SPACE_BYTES: Long = 64L * 1024L * 1024L
     }
 }

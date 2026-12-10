@@ -8,6 +8,8 @@ import coil3.request.crossfade
 import dev.vikingsen.runereader.core.archive.LocalCbzPageFetcherFactory
 import dev.vikingsen.runereader.core.archive.PdfPageFetcherFactory
 import dev.vikingsen.runereader.core.archive.PdfPageKeyer
+import dev.vikingsen.runereader.core.epub.EpubResourceFetcherFactory
+import dev.vikingsen.runereader.core.epub.EpubResourceKeyer
 import dev.vikingsen.runereader.core.network.coil.KavitaImageFetcher
 import dev.vikingsen.runereader.core.network.coil.KavitaImageKeyer
 import okio.Path
@@ -24,6 +26,8 @@ fun createRuneReaderImageLoader(
     val localCbzPageFetcherFactory: LocalCbzPageFetcherFactory = koin.get()
     val pdfPageKeyer: PdfPageKeyer = koin.get()
     val pdfPageFetcherFactory: PdfPageFetcherFactory = koin.get()
+    val epubResourceKeyer: EpubResourceKeyer = koin.get()
+    val epubResourceFetcherFactory: EpubResourceFetcherFactory = koin.get()
 
     return ImageLoader.Builder(context)
         .components {
@@ -32,6 +36,8 @@ fun createRuneReaderImageLoader(
             add(localCbzPageFetcherFactory)
             add(pdfPageKeyer)
             add(pdfPageFetcherFactory)
+            add(epubResourceKeyer)
+            add(epubResourceFetcherFactory)
         }
         .memoryCache {
             MemoryCache.Builder().apply {

@@ -1,8 +1,21 @@
 package dev.vikingsen.runereader.feature.reader.impl
 
+import dev.vikingsen.runereader.core.epub.EpubBlock
+import dev.vikingsen.runereader.core.epub.EpubBook
+import dev.vikingsen.runereader.core.epub.EpubChapterContent
+import dev.vikingsen.runereader.core.epub.EpubDocumentParser
+import dev.vikingsen.runereader.core.epub.EpubInline
+import dev.vikingsen.runereader.core.epub.EpubLocator
+import dev.vikingsen.runereader.core.epub.EpubMetadata
+import dev.vikingsen.runereader.core.epub.EpubSpineItem
+import dev.vikingsen.runereader.core.epub.EpubTocEntry
 import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.DoublePageMode
+import dev.vikingsen.runereader.core.model.EpubFontFamily
+import dev.vikingsen.runereader.core.model.EpubLayoutMode
+import dev.vikingsen.runereader.core.model.EpubTextAlign
+import dev.vikingsen.runereader.core.model.EpubTheme
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.KavitaImage
 import dev.vikingsen.runereader.core.model.PageDimension
@@ -76,6 +89,7 @@ class ReaderViewModelTest {
     private val offlineRepository: OfflineRepository = mockk(relaxed = true)
     private val settingsRepository: SettingsRepository = mockk(relaxed = true)
     private val computeReaderSpreadsUseCase = ComputeReaderSpreadsUseCase()
+    private val epubParser: EpubDocumentParser = mockk(relaxed = true)
 
     private fun stubDefaults(
         preferences: AppPreferences = AppPreferences(),
@@ -154,6 +168,7 @@ class ReaderViewModelTest {
         offlineRepository = offlineRepository,
         settingsRepository = settingsRepository,
         computeReaderSpreadsUseCase = computeReaderSpreadsUseCase,
+        epubParser = epubParser,
         clock = { 1_700_000_000_000L },
     )
 
@@ -221,10 +236,10 @@ class ReaderViewModelTest {
     }
 
     @Test
-    fun `EPUB format is gated to Coming Soon UnsupportedFormat state`() = runTest {
-        val epubInfo = kavitaChapterInfo(chapterId = 200, format = ContentFormat.EPUB, pageCount = 0)
+    fun `UNKNOWN format is gated to Coming Soon UnsupportedFormat state`() = runTest {
+        val unknownInfo = kavitaChapterInfo(chapterId = 200, format = ContentFormat.UNKNOWN, pageCount = 0)
         stubDefaults()
-        coEvery { readerRepository.loadKavitaChapter(200, 10, 20, 30) } returns Result.success(epubInfo)
+        coEvery { readerRepository.loadKavitaChapter(200, 10, 20, 30) } returns Result.success(unknownInfo)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(200, 10, 20, 30))
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -233,7 +248,7 @@ class ReaderViewModelTest {
         advanceUntilIdle()
 
         val state = vm.uiState.value as ReaderUiState.UnsupportedFormat
-        assertEquals(ContentFormat.EPUB, state.format)
+        assertEquals(ContentFormat.UNKNOWN, state.format)
         assertEquals("Berserk", state.seriesName)
         verify(exactly = 0) { offlineRepository.startPrefetch(any(), any()) }
         collectJob.cancel()
@@ -619,6 +634,7 @@ class ReaderViewModelTest {
                     single { offlineRepository }
                     single { settingsRepository }
                     single { computeReaderSpreadsUseCase }
+                    single { epubParser }
                 },
                 featureReaderModule,
             )
@@ -944,5 +960,313 @@ class ReaderViewModelTest {
         assertTrue(immediateSlot.captured)
 
         stateJob.cancel()
+    }
+
+    // ---- EPUB Reader Tests ----
+
+    private fun sampleEpubBook(uri: String = "file:///books/novel.epub") = EpubBook(
+        uri = uri,
+        metadata = EpubMetadata(title = "Spice and Wolf Vol. 1", authors = listOf("Isuna Hasekura")),
+        spine = listOf(
+            EpubSpineItem(index = 0, id = "ch1", href = "OEBPS/ch1.xhtml", title = "Prologue"),
+            EpubSpineItem(index = 1, id = "ch2", href = "OEBPS/ch2.xhtml", title = "Chapter 1"),
+        ),
+        toc = listOf(
+            EpubTocEntry(title = "Prologue", href = "OEBPS/ch1.xhtml", spineIndex = 0),
+            EpubTocEntry(title = "Chapter 1", href = "OEBPS/ch2.xhtml", fragment = "sec2", spineIndex = 1),
+        ),
+        rootDirectory = "OEBPS",
+    )
+
+    private fun sampleEpubChapter(
+        spineIndex: Int = 0,
+        href: String = "OEBPS/ch1.xhtml",
+        title: String = "Prologue",
+    ) = EpubChapterContent(
+        spineIndex = spineIndex,
+        href = href,
+        title = title,
+        blocks = listOf(
+            EpubBlock.Heading(
+                blockIndex = 0,
+                level = 1,
+                inlines = listOf(EpubInline.Text(title)),
+                elementId = "title",
+                xpathHint = "//body/h1[1]",
+            ),
+            EpubBlock.Paragraph(
+                blockIndex = 1,
+                inlines = listOf(EpubInline.Text("First paragraph text.")),
+                elementId = "p1",
+                xpathHint = "//body/p[1]",
+            ),
+            EpubBlock.Paragraph(
+                blockIndex = 2,
+                inlines = listOf(EpubInline.Text("Second paragraph text.")),
+                elementId = "sec2",
+                xpathHint = "//body/p[2]",
+            ),
+        ),
+        footnotes = mapOf(
+            "fn1" to listOf(
+                EpubBlock.Paragraph(
+                    blockIndex = 0,
+                    inlines = listOf(EpubInline.Text("Footnote explanation.")),
+                ),
+            ),
+        ),
+        anchorToBlockIndex = mapOf("title" to 0, "p1" to 1, "sec2" to 2),
+    )
+
+    private fun epubChapterInfo(
+        chapterId: Int = 301,
+        prevChapterId: Int? = 300,
+        nextChapterId: Int? = 302,
+    ) = kavitaChapterInfo(
+        chapterId = chapterId,
+        format = ContentFormat.EPUB,
+        pageCount = 2,
+        prevChapterId = prevChapterId,
+        nextChapterId = nextChapterId,
+    ).copy(localUri = "file:///books/novel.epub")
+
+    @Test
+    fun `EPUB loads book, restores local locator, and persists combined locator on position change`() = runTest {
+        val info = epubChapterInfo()
+        val book = sampleEpubBook()
+        val ch2 = sampleEpubChapter(spineIndex = 1, href = "OEBPS/ch2.xhtml", title = "Chapter 1")
+        stubDefaults(
+            initialProgress = ReadingProgress(
+                id = "kavita_301",
+                chapterId = 301,
+                pageNum = 1,
+                totalPages = 2,
+                locator = "epub:v1:1:2:15|id(\"sec2\")",
+                updatedAtEpochMs = 1000L,
+            ),
+        )
+        coEvery { readerRepository.loadKavitaChapter(301, 10, 20, 30) } returns Result.success(info)
+        coEvery { epubParser.parseBook("file:///books/novel.epub") } returns Result.success(book)
+        coEvery { epubParser.loadChapter(book, 1) } returns Result.success(ch2)
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(301, 10, 20, 30))
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        val state = vm.uiState.value as ReaderUiState.EpubReading
+        assertEquals(1, state.currentSpineIndex)
+        assertEquals(EpubLocator(spineIndex = 1, blockIndex = 2, charOffset = 15), state.locator)
+        assertEquals(ch2, state.chapterContent)
+
+        val savedSlot = slot<ReadingProgress>()
+        val immediateSlot = slot<Boolean>()
+        coEvery { readerRepository.saveProgress(capture(savedSlot), capture(immediateSlot)) } just runs
+
+        vm.onEpubLocatorChanged(
+            blockIndex = 2,
+            charOffset = 0,
+            currentBlock = ch2.blocks[2],
+            atEndOfChapter = true,
+        )
+        advanceUntilIdle()
+
+        assertEquals(1, savedSlot.captured.pageNum)
+        assertEquals(2, savedSlot.captured.totalPages)
+        assertEquals("epub:v1:1:2:0|id(\"sec2\")", savedSlot.captured.locator)
+        assertTrue(savedSlot.captured.isCompleted)
+        assertTrue(immediateSlot.captured)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `EPUB restores Kavita scrollId when local locator is absent`() = runTest {
+        val info = epubChapterInfo()
+        val book = sampleEpubBook()
+        val ch2 = sampleEpubChapter(spineIndex = 1, href = "OEBPS/ch2.xhtml", title = "Chapter 1")
+        stubDefaults(
+            initialProgress = ReadingProgress(
+                id = "kavita_301",
+                chapterId = 301,
+                pageNum = 1,
+                totalPages = 2,
+                locator = "id(\"sec2\")",
+                updatedAtEpochMs = 1000L,
+            ),
+        )
+        coEvery { readerRepository.loadKavitaChapter(301, 10, 20, 30) } returns Result.success(info)
+        coEvery { epubParser.parseBook("file:///books/novel.epub") } returns Result.success(book)
+        coEvery { epubParser.loadChapter(book, 1) } returns Result.success(ch2)
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(301, 10, 20, 30))
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        val state = vm.uiState.value as ReaderUiState.EpubReading
+        assertEquals(1, state.currentSpineIndex)
+        assertEquals(2, state.locator.blockIndex)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `EPUB TOC navigation, spine auto-advance to Kavita next and previous chapters`() = runTest {
+        val info = epubChapterInfo(chapterId = 301, prevChapterId = 300, nextChapterId = 302)
+        val book = sampleEpubBook()
+        val ch1 = sampleEpubChapter(spineIndex = 0, href = "OEBPS/ch1.xhtml", title = "Prologue")
+        val ch2 = sampleEpubChapter(spineIndex = 1, href = "OEBPS/ch2.xhtml", title = "Chapter 1")
+        stubDefaults()
+        coEvery { readerRepository.loadKavitaChapter(301, 10, 20, 30) } returns Result.success(info)
+        coEvery { epubParser.parseBook("file:///books/novel.epub") } returns Result.success(book)
+        coEvery { epubParser.loadChapter(book, 0) } returns Result.success(ch1)
+        coEvery { epubParser.loadChapter(book, 1) } returns Result.success(ch2)
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(301, 10, 20, 30))
+        val effects = mutableListOf<ReaderEffect>()
+        val stateJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        val effectsJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.effects.collect { effects += it }
+        }
+        advanceUntilIdle()
+
+        // Jump via TOC with anchorId
+        vm.selectEpubSpine(spineIndex = 1, anchorId = "sec2")
+        advanceUntilIdle()
+        var state = vm.uiState.value as ReaderUiState.EpubReading
+        assertEquals(1, state.currentSpineIndex)
+        assertEquals(2, state.locator.blockIndex)
+        assertFalse(state.isTocSheetVisible)
+
+        // Back to spine 0 via previousEpubSpineChapter
+        vm.previousEpubSpineChapter()
+        advanceUntilIdle()
+        state = vm.uiState.value as ReaderUiState.EpubReading
+        assertEquals(0, state.currentSpineIndex)
+        assertTrue(state.startAtEnd)
+
+        // Advance spine 0 -> spine 1
+        vm.nextEpubSpineChapter()
+        advanceUntilIdle()
+        state = vm.uiState.value as ReaderUiState.EpubReading
+        assertEquals(1, state.currentSpineIndex)
+
+        // Advance past last spine -> emits OpenChapter for Kavita nextChapterId 302
+        vm.nextEpubSpineChapter()
+        advanceUntilIdle()
+        assertEquals(
+            ReaderEffect.OpenChapter(
+                chapterId = 302,
+                seriesId = 10,
+                volumeId = 20,
+                libraryId = 30,
+                startPosition = ChapterStartPosition.FIRST_PAGE,
+                showTransitionBanner = true,
+            ),
+            effects.single(),
+        )
+
+        effectsJob.cancel()
+        stateJob.cancel()
+    }
+
+    @Test
+    fun `EPUB link click opens footnote popup, jumps to anchor, and navigates across spine`() = runTest {
+        val info = epubChapterInfo()
+        val book = sampleEpubBook()
+        val ch1 = sampleEpubChapter(spineIndex = 0, href = "OEBPS/ch1.xhtml", title = "Prologue")
+        val ch2 = sampleEpubChapter(spineIndex = 1, href = "OEBPS/ch2.xhtml", title = "Chapter 1")
+        stubDefaults()
+        coEvery { readerRepository.loadKavitaChapter(301, 10, 20, 30) } returns Result.success(info)
+        coEvery { epubParser.parseBook("file:///books/novel.epub") } returns Result.success(book)
+        coEvery { epubParser.loadChapter(book, 0) } returns Result.success(ch1)
+        coEvery { epubParser.loadChapter(book, 1) } returns Result.success(ch2)
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(301, 10, 20, 30))
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        // Same-chapter footnote ref
+        vm.handleEpubLinkClick("#fn1", isFootnoteRef = true)
+        advanceUntilIdle()
+        var state = vm.uiState.value as ReaderUiState.EpubReading
+        assertEquals("fn1", state.activeFootnote?.id)
+        assertEquals(1, state.activeFootnote?.blocks?.size)
+
+        vm.dismissEpubFootnote()
+        advanceUntilIdle()
+        state = vm.uiState.value as ReaderUiState.EpubReading
+        assertEquals(null, state.activeFootnote)
+
+        // Same-chapter anchor link
+        vm.handleEpubLinkClick("#sec2", isFootnoteRef = false)
+        advanceUntilIdle()
+        state = vm.uiState.value as ReaderUiState.EpubReading
+        assertEquals(2, state.locator.blockIndex)
+
+        // Cross-spine link
+        vm.handleEpubLinkClick("ch2.xhtml#sec2", isFootnoteRef = false)
+        advanceUntilIdle()
+        state = vm.uiState.value as ReaderUiState.EpubReading
+        assertEquals(1, state.currentSpineIndex)
+        assertEquals(2, state.locator.blockIndex)
+
+        // Lightbox open & dismiss
+        val img = EpubBlock.ImageBlock(blockIndex = 5, href = "OEBPS/images/cover.jpg", caption = "Cover")
+        vm.openEpubLightbox(img)
+        advanceUntilIdle()
+        assertEquals(img, (vm.uiState.value as ReaderUiState.EpubReading).activeLightboxImage)
+
+        vm.dismissEpubLightbox()
+        advanceUntilIdle()
+        assertEquals(null, (vm.uiState.value as ReaderUiState.EpubReading).activeLightboxImage)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `EPUB settings updates clamp values, update state immediately, and persist via SettingsRepository`() = runTest {
+        val info = epubChapterInfo()
+        val book = sampleEpubBook()
+        val ch1 = sampleEpubChapter()
+        stubDefaults()
+        coEvery { readerRepository.loadKavitaChapter(301, 10, 20, 30) } returns Result.success(info)
+        coEvery { epubParser.parseBook("file:///books/novel.epub") } returns Result.success(book)
+        coEvery { epubParser.loadChapter(book, 0) } returns Result.success(ch1)
+        coEvery { settingsRepository.updatePreferences(any()) } just runs
+
+        val vm = createViewModel(ReaderRoute.KavitaChapter(301, 10, 20, 30))
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        vm.setEpubTheme(EpubTheme.SEPIA)
+        vm.setEpubFontFamily(EpubFontFamily.SANS_SERIF)
+        vm.setEpubFontSizeSp(40) // clamps to 32
+        vm.setEpubLineHeight(1.8f)
+        vm.setEpubHorizontalMarginDp(32)
+        vm.setEpubTextAlign(EpubTextAlign.JUSTIFY)
+        vm.setEpubLayoutMode(EpubLayoutMode.SCROLL)
+        vm.setEpubSpreadMode(DoublePageMode.ALWAYS)
+        advanceUntilIdle()
+
+        val prefs = (vm.uiState.value as ReaderUiState.EpubReading).preferences
+        assertEquals(EpubTheme.SEPIA, prefs.epubTheme)
+        assertEquals(EpubFontFamily.SANS_SERIF, prefs.epubFontFamily)
+        assertEquals(32, prefs.epubFontSizeSp)
+        assertEquals(1.8f, prefs.epubLineHeightMultiplier)
+        assertEquals(32, prefs.epubHorizontalMarginDp)
+        assertEquals(EpubTextAlign.JUSTIFY, prefs.epubTextAlign)
+        assertEquals(EpubLayoutMode.SCROLL, prefs.epubLayoutMode)
+        assertEquals(DoublePageMode.ALWAYS, prefs.epubSpreadMode)
+        coVerify(exactly = 8) { settingsRepository.updatePreferences(any()) }
+
+        collectJob.cancel()
     }
 }

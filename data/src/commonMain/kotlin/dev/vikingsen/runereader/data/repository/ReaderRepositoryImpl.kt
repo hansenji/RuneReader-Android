@@ -13,6 +13,7 @@ import dev.vikingsen.runereader.core.database.dao.OfflineCacheDao
 import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
 import dev.vikingsen.runereader.core.database.dao.SeriesDao
 import dev.vikingsen.runereader.core.database.dao.SeriesReaderOverrideDao
+import dev.vikingsen.runereader.core.epub.EpubDocumentParser
 import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.LibraryType
 import dev.vikingsen.runereader.core.model.PageDimension
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okio.FileSystem
 import okio.Path.Companion.toPath
@@ -60,6 +62,8 @@ class ReaderRepositoryImpl(
     private val progressSyncEngine: ProgressSyncEngine,
     private val pdfPageRenderer: PdfPageRenderer? = null,
     private val ensureKavitaPdfCached: (suspend (chapterId: Int, seriesId: Int, volumeId: Int) -> String?)? = null,
+    private val epubParser: EpubDocumentParser? = null,
+    private val ensureKavitaEpubCached: (suspend (chapterId: Int, seriesId: Int, volumeId: Int) -> String?)? = null,
     private val detectReadingDirectionUseCase: DetectReadingDirectionUseCase = DetectReadingDirectionUseCase(),
     private val json: Json = createKavitaJson(),
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
@@ -78,11 +82,44 @@ class ReaderRepositoryImpl(
         libraryId: Int,
     ): Result<ReaderChapterInfo> = withContext(Dispatchers.IO) {
         try {
+            // Fast path: if this Kavita EPUB is already cached/pinned locally on disk,
+            // open it immediately without blocking on Kavita's slow chapter-info/dimensions call.
+            val localCachedEpub = offlineCacheDao.getChapterArchive(chapterId)
+                ?.filePath
+                ?.takeIf { it.endsWith(".epub", ignoreCase = true) && fileSystem.exists(it.toPath()) }
+            if (localCachedEpub != null) {
+                val fastInfo = loadOfflineChapterInfo(
+                    chapterId = chapterId,
+                    seriesId = seriesId,
+                    volumeId = volumeId,
+                    libraryId = libraryId,
+                )
+                if (fastInfo != null && fastInfo.format == ContentFormat.EPUB && fastInfo.localUri != null) {
+                    withTimeoutOrNull(CACHED_EPUB_PROGRESS_SYNC_TIMEOUT_MS) {
+                        runCatching {
+                            progressSyncEngine.resolveProgressOnChapterOpen(
+                                chapterId = fastInfo.chapterId,
+                                seriesId = fastInfo.seriesId,
+                                volumeId = fastInfo.volumeId,
+                                libraryId = fastInfo.libraryId,
+                                totalPages = fastInfo.pageCount,
+                            )
+                        }
+                    }
+                    return@withContext Result.success(fastInfo)
+                }
+            }
+
+            val knownEpubSeries = seriesId > 0 &&
+                seriesDao.getById(seriesId)?.formatValue == ContentFormat.EPUB.kavitaValue
             val hasFullRouteIds = seriesId > 0 && volumeId > 0 && libraryId > 0
             val (remoteResult, preloadedNext, preloadedPrev, preloadedProfile) = coroutineScope {
                 val chapterDeferred = async {
                     runCatching {
-                        remoteDataSource.getChapterInfo(chapterId, includeDimensions = true)
+                        remoteDataSource.getChapterInfo(
+                            chapterId = chapterId,
+                            includeDimensions = !knownEpubSeries,
+                        )
                     }
                 }
                 val nextDeferred = if (hasFullRouteIds) {
@@ -123,13 +160,31 @@ class ReaderRepositoryImpl(
                 } else {
                     null
                 }
+                val progressDeferred = if (hasFullRouteIds) {
+                    async {
+                        runCatching {
+                            val cachedPages = chapterDao.getById(chapterId)?.pages ?: 0
+                            progressSyncEngine.resolveProgressOnChapterOpen(
+                                chapterId = chapterId,
+                                seriesId = seriesId,
+                                volumeId = volumeId,
+                                libraryId = libraryId,
+                                totalPages = cachedPages,
+                            )
+                        }
+                    }
+                } else {
+                    null
+                }
                 val chRes = chapterDeferred.await()
                 if (chRes.isFailure) {
                     nextDeferred?.cancel()
                     prevDeferred?.cancel()
                     profileDeferred?.cancel()
+                    progressDeferred?.cancel()
                     Quad(chRes, null, null, null)
                 } else {
+                    progressDeferred?.await()
                     Quad(
                         chRes,
                         nextDeferred?.await(),
@@ -146,13 +201,6 @@ class ReaderRepositoryImpl(
                 val resolvedLibraryId = dto.libraryId.takeIf { it > 0 } ?: libraryId
 
                 val (nextId, prevId, readingProfile) = if (hasFullRouteIds) {
-                    progressSyncEngine.resolveProgressOnChapterOpen(
-                        chapterId = chapterId,
-                        seriesId = resolvedSeriesId,
-                        volumeId = resolvedVolumeId,
-                        libraryId = resolvedLibraryId,
-                        totalPages = dto.pages,
-                    )
                     Triple(preloadedNext, preloadedPrev, preloadedProfile)
                 } else {
                     coroutineScope {
@@ -218,7 +266,24 @@ class ReaderRepositoryImpl(
                     }
                 }
 
-                val comicInfo = if (dtoFormat != ContentFormat.PDF) {
+                if (dtoFormat == ContentFormat.EPUB &&
+                    (cachedArchivePath == null || !cachedArchivePath.endsWith(".epub", ignoreCase = true))
+                ) {
+                    cachedArchivePath = ensureKavitaEpubCached?.invoke(
+                        chapterId,
+                        resolvedSeriesId,
+                        resolvedVolumeId,
+                    ) ?: offlineCacheDao.getChapterArchive(chapterId)
+                        ?.filePath
+                        ?.takeIf { fileSystem.exists(it.toPath()) }
+                    if (cachedArchivePath == null) {
+                        return@withContext Result.failure(
+                            IllegalStateException("Unable to download EPUB for chapter $chapterId"),
+                        )
+                    }
+                }
+
+                val comicInfo = if (dtoFormat != ContentFormat.PDF && dtoFormat != ContentFormat.EPUB) {
                     cachedArchivePath?.let { path ->
                         archiveExtractor.readComicInfo(path).getOrNull()
                     }
@@ -245,7 +310,18 @@ class ReaderRepositoryImpl(
                     detectedReaderMode = detectedReaderMode,
                 )
 
-                if (dtoFormat == ContentFormat.PDF && cachedArchivePath != null && pdfPageRenderer != null) {
+                if (dtoFormat == ContentFormat.EPUB && cachedArchivePath != null) {
+                    val spineCount = epubParser?.parseBook(cachedArchivePath)
+                        ?.getOrNull()
+                        ?.spine
+                        ?.size
+                        ?.takeIf { it > 0 }
+                    baseInfo.copy(
+                        format = ContentFormat.EPUB,
+                        pageCount = spineCount ?: baseInfo.pageCount,
+                        localUri = cachedArchivePath,
+                    )
+                } else if (dtoFormat == ContentFormat.PDF && cachedArchivePath != null && pdfPageRenderer != null) {
                     val pdfDims = pdfPageRenderer.getPageDimensions(cachedArchivePath).getOrNull()
                     if (!pdfDims.isNullOrEmpty()) {
                         baseInfo.copy(
@@ -329,6 +405,35 @@ class ReaderRepositoryImpl(
                             format = ContentFormat.PDF,
                             pageCount = pdfDims.size,
                             pageDimensions = dimensions,
+                            nextChapterId = null,
+                            prevChapterId = null,
+                            isLocal = true,
+                            localComicId = entity.id,
+                            localUri = entity.uri,
+                            detectedReaderMode = ReaderMode.LTR,
+                        ),
+                    )
+                }
+
+                val explicitlyEpub = entity.uri.endsWith(".epub", ignoreCase = true)
+                val parsedEpub = if (explicitlyEpub) {
+                    epubParser?.parseBook(entity.uri)?.getOrThrow()
+                } else {
+                    epubParser?.parseBook(entity.uri)?.getOrNull()
+                }
+                if (explicitlyEpub || parsedEpub != null) {
+                    val pageCount = parsedEpub?.spine?.size?.takeIf { it > 0 } ?: entity.pageCount
+                    return@withContext Result.success(
+                        ReaderChapterInfo(
+                            chapterId = 0,
+                            seriesId = 0,
+                            volumeId = 0,
+                            libraryId = 0,
+                            seriesName = entity.title,
+                            chapterTitle = entity.title,
+                            format = ContentFormat.EPUB,
+                            pageCount = pageCount,
+                            pageDimensions = emptyList(),
                             nextChapterId = null,
                             prevChapterId = null,
                             isLocal = true,
@@ -535,18 +640,27 @@ class ReaderRepositoryImpl(
             .filter { fileSystem.exists(it.filePath.toPath()) }
 
         val isCachedPdf = cachedArchive != null && pdfPageRenderer?.isPdf(cachedArchive.filePath) == true
+        val isCachedEpub = !isCachedPdf &&
+            cachedArchive != null &&
+            cachedArchive.filePath.endsWith(".epub", ignoreCase = true)
         val pdfDims = if (isCachedPdf) {
             pdfPageRenderer.getPageDimensions(cachedArchive.filePath).getOrNull()
         } else {
             null
         }
-        val archiveEntries = if (!isCachedPdf) {
+        val epubSpineCount = if (isCachedEpub) {
+            epubParser?.parseBook(cachedArchive.filePath)?.getOrNull()?.spine?.size?.takeIf { it > 0 }
+        } else {
+            null
+        }
+        val archiveEntries = if (!isCachedPdf && !isCachedEpub) {
             cachedArchive?.let { getChapterArchiveEntries(chapterId, it.filePath) }
         } else {
             null
         }
 
         val pageCount = listOfNotNull(
+            epubSpineCount,
             pdfDims?.size?.takeIf { it > 0 },
             archiveEntries?.size?.takeIf { it > 0 },
             cachedArchive?.pageCount?.takeIf { it > 0 },
@@ -610,7 +724,11 @@ class ReaderRepositoryImpl(
         }
 
         val resolvedLibraryId = cachedSeries?.libraryId ?: libraryId
-        val comicInfo = cachedArchive?.let { archiveExtractor.readComicInfo(it.filePath).getOrNull() }
+        val comicInfo = if (!isCachedPdf && !isCachedEpub) {
+            cachedArchive?.let { archiveExtractor.readComicInfo(it.filePath).getOrNull() }
+        } else {
+            null
+        }
         val libraryType = libraryDao.getById(resolvedLibraryId)?.typeValue?.let { LibraryType.fromKavitaInt(it) }
         val detectedReaderMode = detectReadingDirection(
             comicInfo = comicInfo,
@@ -626,10 +744,10 @@ class ReaderRepositoryImpl(
             libraryId = resolvedLibraryId,
             seriesName = cachedSeries?.name ?: cachedDownload?.seriesName.orEmpty(),
             chapterTitle = cachedChapter?.title ?: cachedDownload?.chapterTitle ?: "Chapter $chapterId",
-            format = if (isCachedPdf) {
-                ContentFormat.PDF
-            } else {
-                cachedSeries?.formatValue?.let { ContentFormat.fromKavitaInt(it) }
+            format = when {
+                isCachedEpub -> ContentFormat.EPUB
+                isCachedPdf -> ContentFormat.PDF
+                else -> cachedSeries?.formatValue?.let { ContentFormat.fromKavitaInt(it) }
                     ?: ContentFormat.ARCHIVE
             },
             pageCount = pageCount,
@@ -637,6 +755,7 @@ class ReaderRepositoryImpl(
             nextChapterId = nextId,
             prevChapterId = prevId,
             isLocal = false,
+            localUri = if (isCachedEpub) cachedArchive.filePath else null,
             detectedReaderMode = detectedReaderMode,
         )
     }
@@ -695,4 +814,8 @@ class ReaderRepositoryImpl(
         val third: C,
         val fourth: D,
     )
+
+    private companion object {
+        private const val CACHED_EPUB_PROGRESS_SYNC_TIMEOUT_MS = 500L
+    }
 }

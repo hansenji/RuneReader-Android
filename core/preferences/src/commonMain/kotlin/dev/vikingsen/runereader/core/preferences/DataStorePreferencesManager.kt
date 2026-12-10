@@ -8,6 +8,10 @@ import androidx.datastore.core.okio.OkioSerializer
 import androidx.datastore.core.okio.OkioStorage
 import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.DoublePageMode
+import dev.vikingsen.runereader.core.model.EpubFontFamily
+import dev.vikingsen.runereader.core.model.EpubLayoutMode
+import dev.vikingsen.runereader.core.model.EpubTextAlign
+import dev.vikingsen.runereader.core.model.EpubTheme
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
@@ -84,6 +88,14 @@ class DataStorePreferencesManager(
         val prefetchCacheLimitMb: Int = 512,
         val downloadsWifiOnly: Boolean = false,
         val downloadNotificationPromptShown: Boolean = false,
+        val epubFontFamily: EpubFontFamily = EpubFontFamily.SERIF,
+        val epubFontSizeSp: Int = 18,
+        val epubLineHeightMultiplier: Float = 1.5f,
+        val epubHorizontalMarginDp: Int = 20,
+        val epubTextAlign: EpubTextAlign = EpubTextAlign.START,
+        val epubTheme: EpubTheme = EpubTheme.DARK,
+        val epubLayoutMode: EpubLayoutMode = EpubLayoutMode.PAGINATED,
+        val epubSpreadMode: DoublePageMode = DoublePageMode.AUTO,
     ) {
         fun toModel(): AppPreferences = AppPreferences(
             serverUrl = serverUrl,
@@ -103,6 +115,14 @@ class DataStorePreferencesManager(
             prefetchCacheLimitMb = prefetchCacheLimitMb,
             downloadsWifiOnly = downloadsWifiOnly,
             downloadNotificationPromptShown = downloadNotificationPromptShown,
+            epubFontFamily = epubFontFamily,
+            epubFontSizeSp = epubFontSizeSp,
+            epubLineHeightMultiplier = epubLineHeightMultiplier,
+            epubHorizontalMarginDp = epubHorizontalMarginDp,
+            epubTextAlign = epubTextAlign,
+            epubTheme = epubTheme,
+            epubLayoutMode = epubLayoutMode,
+            epubSpreadMode = epubSpreadMode,
         )
     }
 
@@ -151,6 +171,14 @@ class DataStorePreferencesManager(
             prefetchCacheLimitMb = prefetchCacheLimitMb,
             downloadsWifiOnly = downloadsWifiOnly,
             downloadNotificationPromptShown = downloadNotificationPromptShown,
+            epubFontFamily = epubFontFamily,
+            epubFontSizeSp = epubFontSizeSp,
+            epubLineHeightMultiplier = epubLineHeightMultiplier,
+            epubHorizontalMarginDp = epubHorizontalMarginDp,
+            epubTextAlign = epubTextAlign,
+            epubTheme = epubTheme,
+            epubLayoutMode = epubLayoutMode,
+            epubSpreadMode = epubSpreadMode,
         )
     }
 }

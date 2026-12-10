@@ -20,12 +20,14 @@ class CoreModelTest {
     }
 
     @Test
-    fun `ContentFormat isComicReadable is true for IMAGE, ARCHIVE, and PDF`() {
+    fun `ContentFormat isComicReadable is true for IMAGE, ARCHIVE, PDF, and EPUB`() {
         assertTrue(ContentFormat.IMAGE.isComicReadable)
         assertTrue(ContentFormat.ARCHIVE.isComicReadable)
         assertTrue(ContentFormat.PDF.isComicReadable)
+        assertTrue(ContentFormat.EPUB.isComicReadable)
+        assertTrue(ContentFormat.EPUB.isEpub)
+        assertFalse(ContentFormat.PDF.isEpub)
         assertFalse(ContentFormat.UNKNOWN.isComicReadable)
-        assertFalse(ContentFormat.EPUB.isComicReadable)
     }
 
     @Test
@@ -111,6 +113,14 @@ class CoreModelTest {
         assertEquals(512, prefs.prefetchCacheLimitMb)
         assertFalse(prefs.downloadsWifiOnly)
         assertFalse(prefs.downloadNotificationPromptShown)
+        assertEquals(EpubFontFamily.SERIF, prefs.epubFontFamily)
+        assertEquals(18, prefs.epubFontSizeSp)
+        assertEquals(1.5f, prefs.epubLineHeightMultiplier)
+        assertEquals(20, prefs.epubHorizontalMarginDp)
+        assertEquals(EpubTextAlign.START, prefs.epubTextAlign)
+        assertEquals(EpubTheme.DARK, prefs.epubTheme)
+        assertEquals(EpubLayoutMode.PAGINATED, prefs.epubLayoutMode)
+        assertEquals(DoublePageMode.AUTO, prefs.epubSpreadMode)
     }
 
     @Test

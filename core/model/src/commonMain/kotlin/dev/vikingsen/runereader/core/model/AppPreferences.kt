@@ -18,4 +18,12 @@ data class AppPreferences(
     val prefetchCacheLimitMb: Int = 512,
     val downloadsWifiOnly: Boolean = false,
     val downloadNotificationPromptShown: Boolean = false,
+    val epubFontFamily: EpubFontFamily = EpubFontFamily.SERIF,
+    val epubFontSizeSp: Int = 18,
+    val epubLineHeightMultiplier: Float = 1.5f,
+    val epubHorizontalMarginDp: Int = 20,
+    val epubTextAlign: EpubTextAlign = EpubTextAlign.START,
+    val epubTheme: EpubTheme = EpubTheme.DARK,
+    val epubLayoutMode: EpubLayoutMode = EpubLayoutMode.PAGINATED,
+    val epubSpreadMode: DoublePageMode = DoublePageMode.AUTO,
 )
