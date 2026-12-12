@@ -77,7 +77,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.PageDimension
 import dev.vikingsen.runereader.core.model.PageSource
@@ -816,54 +817,49 @@ internal fun ComicPageImage(
     alignment: Alignment,
     modifier: Modifier = Modifier,
 ) {
-    if (pageSource == null) {
-        Box(
-            modifier = modifier,
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(28.dp),
-                color = ReaderColors.RuneCyan,
-                strokeWidth = 2.5.dp,
+    val model = remember(pageSource) { pageSource?.toCoilModel() }
+    var imageState by remember(model) {
+        mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+    }
+    val contentDescription = stringResource(Res.string.reader_page_image_cd, pageIndex + 1)
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        if (model != null && imageState !is AsyncImagePainter.State.Error) {
+            AsyncImage(
+                model = model,
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                alignment = alignment,
+                onState = { state -> imageState = state },
+                modifier = Modifier.fillMaxSize(),
             )
         }
-        return
-    }
 
-    SubcomposeAsyncImage(
-        model = pageSource.toCoilModel(),
-        contentDescription = stringResource(Res.string.reader_page_image_cd, pageIndex + 1),
-        contentScale = contentScale,
-        alignment = alignment,
-        modifier = modifier,
-        loading = {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
+        when {
+            model == null ||
+                imageState is AsyncImagePainter.State.Empty ||
+                imageState is AsyncImagePainter.State.Loading -> {
                 CircularProgressIndicator(
                     modifier = Modifier.size(28.dp),
                     color = ReaderColors.RuneCyan,
                     strokeWidth = 2.5.dp,
                 )
             }
-        },
-        error = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
+            imageState is AsyncImagePainter.State.Error -> {
                 Icon(
                     imageVector = Icons.Outlined.BrokenImage,
-                    contentDescription = stringResource(Res.string.reader_page_image_cd, pageIndex + 1),
+                    contentDescription = contentDescription,
                     tint = ReaderColors.TextMuted,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier
+                        .padding(24.dp)
+                        .size(40.dp),
                 )
             }
-        },
-    )
+        }
+    }
 }
 
 @Composable
