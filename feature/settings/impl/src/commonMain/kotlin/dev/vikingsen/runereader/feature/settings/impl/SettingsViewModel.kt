@@ -2,12 +2,14 @@ package dev.vikingsen.runereader.feature.settings.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
+import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
@@ -33,7 +35,8 @@ class SettingsViewModel(
     private data class LocalUiState(
         val isSyncing: Boolean = false,
         val isClearingCache: Boolean = false,
-        val showDisconnectConfirmDialog: Boolean = false,
+        val disconnectTargetServerId: String? = null,
+        val renameTargetProfile: ServerProfile? = null,
         val statusMessage: SettingsStatusMessage? = null,
     )
 
@@ -56,7 +59,8 @@ class SettingsViewModel(
             pinnedChapters = pinnedChapters,
             isSyncing = local.isSyncing,
             isClearingCache = local.isClearingCache,
-            showDisconnectConfirmDialog = local.showDisconnectConfirmDialog,
+            disconnectTargetServerId = local.disconnectTargetServerId,
+            renameTargetProfile = local.renameTargetProfile,
             statusMessage = local.statusMessage,
         )
     }.stateIn(
@@ -88,30 +92,77 @@ class SettingsViewModel(
         }
     }
 
-    fun onReauthenticateClick() {
-        _navigationEvents.trySend(SettingsNavigationEvent.OpenLogin(isReauth = true))
+    fun onReauthenticateClick(serverId: String? = null) {
+        _navigationEvents.trySend(
+            SettingsNavigationEvent.OpenLogin(
+                isReauth = true,
+                reauthServerId = serverId,
+                isAddingServer = false,
+            ),
+        )
+    }
+
+    fun onAddServerClick() {
+        _navigationEvents.trySend(
+            SettingsNavigationEvent.OpenLogin(
+                isReauth = false,
+                reauthServerId = null,
+                isAddingServer = true,
+            ),
+        )
     }
 
     fun onSwitchServerClick() {
-        _navigationEvents.trySend(SettingsNavigationEvent.OpenLogin(isReauth = false))
+        onAddServerClick()
     }
 
     fun onConnectServerClick() {
-        _navigationEvents.trySend(SettingsNavigationEvent.OpenLogin(isReauth = false))
+        _navigationEvents.trySend(
+            SettingsNavigationEvent.OpenLogin(
+                isReauth = false,
+                reauthServerId = null,
+                isAddingServer = false,
+            ),
+        )
     }
 
-    fun onRequestDisconnect() {
-        localUiState.update { it.copy(showDisconnectConfirmDialog = true) }
+    fun onSelectActiveServer(serverId: String) {
+        viewModelScope.launch {
+            authRepository.switchActiveServer(serverId)
+        }
+    }
+
+    fun onRequestRenameServer(profile: ServerProfile) {
+        localUiState.update { it.copy(renameTargetProfile = profile) }
+    }
+
+    fun onDismissRenameDialog() {
+        localUiState.update { it.copy(renameTargetProfile = null) }
+    }
+
+    fun onConfirmRenameServer(serverId: String, newName: String) {
+        viewModelScope.launch {
+            localUiState.update { it.copy(renameTargetProfile = null) }
+            authRepository.renameServerProfile(serverId, newName)
+        }
+    }
+
+    fun onRequestDisconnect(serverId: String? = null) {
+        val targetId = serverId ?: (authRepository.authState.value as? AuthState.Authenticated)?.activeServerId
+        if (targetId != null) {
+            localUiState.update { it.copy(disconnectTargetServerId = targetId) }
+        }
     }
 
     fun onDismissDisconnectDialog() {
-        localUiState.update { it.copy(showDisconnectConfirmDialog = false) }
+        localUiState.update { it.copy(disconnectTargetServerId = null) }
     }
 
     fun onConfirmDisconnect() {
+        val targetId = localUiState.value.disconnectTargetServerId ?: return
         viewModelScope.launch {
-            localUiState.update { it.copy(showDisconnectConfirmDialog = false) }
-            authRepository.logout(clearLocalServerSessionOnly = false)
+            localUiState.update { it.copy(disconnectTargetServerId = null) }
+            authRepository.removeServerProfile(targetId)
             localUiState.update { it.copy(statusMessage = SettingsStatusMessage.Disconnected) }
         }
     }
@@ -207,16 +258,16 @@ class SettingsViewModel(
         }
     }
 
-    fun onRemovePinnedChapter(chapterId: Int) {
+    fun onRemovePinnedChapter(serverId: String, chapterId: Int) {
         viewModelScope.launch {
-            offlineRepository.removeChapterDownload(chapterId)
+            offlineRepository.removeChapterDownload(serverId, chapterId)
             localUiState.update { it.copy(statusMessage = SettingsStatusMessage.PinnedDownloadRemoved) }
         }
     }
 
-    fun onCancelChapterDownload(chapterId: Int) {
+    fun onCancelChapterDownload(serverId: String, chapterId: Int) {
         viewModelScope.launch {
-            offlineRepository.cancelDownload(chapterId)
+            offlineRepository.cancelDownload(serverId, chapterId)
             localUiState.update { it.copy(statusMessage = SettingsStatusMessage.DownloadCancelled) }
         }
     }

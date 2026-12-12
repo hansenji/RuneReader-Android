@@ -2,6 +2,9 @@ package dev.vikingsen.runereader.data.repository
 
 import dev.vikingsen.runereader.core.database.RuneReaderDatabase
 import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
+import dev.vikingsen.runereader.core.model.ServerProfile
+import dev.vikingsen.runereader.core.model.defaultServerProfileName
 import dev.vikingsen.runereader.core.network.AuthEvent
 import dev.vikingsen.runereader.core.network.AuthEventBus
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
@@ -12,6 +15,9 @@ import dev.vikingsen.runereader.data.offline.AppStorageProvider
 import dev.vikingsen.runereader.data.offline.OfflineStorageHelper
 import dev.vikingsen.runereader.data.sync.ProgressSyncEngine
 import dev.vikingsen.runereader.domain.repository.AuthRepository
+import kotlin.time.Clock
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,14 +39,15 @@ class AuthRepositoryImpl(
     private val progressSyncEngine: ProgressSyncEngine,
     private val storageProvider: AppStorageProvider,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val onClearKavitaDownloads: suspend () -> Unit = {},
+    private val onClearKavitaDownloads: suspend (serverId: String?) -> Unit = {},
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : AuthRepository {
 
     private val _authState = MutableStateFlow<AuthState>(AuthState.Loading)
     override val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
-    private val _sessionExpiredEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
-    override val sessionExpiredEvents: Flow<Unit> = _sessionExpiredEvents.asSharedFlow()
+    private val _sessionExpiredEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    override val sessionExpiredEvents: Flow<String> = _sessionExpiredEvents.asSharedFlow()
 
     init {
         scope.launch {
@@ -50,10 +57,12 @@ class AuthRepositoryImpl(
             authEventBus.events.collect { event ->
                 if (event is AuthEvent.SessionExpired) {
                     val current = _authState.value
-                    if (current is AuthState.Authenticated) {
-                        _authState.value = current.copy(sessionExpired = true)
+                    if (current is AuthState.Authenticated && current.profileFor(event.serverId) != null) {
+                        _authState.value = current.copy(
+                            expiredServerIds = current.expiredServerIds + event.serverId,
+                        )
                     }
-                    _sessionExpiredEvents.emit(Unit)
+                    _sessionExpiredEvents.emit(event.serverId)
                 }
             }
         }
@@ -64,35 +73,91 @@ class AuthRepositoryImpl(
     }
 
     private suspend fun initializeAuthState() {
-        val prefs = preferencesManager.getPreferences()
-        val tokens = tokenStorage.getTokens()
-        _authState.value = when {
-            prefs.isLocalOnlyMode -> AuthState.LocalOnly
-            !prefs.serverUrl.isNullOrBlank() && !prefs.username.isNullOrBlank() -> {
-                val hasAccessToken = !tokens.accessToken.isNullOrBlank()
-                val hasPreservedApiKey = !tokens.apiKey.isNullOrBlank()
-                when {
-                    hasAccessToken -> AuthState.Authenticated(
-                        serverUrl = prefs.serverUrl!!,
-                        username = prefs.username!!,
-                        sessionExpired = false,
-                    )
-                    hasPreservedApiKey -> AuthState.Authenticated(
-                        serverUrl = prefs.serverUrl!!,
-                        username = prefs.username!!,
-                        sessionExpired = true,
-                    )
-                    else -> AuthState.Unauthenticated
+        var prefs = preferencesManager.getPreferences()
+        // One-time legacy migration from single-server preferences + flat offline_pages/<chapterId>
+        if (prefs.serverProfiles.isEmpty() && !prefs.serverUrl.isNullOrBlank() && !prefs.username.isNullOrBlank()) {
+            val migratedProfile = ServerProfile(
+                id = DEFAULT_LEGACY_SERVER_ID,
+                name = defaultServerProfileName(prefs.serverUrl!!),
+                serverUrl = prefs.serverUrl!!.trim().trimEnd('/'),
+                username = prefs.username!!,
+                selectedLibraryId = prefs.selectedLibraryId,
+                createdAtEpochMs = clock(),
+            )
+            preferencesManager.updatePreferences { current ->
+                current.copy(
+                    serverProfiles = listOf(migratedProfile),
+                    activeServerId = DEFAULT_LEGACY_SERVER_ID,
+                    serverUrl = null,
+                    username = null,
+                    selectedLibraryId = null,
+                )
+            }
+            migrateLegacyOfflinePagesDir()
+            prefs = preferencesManager.getPreferences()
+        }
+
+        val tokensByServer = tokenStorage.getAllTokens()
+        _authState.value = buildAuthState(prefs.serverProfiles, prefs.activeServerId, prefs.isLocalOnlyMode, tokensByServer)
+    }
+
+    private fun buildAuthState(
+        profiles: List<ServerProfile>,
+        activeServerId: String?,
+        isLocalOnlyMode: Boolean,
+        tokensByServer: Map<String, SecureTokens>,
+    ): AuthState {
+        if (isLocalOnlyMode) return AuthState.LocalOnly
+        if (profiles.isEmpty()) return AuthState.Unauthenticated
+
+        // Keep profiles that have either an active accessToken or a preserved apiKey (session expired)
+        val validProfiles = profiles.filter { profile ->
+            val tokens = tokensByServer[profile.id]
+            !tokens?.accessToken.isNullOrBlank() || !tokens?.apiKey.isNullOrBlank()
+        }
+        if (validProfiles.isEmpty()) return AuthState.Unauthenticated
+
+        val expiredIds = validProfiles
+            .filter { profile -> tokensByServer[profile.id]?.accessToken.isNullOrBlank() }
+            .map { it.id }
+            .toSet()
+
+        val resolvedActiveId = validProfiles.firstOrNull { it.id == activeServerId }?.id
+            ?: validProfiles.first().id
+
+        return AuthState.Authenticated(
+            profiles = validProfiles,
+            activeServerId = resolvedActiveId,
+            expiredServerIds = expiredIds,
+        )
+    }
+
+    private fun migrateLegacyOfflinePagesDir() {
+        runCatching {
+            val fs = storageProvider.fileSystem
+            val root = storageProvider.filesDir / OfflineStorageHelper.OFFLINE_PAGES_DIR
+            if (!fs.exists(root)) return
+            val targetRoot = root / DEFAULT_LEGACY_SERVER_ID
+            val children = fs.list(root)
+            for (child in children) {
+                // Legacy chapter directories were named with integer chapter IDs
+                if (child.name.toIntOrNull() != null) {
+                    fs.createDirectories(targetRoot)
+                    val dest = targetRoot / child.name
+                    if (!fs.exists(dest)) {
+                        fs.atomicMove(child, dest)
+                    }
                 }
             }
-            else -> AuthState.Unauthenticated
         }
     }
 
+    @OptIn(ExperimentalUuidApi::class)
     override suspend fun login(
         serverUrl: String,
         username: String,
         password: String,
+        displayName: String?,
     ): Result<Unit> {
         val cleanUrl = serverUrl.trim().trimEnd('/')
         return try {
@@ -107,46 +172,66 @@ class AuthRepositoryImpl(
                 ?.takeIf { it.isNotBlank() }
                 ?: cleanUrl
 
-            val previousPrefs = preferencesManager.getPreferences()
-            val prevServerUrl = previousPrefs.serverUrl?.trim()?.trimEnd('/')
-            val prevUsername = previousPrefs.username
-
-            val hadPreviousUser = !prevServerUrl.isNullOrBlank() && !prevUsername.isNullOrBlank()
-            val isSameUser = hadPreviousUser &&
-                prevServerUrl.equals(effectiveUrl, ignoreCase = true) &&
-                prevUsername.equals(userDto.username, ignoreCase = true)
-
-            if (hadPreviousUser && !isSameUser) {
-                runCatching { onClearKavitaDownloads() }
-                database.clearKavitaUserData()
-                runCatching {
-                    storageProvider.fileSystem.deleteRecursively(
-                        storageProvider.filesDir / OfflineStorageHelper.OFFLINE_PAGES_DIR,
-                    )
-                }
-                preferencesManager.updatePreferences { it.copy(selectedLibraryId = null) }
+            val prefs = preferencesManager.getPreferences()
+            val existingProfile = prefs.serverProfiles.firstOrNull { profile ->
+                profile.serverUrl.trim().trimEnd('/').equals(effectiveUrl, ignoreCase = true) &&
+                    profile.username.equals(userDto.username, ignoreCase = true)
             }
 
+            val profileId = existingProfile?.id ?: Uuid.random().toString()
+            val resolvedName = displayName?.trim()?.takeIf { it.isNotEmpty() }
+                ?: existingProfile?.name
+                ?: defaultServerProfileName(effectiveUrl)
+
+            val updatedProfile = existingProfile?.copy(
+                name = resolvedName,
+                serverUrl = effectiveUrl,
+                username = userDto.username,
+            ) ?: ServerProfile(
+                id = profileId,
+                name = resolvedName,
+                serverUrl = effectiveUrl,
+                username = userDto.username,
+                selectedLibraryId = null,
+                createdAtEpochMs = clock(),
+            )
+
             tokenStorage.saveTokens(
+                profileId,
                 SecureTokens(
                     accessToken = userDto.token,
                     refreshToken = userDto.refreshToken,
                     apiKey = userDto.apiKey,
                 ),
             )
-            preferencesManager.setSessionMetadata(
-                serverUrl = effectiveUrl,
-                username = userDto.username,
-                isLocalOnly = false,
-            )
-            _authState.value = AuthState.Authenticated(
-                serverUrl = effectiveUrl,
-                username = userDto.username,
-                sessionExpired = false,
+
+            val updatedProfiles = if (existingProfile != null) {
+                prefs.serverProfiles.map { if (it.id == profileId) updatedProfile else it }
+            } else {
+                prefs.serverProfiles + updatedProfile
+            }
+
+            preferencesManager.updatePreferences { current ->
+                current.copy(
+                    serverProfiles = updatedProfiles,
+                    activeServerId = profileId,
+                    isLocalOnlyMode = false,
+                    serverUrl = null,
+                    username = null,
+                    selectedLibraryId = null,
+                )
+            }
+
+            val tokensByServer = tokenStorage.getAllTokens()
+            _authState.value = buildAuthState(
+                profiles = updatedProfiles,
+                activeServerId = profileId,
+                isLocalOnlyMode = false,
+                tokensByServer = tokensByServer,
             )
 
-            if (isSameUser) {
-                runCatching { progressSyncEngine.flushDirtyProgress() }
+            if (existingProfile != null) {
+                runCatching { progressSyncEngine.flushDirtyProgress(profileId) }
             }
 
             Result.success(Unit)
@@ -157,25 +242,102 @@ class AuthRepositoryImpl(
         }
     }
 
-    override suspend fun enterLocalOnlyMode() {
+    override suspend fun switchActiveServer(serverId: String) {
         val prefs = preferencesManager.getPreferences()
+        if (prefs.serverProfiles.none { it.id == serverId }) return
+        preferencesManager.updatePreferences { current ->
+            current.copy(
+                activeServerId = serverId,
+                isLocalOnlyMode = false,
+            )
+        }
+        val tokensByServer = tokenStorage.getAllTokens()
+        _authState.value = buildAuthState(
+            profiles = prefs.serverProfiles,
+            activeServerId = serverId,
+            isLocalOnlyMode = false,
+            tokensByServer = tokensByServer,
+        )
+    }
+
+    override suspend fun renameServerProfile(serverId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        val prefs = preferencesManager.getPreferences()
+        val updatedProfiles = prefs.serverProfiles.map { profile ->
+            if (profile.id == serverId) profile.copy(name = trimmed) else profile
+        }
+        preferencesManager.updatePreferences { current ->
+            current.copy(serverProfiles = updatedProfiles)
+        }
+        val tokensByServer = tokenStorage.getAllTokens()
+        _authState.value = buildAuthState(
+            profiles = updatedProfiles,
+            activeServerId = prefs.activeServerId,
+            isLocalOnlyMode = prefs.isLocalOnlyMode,
+            tokensByServer = tokensByServer,
+        )
+    }
+
+    override suspend fun removeServerProfile(serverId: String) {
+        runCatching { onClearKavitaDownloads(serverId) }
+        database.clearServerData(serverId)
+        runCatching {
+            storageProvider.fileSystem.deleteRecursively(
+                storageProvider.filesDir / OfflineStorageHelper.OFFLINE_PAGES_DIR / serverId,
+            )
+        }
+        tokenStorage.removeServerTokens(serverId)
+
+        val prefs = preferencesManager.getPreferences()
+        val remainingProfiles = prefs.serverProfiles.filterNot { it.id == serverId }
+        val nextActiveId = when {
+            prefs.activeServerId != serverId -> prefs.activeServerId
+            else -> remainingProfiles.firstOrNull()?.id
+        }
+        val nextHomeFilter = if (prefs.homeServerFilterId == serverId) null else prefs.homeServerFilterId
+
+        preferencesManager.updatePreferences { current ->
+            current.copy(
+                serverProfiles = remainingProfiles,
+                activeServerId = nextActiveId,
+                homeServerFilterId = nextHomeFilter,
+                isLocalOnlyMode = if (remainingProfiles.isEmpty()) false else current.isLocalOnlyMode,
+            )
+        }
+
+        val tokensByServer = tokenStorage.getAllTokens()
+        _authState.value = buildAuthState(
+            profiles = remainingProfiles,
+            activeServerId = nextActiveId,
+            isLocalOnlyMode = if (remainingProfiles.isEmpty()) false else prefs.isLocalOnlyMode,
+            tokensByServer = tokensByServer,
+        )
+    }
+
+    override suspend fun enterLocalOnlyMode() {
         preferencesManager.updatePreferences {
             it.copy(isLocalOnlyMode = true)
-        }
-        if (prefs.serverUrl == null) {
-            tokenStorage.clearAuthTokens()
         }
         _authState.value = AuthState.LocalOnly
     }
 
     override suspend fun logout(clearLocalServerSessionOnly: Boolean) {
-        tokenStorage.clearAll()
         if (clearLocalServerSessionOnly) {
+            tokenStorage.clearAll()
             preferencesManager.updatePreferences {
                 it.copy(isLocalOnlyMode = false)
             }
+            _authState.value = AuthState.Unauthenticated
+            return
+        }
+        val prefs = preferencesManager.getPreferences()
+        val activeId = prefs.activeServerProfile?.id
+        if (activeId != null && prefs.serverProfiles.size > 1) {
+            removeServerProfile(activeId)
         } else {
-            runCatching { onClearKavitaDownloads() }
+            tokenStorage.clearAll()
+            runCatching { onClearKavitaDownloads(null) }
             database.clearKavitaUserData()
             runCatching {
                 storageProvider.fileSystem.deleteRecursively(
@@ -184,13 +346,16 @@ class AuthRepositoryImpl(
             }
             preferencesManager.updatePreferences {
                 it.copy(
+                    serverProfiles = emptyList(),
+                    activeServerId = null,
+                    homeServerFilterId = null,
                     serverUrl = null,
                     username = null,
                     isLocalOnlyMode = false,
                     selectedLibraryId = null,
                 )
             }
+            _authState.value = AuthState.Unauthenticated
         }
-        _authState.value = AuthState.Unauthenticated
     }
 }

@@ -269,9 +269,9 @@ class ChallengerReaderRegressionTest {
                 coverOffsetEnabled = true,
             ),
         )
-        every { readerRepo.observeProgress(any(), any()) } returns flowOf(null)
-        coEvery { readerRepo.getSeriesReaderOverride(any(), any()) } returns null
-        coEvery { readerRepo.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        every { readerRepo.observeProgress(any(), any(), any()) } returns flowOf(null)
+        coEvery { readerRepo.getSeriesReaderOverride(any(), any(), any()) } returns null
+        coEvery { readerRepo.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
         coEvery { readerRepo.saveProgress(any(), any()) } just runs
         every { offlineRepo.startPrefetch(any(), any()) } just runs
         coEvery { readerRepo.resolvePage(any(), any()) } answers {

@@ -7,7 +7,7 @@ import dev.vikingsen.runereader.feature.settings.impl.SettingsRouteScreen
 import org.koin.compose.viewmodel.koinViewModel
 
 fun EntryProviderScope<NavKey>.settingsEntries(
-    onOpenLogin: (isReauth: Boolean) -> Unit,
+    onOpenLogin: (isReauth: Boolean, reauthServerId: String?, isAddingServer: Boolean) -> Unit,
 ) {
     entry<SettingsRoute> {
         SettingsRouteScreen(

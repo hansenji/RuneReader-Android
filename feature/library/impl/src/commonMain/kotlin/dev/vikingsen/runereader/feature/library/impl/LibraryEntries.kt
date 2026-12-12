@@ -18,11 +18,12 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 fun EntryProviderScope<NavKey>.libraryEntries(
-    onOpenSeries: (Int) -> Unit,
-    onOpenChapter: (chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
+    onOpenSeries: (serverId: String, seriesId: Int) -> Unit,
+    onOpenChapter: (serverId: String, chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
     onOpenLocalComic: (Long) -> Unit,
     onNavigateBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    onAddServer: () -> Unit = onOpenSettings,
 ) {
     entry<LibraryRoute> { route ->
         val viewModel: LibraryViewModel = koinViewModel {
@@ -34,12 +35,15 @@ fun EntryProviderScope<NavKey>.libraryEntries(
             onOpenChapter = onOpenChapter,
             onOpenLocalComic = onOpenLocalComic,
             onOpenSettings = onOpenSettings,
+            onAddServer = onAddServer,
         )
     }
 
     entry<SeriesDetailRoute> { route ->
-        val viewModel: SeriesDetailViewModel = koinViewModel {
-            parametersOf(route.seriesId)
+        val viewModel: SeriesDetailViewModel = koinViewModel(
+            key = "series_${route.serverId}_${route.seriesId}",
+        ) {
+            parametersOf(route.serverId, route.seriesId)
         }
         SeriesDetailScreen(
             viewModel = viewModel,
@@ -49,8 +53,10 @@ fun EntryProviderScope<NavKey>.libraryEntries(
     }
 
     entry<CollectionDetailRoute> { route ->
-        val viewModel: CollectionDetailViewModel = koinViewModel {
-            parametersOf(route.collectionId, route.title)
+        val viewModel: CollectionDetailViewModel = koinViewModel(
+            key = "collection_${route.serverId}_${route.collectionId}",
+        ) {
+            parametersOf(route.serverId, route.collectionId, route.title)
         }
         CollectionDetailScreen(
             viewModel = viewModel,
@@ -60,8 +66,10 @@ fun EntryProviderScope<NavKey>.libraryEntries(
     }
 
     entry<ReadingListDetailRoute> { route ->
-        val viewModel: ReadingListDetailViewModel = koinViewModel {
-            parametersOf(route.readingListId, route.title)
+        val viewModel: ReadingListDetailViewModel = koinViewModel(
+            key = "readinglist_${route.serverId}_${route.readingListId}",
+        ) {
+            parametersOf(route.serverId, route.readingListId, route.title)
         }
         ReadingListDetailScreen(
             viewModel = viewModel,

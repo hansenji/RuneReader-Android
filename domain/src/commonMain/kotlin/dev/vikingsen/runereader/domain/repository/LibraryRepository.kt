@@ -13,11 +13,12 @@ import dev.vikingsen.runereader.domain.model.SeriesDetail
 import kotlinx.coroutines.flow.Flow
 
 interface LibraryRepository {
-    fun observeLibraries(): Flow<List<Library>>
+    fun observeLibraries(serverId: String): Flow<List<Library>>
 
-    suspend fun refreshLibraries(): Result<List<Library>>
+    suspend fun refreshLibraries(serverId: String): Result<List<Library>>
 
     fun observePagedSeries(
+        serverId: String,
         libraryId: Int? = null,
         query: String = "",
         sortField: SeriesSortField = SeriesSortField.SORT_NAME,
@@ -25,51 +26,52 @@ interface LibraryRepository {
         readFilter: ReadStatusFilter = ReadStatusFilter.ALL,
     ): Flow<PagingData<Series>>
 
-    fun observeOnDeck(): Flow<List<Series>>
+    fun observeOnDeck(serverId: String? = null): Flow<List<Series>>
 
-    fun observeRecentlyUpdated(): Flow<List<Series>>
+    fun observeRecentlyUpdated(serverId: String? = null): Flow<List<Series>>
 
-    fun observeRecentlyAdded(): Flow<List<Series>>
+    fun observeRecentlyAdded(serverId: String? = null): Flow<List<Series>>
 
-    fun observeWantToRead(): Flow<List<Series>>
+    fun observeWantToRead(serverId: String? = null): Flow<List<Series>>
 
-    fun observeCollections(): Flow<List<Collection>>
+    fun observeCollections(serverId: String? = null): Flow<List<Collection>>
 
-    fun observeReadingLists(): Flow<List<ReadingList>>
+    fun observeReadingLists(serverId: String? = null): Flow<List<ReadingList>>
 
-    suspend fun getOnDeck(libraryId: Int = 0): Result<List<Series>>
+    suspend fun getOnDeck(serverId: String, libraryId: Int = 0): Result<List<Series>>
 
-    suspend fun getRecentlyUpdated(): Result<List<Series>>
+    suspend fun getRecentlyUpdated(serverId: String): Result<List<Series>>
 
-    suspend fun getRecentlyAdded(libraryId: Int = 0): Result<List<Series>>
+    suspend fun getRecentlyAdded(serverId: String, libraryId: Int = 0): Result<List<Series>>
 
-    suspend fun getWantToRead(): Result<List<Series>>
+    suspend fun getWantToRead(serverId: String): Result<List<Series>>
 
-    suspend fun setWantToRead(seriesId: Int, wantToRead: Boolean): Result<Unit>
+    suspend fun setWantToRead(serverId: String, seriesId: Int, wantToRead: Boolean): Result<Unit>
 
-    suspend fun getCollections(): Result<List<Collection>>
+    suspend fun getCollections(serverId: String): Result<List<Collection>>
 
-    fun observeSeriesInCollection(collectionId: Int): Flow<List<Series>>
+    fun observeSeriesInCollection(serverId: String, collectionId: Int): Flow<List<Series>>
 
-    suspend fun getSeriesInCollection(collectionId: Int): Result<List<Series>>
+    suspend fun getSeriesInCollection(serverId: String, collectionId: Int): Result<List<Series>>
 
-    suspend fun getReadingLists(): Result<List<ReadingList>>
+    suspend fun getReadingLists(serverId: String): Result<List<ReadingList>>
 
-    fun observeReadingListItems(readingListId: Int): Flow<List<ReadingListItem>>
+    fun observeReadingListItems(serverId: String, readingListId: Int): Flow<List<ReadingListItem>>
 
-    suspend fun getReadingListItems(readingListId: Int): Result<List<ReadingListItem>>
+    suspend fun getReadingListItems(serverId: String, readingListId: Int): Result<List<ReadingListItem>>
 
-    fun observeSeriesDetail(seriesId: Int): Flow<SeriesDetail?>
+    fun observeSeriesDetail(serverId: String, seriesId: Int): Flow<SeriesDetail?>
 
-    suspend fun getSeriesDetail(seriesId: Int): Result<SeriesDetail>
+    suspend fun getSeriesDetail(serverId: String, seriesId: Int): Result<SeriesDetail>
 
-    suspend fun resolveQuickLaunchTarget(seriesId: Int): Result<QuickLaunchTarget?>
+    suspend fun resolveQuickLaunchTarget(serverId: String, seriesId: Int): Result<QuickLaunchTarget?>
 
-    suspend fun markSeriesRead(seriesId: Int, read: Boolean): Result<Unit>
+    suspend fun markSeriesRead(serverId: String, seriesId: Int, read: Boolean): Result<Unit>
 
-    suspend fun markVolumeRead(seriesId: Int, volumeId: Int, read: Boolean): Result<Unit>
+    suspend fun markVolumeRead(serverId: String, seriesId: Int, volumeId: Int, read: Boolean): Result<Unit>
 
     suspend fun markChapterRead(
+        serverId: String,
         seriesId: Int,
         volumeId: Int,
         chapterId: Int,
@@ -77,6 +79,7 @@ interface LibraryRepository {
     ): Result<Unit>
 
     suspend fun resetProgress(
+        serverId: String,
         seriesId: Int,
         volumeId: Int? = null,
         chapterId: Int? = null,

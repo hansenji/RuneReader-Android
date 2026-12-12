@@ -16,6 +16,7 @@ import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.Series
+import dev.vikingsen.runereader.core.model.ServerProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -32,18 +33,31 @@ class HomeScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    private fun singleServerAuth() = AuthState.Authenticated(
+        profiles = listOf(
+            ServerProfile(
+                id = "default",
+                name = "Home Kavita",
+                serverUrl = "https://kavita.example.com",
+                username = "reader",
+            ),
+        ),
+        activeServerId = "default",
+    )
+
     @Test
     fun `connected mode renders offline banner sections and invokes item callbacks`() {
-        var openedSeriesId: Int? = null
-        var openedCollection: Pair<Int, String>? = null
-        var openedReadingList: Pair<Int, String>? = null
+        var openedSeries: Pair<String, Int>? = null
+        var openedCollection: Triple<String, Int, String>? = null
+        var openedReadingList: Triple<String, Int, String>? = null
         var openedLocalId: Long? = null
 
         val uiState = HomeUiState(
-            authState = AuthState.Authenticated("https://kavita.example.com", "reader"),
+            authState = singleServerAuth(),
             isOnline = false,
             onDeck = listOf(
                 Series(
+                    serverId = "default",
                     id = 1,
                     libraryId = 1,
                     name = "Saga",
@@ -54,6 +68,7 @@ class HomeScreenTest {
             ),
             recentlyAdded = listOf(
                 Series(
+                    serverId = "default",
                     id = 2,
                     libraryId = 1,
                     name = "Novel Book",
@@ -63,10 +78,10 @@ class HomeScreenTest {
                 ),
             ),
             readingLists = listOf(
-                ReadingList(id = 30, title = "Weekend Reads", itemCount = 4, promoted = false),
+                ReadingList(serverId = "default", id = 30, title = "Weekend Reads", itemCount = 4, promoted = false),
             ),
             collections = listOf(
-                Collection(id = 40, title = "Space Opera", seriesCount = 7, promoted = false),
+                Collection(serverId = "default", id = 40, title = "Space Opera", seriesCount = 7, promoted = false),
             ),
             localComics = listOf(
                 LocalComic(
@@ -86,10 +101,11 @@ class HomeScreenTest {
                 HomeScreenContent(
                     uiState = uiState,
                     onRefresh = {},
-                    onOpenSeries = { openedSeriesId = it },
+                    onSelectServerFilter = {},
+                    onOpenSeries = { serverId, seriesId -> openedSeries = serverId to seriesId },
                     onOpenLocalComic = { openedLocalId = it },
-                    onOpenCollection = { id, title -> openedCollection = id to title },
-                    onOpenReadingList = { id, title -> openedReadingList = id to title },
+                    onOpenCollection = { serverId, id, title -> openedCollection = Triple(serverId, id, title) },
+                    onOpenReadingList = { serverId, id, title -> openedReadingList = Triple(serverId, id, title) },
                     onOpenSettings = {},
                 )
             }
@@ -98,7 +114,7 @@ class HomeScreenTest {
         composeRule.onNodeWithText("You are offline. Showing cached and downloaded content.").assertIsDisplayed()
         composeRule.onNodeWithText("On Deck").assertIsDisplayed()
         composeRule.onNodeWithText("Saga").performClick()
-        assertEquals(1, openedSeriesId)
+        assertEquals("default" to 1, openedSeries)
 
         composeRule.onNodeWithTag(HOME_FEED_LIST_TAG).performScrollToNode(hasText("Novel Book"))
         composeRule.onNodeWithText("Recently Added").assertIsDisplayed()
@@ -106,11 +122,11 @@ class HomeScreenTest {
 
         composeRule.onNodeWithTag(HOME_FEED_LIST_TAG).performScrollToNode(hasText("Weekend Reads"))
         composeRule.onNodeWithText("Weekend Reads").performClick()
-        assertEquals(30 to "Weekend Reads", openedReadingList)
+        assertEquals(Triple("default", 30, "Weekend Reads"), openedReadingList)
 
         composeRule.onNodeWithTag(HOME_FEED_LIST_TAG).performScrollToNode(hasText("Space Opera"))
         composeRule.onNodeWithText("Space Opera").performClick()
-        assertEquals(40 to "Space Opera", openedCollection)
+        assertEquals(Triple("default", 40, "Space Opera"), openedCollection)
 
         composeRule.onNodeWithTag(HOME_FEED_LIST_TAG).performScrollToNode(hasText("Local Zine"))
         composeRule.onNodeWithText("Local Zine").performClick()
@@ -142,10 +158,11 @@ class HomeScreenTest {
                 HomeScreenContent(
                     uiState = uiState,
                     onRefresh = {},
-                    onOpenSeries = {},
+                    onSelectServerFilter = {},
+                    onOpenSeries = { _, _ -> },
                     onOpenLocalComic = { openedLocalId = it },
-                    onOpenCollection = { _, _ -> },
-                    onOpenReadingList = { _, _ -> },
+                    onOpenCollection = { _, _, _ -> },
+                    onOpenReadingList = { _, _, _ -> },
                     onOpenSettings = { settingsOpened = true },
                 )
             }
@@ -161,13 +178,14 @@ class HomeScreenTest {
 
     @Test
     fun `quick launch button invokes onQuickLaunchSeries without opening details and hides for unsupported formats`() {
-        var openedSeriesId: Int? = null
-        var quickLaunchedSeriesId: Int? = null
+        var openedSeries: Pair<String, Int>? = null
+        var quickLaunchedSeries: Pair<String, Int>? = null
 
         val uiState = HomeUiState(
-            authState = AuthState.Authenticated("https://kavita.example.com", "reader"),
+            authState = singleServerAuth(),
             onDeck = listOf(
                 Series(
+                    serverId = "default",
                     id = 1,
                     libraryId = 1,
                     name = "Saga",
@@ -176,6 +194,7 @@ class HomeScreenTest {
                     pagesRead = 50,
                 ),
                 Series(
+                    serverId = "default",
                     id = 2,
                     libraryId = 1,
                     name = "Novel Book",
@@ -191,19 +210,20 @@ class HomeScreenTest {
                 HomeScreenContent(
                     uiState = uiState,
                     onRefresh = {},
-                    onOpenSeries = { openedSeriesId = it },
-                    onQuickLaunchSeries = { quickLaunchedSeriesId = it },
+                    onSelectServerFilter = {},
+                    onOpenSeries = { s, id -> openedSeries = s to id },
+                    onQuickLaunchSeries = { s, id -> quickLaunchedSeries = s to id },
                     onOpenLocalComic = {},
-                    onOpenCollection = { _, _ -> },
-                    onOpenReadingList = { _, _ -> },
+                    onOpenCollection = { _, _, _ -> },
+                    onOpenReadingList = { _, _, _ -> },
                     onOpenSettings = {},
                 )
             }
         }
 
         composeRule.onNodeWithContentDescription("Quick read Saga").assertIsDisplayed().performClick()
-        assertEquals(1, quickLaunchedSeriesId)
-        assertNull(openedSeriesId)
+        assertEquals("default" to 1, quickLaunchedSeries)
+        assertNull(openedSeries)
         composeRule.onNodeWithContentDescription("Quick read Novel Book").assertDoesNotExist()
     }
 }

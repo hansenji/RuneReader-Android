@@ -1,6 +1,7 @@
 package dev.vikingsen.runereader.core.network
 
 import dev.vikingsen.runereader.core.model.AppPreferences
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import dev.vikingsen.runereader.core.preferences.SecureTokens
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -89,7 +90,7 @@ class KavitaAuthPluginTest {
         assertEquals(1, refreshCount.get())
         assertEquals("Bearer $refreshedJwt", observedAuthHeaders.last())
 
-        val stored = tokenStorage.getTokens()
+        val stored = tokenStorage.getTokens(DEFAULT_LEGACY_SERVER_ID)
         assertEquals(refreshedJwt, stored.accessToken)
         assertEquals("refresh-2", stored.refreshToken)
         assertEquals("preserved-api-key", stored.apiKey)
@@ -156,7 +157,7 @@ class KavitaAuthPluginTest {
         assertEquals(1, refreshCount.get())
         assertEquals(10, libraryCallCount.get())
 
-        val stored = tokenStorage.getTokens()
+        val stored = tokenStorage.getTokens(DEFAULT_LEGACY_SERVER_ID)
         assertEquals(newJwt, stored.accessToken)
         assertEquals("refresh-new", stored.refreshToken)
         assertEquals("keep-me-api-key", stored.apiKey)
@@ -214,9 +215,9 @@ class KavitaAuthPluginTest {
         assertTrue(responses.all { it.status == HttpStatusCode.Unauthorized })
         assertEquals(1, refreshCount.get())
         assertEquals(3, requestCount.get())
-        assertEquals(listOf(AuthEvent.SessionExpired), emittedEvents)
+        assertEquals(listOf(AuthEvent.SessionExpired(DEFAULT_LEGACY_SERVER_ID)), emittedEvents)
 
-        val stored = tokenStorage.getTokens()
+        val stored = tokenStorage.getTokens(DEFAULT_LEGACY_SERVER_ID)
         assertNull(stored.accessToken)
         assertNull(stored.refreshToken)
         assertEquals("keep-api-key", stored.apiKey)

@@ -35,6 +35,7 @@ import dev.vikingsen.runereader.feature.library.impl.ui.CollectionDetailViewMode
 import dev.vikingsen.runereader.feature.library.impl.ui.LibraryViewModel
 import dev.vikingsen.runereader.feature.library.impl.ui.ReadingListDetailViewModel
 import dev.vikingsen.runereader.feature.library.impl.ui.SeriesDetailViewModel
+import dev.vikingsen.runereader.feature.login.api.LoginRoute
 import dev.vikingsen.runereader.feature.login.impl.LoginViewModel
 import dev.vikingsen.runereader.feature.login.impl.di.featureLoginModule
 import dev.vikingsen.runereader.feature.reader.api.ReaderRoute
@@ -126,12 +127,12 @@ class KoinGraphVerificationTest {
 
         // ViewModels
         assertNotNull(koin.get<AppNavViewModel>())
-        assertNotNull(koin.get<LoginViewModel> { parametersOf(false) })
+        assertNotNull(koin.get<LoginViewModel> { parametersOf(LoginRoute()) })
         assertNotNull(koin.get<HomeViewModel>())
         assertNotNull(koin.get<LibraryViewModel> { parametersOf(false) })
-        assertNotNull(koin.get<SeriesDetailViewModel> { parametersOf(1) })
-        assertNotNull(koin.get<CollectionDetailViewModel> { parametersOf(1, "Collection") })
-        assertNotNull(koin.get<ReadingListDetailViewModel> { parametersOf(1, "Reading List") })
+        assertNotNull(koin.get<SeriesDetailViewModel> { parametersOf("default", 1) })
+        assertNotNull(koin.get<CollectionDetailViewModel> { parametersOf("default", 1, "Collection") })
+        assertNotNull(koin.get<ReadingListDetailViewModel> { parametersOf("default", 1, "Reading List") })
         assertNotNull(koin.get<SettingsViewModel>())
 
         val readerViewModelClass = Class.forName(

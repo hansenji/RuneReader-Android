@@ -1,6 +1,7 @@
 package dev.vikingsen.runereader.feature.reader.api
 
 import androidx.navigation3.runtime.NavKey
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -19,6 +20,7 @@ sealed interface ReaderRoute : NavKey {
         val libraryId: Int,
         val startPosition: ChapterStartPosition = ChapterStartPosition.RESUME,
         val showTransitionBanner: Boolean = false,
+        val serverId: String = DEFAULT_LEGACY_SERVER_ID,
     ) : ReaderRoute
 
     @Serializable

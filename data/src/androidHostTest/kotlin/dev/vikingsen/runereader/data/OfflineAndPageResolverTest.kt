@@ -173,7 +173,7 @@ class OfflineAndPageResolverTest {
             prevChapterId = null,
         )
 
-        val pinnedFile = storageHelper.writePageBytes(50, 0, byteArrayOf(1, 2, 3))
+        val pinnedFile = storageHelper.writePageBytes("default", 50, 0, byteArrayOf(1, 2, 3))
         db.offlineCacheDao().upsertPage(
             OfflinePageCacheEntity(
                 chapterId = 50,
@@ -187,7 +187,7 @@ class OfflineAndPageResolverTest {
             ),
         )
 
-        val prefetchFile = storageHelper.writePageBytes(50, 1, byteArrayOf(4, 5, 6))
+        val prefetchFile = storageHelper.writePageBytes("default", 50, 1, byteArrayOf(4, 5, 6))
         db.offlineCacheDao().upsertPage(
             OfflinePageCacheEntity(
                 chapterId = 50,
@@ -208,18 +208,18 @@ class OfflineAndPageResolverTest {
 
         assertEquals(PageSource.LocalFile(0, pinnedFile.toString()), page0)
         assertEquals(PageSource.LocalFile(1, prefetchFile.toString()), page1)
-        assertEquals(PageSource.KavitaStream(2, 50), page2)
+        assertEquals(PageSource.KavitaStream(pageNumber = 2, chapterId = 50, serverId = "default"), page2)
 
         // Pinned page does not need LRU touch; unpinned prefetch page MUST be touched
-        assertEquals(100L, db.offlineCacheDao().getPage(50, 0)?.lastAccessedAtEpochMs)
-        assertEquals(9_999L, db.offlineCacheDao().getPage(50, 1)?.lastAccessedAtEpochMs)
+        assertEquals(100L, db.offlineCacheDao().getPage("default", 50, 0)?.lastAccessedAtEpochMs)
+        assertEquals(9_999L, db.offlineCacheDao().getPage("default", 50, 1)?.lastAccessedAtEpochMs)
     }
 
     @Test
     fun `pinChapter reuses already-prefetched pages without duplicate network fetch`() = runTest {
         // Pre-populate pages 0 and 1 as unpinned prefetch cache
         for (p in 0..1) {
-            val f = storageHelper.writePageBytes(77, p, byteArrayOf(p.toByte(), 9))
+            val f = storageHelper.writePageBytes("default", 77, p, byteArrayOf(p.toByte(), 9))
             db.offlineCacheDao().upsertPage(
                 OfflinePageCacheEntity(
                     chapterId = 77,
@@ -234,33 +234,33 @@ class OfflineAndPageResolverTest {
             )
         }
 
-        coEvery { remoteDataSource.getChapterInfo(77, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 77, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 7,
             volumeId = 70,
             seriesName = "Frieren",
             chapterTitle = "Chapter 77",
             pages = 4,
         )
-        coEvery { remoteDataSource.getReaderImage(77, any()) } answers {
-            val page = secondArg<Int>()
+        coEvery { remoteDataSource.getReaderImage("default", 77, any()) } answers {
+            val page = arg<Int>(2)
             byteArrayOf(page.toByte(), 42)
         }
 
-        val result = offlineRepo.pinChapter(chapterId = 77, seriesId = 7, volumeId = 70)
+        val result = offlineRepo.pinChapter(serverId = "default", chapterId = 77, seriesId = 7, volumeId = 70)
         assertTrue(result.isSuccess)
 
         // Pages 0 and 1 MUST NOT be re-fetched
-        coVerify(exactly = 0) { remoteDataSource.getReaderImage(77, 0) }
-        coVerify(exactly = 0) { remoteDataSource.getReaderImage(77, 1) }
+        coVerify(exactly = 0) { remoteDataSource.getReaderImage("default", 77, 0) }
+        coVerify(exactly = 0) { remoteDataSource.getReaderImage("default", 77, 1) }
         // Pages 2 and 3 MUST be fetched
-        coVerify(exactly = 1) { remoteDataSource.getReaderImage(77, 2) }
-        coVerify(exactly = 1) { remoteDataSource.getReaderImage(77, 3) }
+        coVerify(exactly = 1) { remoteDataSource.getReaderImage("default", 77, 2) }
+        coVerify(exactly = 1) { remoteDataSource.getReaderImage("default", 77, 3) }
 
-        val pages = db.offlineCacheDao().getPagesForChapter(77)
+        val pages = db.offlineCacheDao().getPagesForChapter("default", 77)
         assertEquals(4, pages.size)
         assertTrue(pages.all { it.isPinned && File(it.filePath).exists() })
 
-        val downloadState = offlineRepo.observeDownloadStates().first()
+        val downloadState = offlineRepo.observeDownloadStates("default").first()
         assertEquals(DownloadStatus.DOWNLOADED, downloadState[77])
     }
 
@@ -271,7 +271,7 @@ class OfflineAndPageResolverTest {
 
         // Pinned file = 900 KB with oldest timestamp
         val pinnedBytes = ByteArray(900 * 1024) { 1 }
-        val pinnedFile = storageHelper.writePageBytes(1, 0, pinnedBytes)
+        val pinnedFile = storageHelper.writePageBytes("default", 1, 0, pinnedBytes)
         db.offlineCacheDao().upsertPage(
             OfflinePageCacheEntity(
                 chapterId = 1,
@@ -287,7 +287,7 @@ class OfflineAndPageResolverTest {
 
         // Two unpinned files of 600 KB each -> total unpinned 1.2 MB > 1 MB limit
         val oldUnpinnedBytes = ByteArray(600 * 1024) { 2 }
-        val oldUnpinnedFile = storageHelper.writePageBytes(2, 0, oldUnpinnedBytes)
+        val oldUnpinnedFile = storageHelper.writePageBytes("default", 2, 0, oldUnpinnedBytes)
         db.offlineCacheDao().upsertPage(
             OfflinePageCacheEntity(
                 chapterId = 2,
@@ -301,7 +301,7 @@ class OfflineAndPageResolverTest {
             ),
         )
 
-        val newUnpinnedFile = storageHelper.writePageBytes(2, 1, oldUnpinnedBytes)
+        val newUnpinnedFile = storageHelper.writePageBytes("default", 2, 1, oldUnpinnedBytes)
         db.offlineCacheDao().upsertPage(
             OfflinePageCacheEntity(
                 chapterId = 2,
@@ -318,53 +318,53 @@ class OfflineAndPageResolverTest {
         offlineRepo.evictUnpinnedToLimit()
 
         // Oldest unpinned evicted from DB and disk
-        assertNull(db.offlineCacheDao().getPage(2, 0))
+        assertNull(db.offlineCacheDao().getPage("default", 2, 0))
         assertFalse(FileSystem.SYSTEM.exists(oldUnpinnedFile))
         // Newer unpinned fits within 1 MB limit so it survives
-        assertNotNull(db.offlineCacheDao().getPage(2, 1))
+        assertNotNull(db.offlineCacheDao().getPage("default", 2, 1))
         assertTrue(FileSystem.SYSTEM.exists(newUnpinnedFile))
         // Pinned page MUST survive untouched
-        assertNotNull(db.offlineCacheDao().getPage(1, 0))
+        assertNotNull(db.offlineCacheDao().getPage("default", 1, 0))
         assertTrue(FileSystem.SYSTEM.exists(pinnedFile))
 
         // Clearing prefetch cache deletes remaining unpinned while leaving pinned intact
         offlineRepo.clearUnpinnedPrefetchCache()
-        assertNull(db.offlineCacheDao().getPage(2, 1))
+        assertNull(db.offlineCacheDao().getPage("default", 2, 1))
         assertFalse(FileSystem.SYSTEM.exists(newUnpinnedFile))
-        assertNotNull(db.offlineCacheDao().getPage(1, 0))
+        assertNotNull(db.offlineCacheDao().getPage("default", 1, 0))
         assertTrue(FileSystem.SYSTEM.exists(pinnedFile))
     }
 
     @Test
     fun `cancelDownload cancels active download job and clears chapter_downloads row`() = runTest {
-        coEvery { remoteDataSource.getChapterInfo(88, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 88, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 8,
             volumeId = 80,
             seriesName = "Dune",
             chapterTitle = "Ch 88",
             pages = 10,
         )
-        coEvery { remoteDataSource.getReaderImage(88, any()) } coAnswers {
+        coEvery { remoteDataSource.getReaderImage("default", 88, any()) } coAnswers {
             delay(500)
             byteArrayOf(1, 2, 3)
         }
 
         val job = launch {
-            offlineRepo.pinChapter(88, 8, 80)
+            offlineRepo.pinChapter("default", 88, 8, 80)
         }
         delay(50)
-        offlineRepo.cancelDownload(88)
+        offlineRepo.cancelDownload("default", 88)
         job.join()
 
         assertTrue(job.isCancelled)
-        assertNull(db.offlineCacheDao().getChapterDownload(88))
+        assertNull(db.offlineCacheDao().getChapterDownload("default", 88))
     }
 
     @Test
     fun `page promoted to pinned under withPageLock is never deleted by clearUnpinnedPrefetchCache or evictUnpinnedToLimit`() = runBlocking {
         prefs.updatePreferences { it.copy(prefetchCacheLimitMb = 0) }
 
-        val promotedForClearFile = storageHelper.writePageBytes(99, 0, ByteArray(1024) { 1 })
+        val promotedForClearFile = storageHelper.writePageBytes("default", 99, 0, ByteArray(1024) { 1 })
         db.offlineCacheDao().upsertPage(
             OfflinePageCacheEntity(
                 chapterId = 99,
@@ -378,14 +378,14 @@ class OfflineAndPageResolverTest {
             ),
         )
 
-        // Hold pageLock(99, 0) while clearUnpinnedPrefetchCache() runs, promote to pinned before releasing lock
+        // Hold pageLock("default", 99, 0) while clearUnpinnedPrefetchCache() runs, promote to pinned before releasing lock
         val lockAcquired = CompletableDeferred<Unit>()
         val allowPromoteAndRelease = CompletableDeferred<Unit>()
         val pinJob = launch(Dispatchers.IO) {
-            storageHelper.withPageLock(99, 0) {
+            storageHelper.withPageLock("default", 99, 0) {
                 lockAcquired.complete(Unit)
                 allowPromoteAndRelease.await()
-                db.offlineCacheDao().promotePageToPinned(99, 0)
+                db.offlineCacheDao().promotePageToPinned("default", 99, 0)
             }
         }
         lockAcquired.await()
@@ -397,13 +397,13 @@ class OfflineAndPageResolverTest {
         pinJob.join()
         clearJob.join()
 
-        val afterClear = db.offlineCacheDao().getPage(99, 0)
+        val afterClear = db.offlineCacheDao().getPage("default", 99, 0)
         assertNotNull("Promoted page must remain in DB after clearUnpinnedPrefetchCache", afterClear)
         assertTrue(afterClear!!.isPinned)
         assertTrue("Promoted page file must remain on disk after clearUnpinnedPrefetchCache", FileSystem.SYSTEM.exists(promotedForClearFile))
 
         // Now test evictUnpinnedToLimit() with one promoted page and one unpinned page
-        val promotedForEvictFile = storageHelper.writePageBytes(99, 1, ByteArray(1024) { 2 })
+        val promotedForEvictFile = storageHelper.writePageBytes("default", 99, 1, ByteArray(1024) { 2 })
         db.offlineCacheDao().upsertPage(
             OfflinePageCacheEntity(
                 chapterId = 99,
@@ -416,7 +416,7 @@ class OfflineAndPageResolverTest {
                 isPinned = false,
             ),
         )
-        val unpinnedFile = storageHelper.writePageBytes(99, 2, ByteArray(1024) { 3 })
+        val unpinnedFile = storageHelper.writePageBytes("default", 99, 2, ByteArray(1024) { 3 })
         db.offlineCacheDao().upsertPage(
             OfflinePageCacheEntity(
                 chapterId = 99,
@@ -433,10 +433,10 @@ class OfflineAndPageResolverTest {
         val lockAcquiredEvict = CompletableDeferred<Unit>()
         val allowPromoteEvict = CompletableDeferred<Unit>()
         val pinEvictJob = launch(Dispatchers.IO) {
-            storageHelper.withPageLock(99, 1) {
+            storageHelper.withPageLock("default", 99, 1) {
                 lockAcquiredEvict.complete(Unit)
                 allowPromoteEvict.await()
-                db.offlineCacheDao().promotePageToPinned(99, 1)
+                db.offlineCacheDao().promotePageToPinned("default", 99, 1)
             }
         }
         lockAcquiredEvict.await()
@@ -448,12 +448,12 @@ class OfflineAndPageResolverTest {
         pinEvictJob.join()
         evictJob.join()
 
-        val afterEvict = db.offlineCacheDao().getPage(99, 1)
+        val afterEvict = db.offlineCacheDao().getPage("default", 99, 1)
         assertNotNull("Promoted page must remain in DB after evictUnpinnedToLimit", afterEvict)
         assertTrue(afterEvict!!.isPinned)
         assertTrue("Promoted page file must remain on disk after evictUnpinnedToLimit", FileSystem.SYSTEM.exists(promotedForEvictFile))
 
-        assertNull("Unpinned page should still be evicted", db.offlineCacheDao().getPage(99, 2))
+        assertNull("Unpinned page should still be evicted", db.offlineCacheDao().getPage("default", 99, 2))
         assertFalse(FileSystem.SYSTEM.exists(unpinnedFile))
     }
 
@@ -501,8 +501,8 @@ class OfflineAndPageResolverTest {
         )
         lowSpacePrefetch.startPrefetch(chapter, currentPage = 0)
 
-        coVerify(exactly = 0) { remoteDataSource.getReaderImage(777, any()) }
-        assertNull(db.offlineCacheDao().getPage(777, 0))
+        coVerify(exactly = 0) { remoteDataSource.getReaderImage("default", 777, any()) }
+        assertNull(db.offlineCacheDao().getPage("default", 777, 0))
     }
 
     @Test
@@ -517,16 +517,16 @@ class OfflineAndPageResolverTest {
             usableSpaceProvider = { simulatedFreeBytes },
         )
 
-        val unpinnedFile = lowSpaceHelper.writePageBytes(88, 0, ByteArray(1024) { 1 })
-        lowSpaceHelper.upsertPageRecord(88, 0, seriesId = 8, volumeId = 80, path = unpinnedFile, isPinned = false)
-        val pinnedFile = lowSpaceHelper.writePageBytes(88, 1, ByteArray(1024) { 2 })
-        lowSpaceHelper.upsertPageRecord(88, 1, seriesId = 8, volumeId = 80, path = pinnedFile, isPinned = true)
+        val unpinnedFile = lowSpaceHelper.writePageBytes("default", 88, 0, ByteArray(1024) { 1 })
+        lowSpaceHelper.upsertPageRecord("default", 88, 0, seriesId = 8, volumeId = 80, path = unpinnedFile, isPinned = false)
+        val pinnedFile = lowSpaceHelper.writePageBytes("default", 88, 1, ByteArray(1024) { 2 })
+        lowSpaceHelper.upsertPageRecord("default", 88, 1, seriesId = 8, volumeId = 80, path = pinnedFile, isPinned = true)
 
         lowSpaceHelper.evictUnpinnedToLimit()
 
-        assertNull("Unpinned page should be evicted under low disk space", db.offlineCacheDao().getPage(88, 0))
+        assertNull("Unpinned page should be evicted under low disk space", db.offlineCacheDao().getPage("default", 88, 0))
         assertFalse(FileSystem.SYSTEM.exists(unpinnedFile))
-        assertNotNull("Pinned page must be preserved under low disk space", db.offlineCacheDao().getPage(88, 1))
+        assertNotNull("Pinned page must be preserved under low disk space", db.offlineCacheDao().getPage("default", 88, 1))
         assertTrue(FileSystem.SYSTEM.exists(pinnedFile))
     }
 
@@ -538,8 +538,8 @@ class OfflineAndPageResolverTest {
                 prefetchCacheLimitMb = 10,
             )
         }
-        coEvery { remoteDataSource.getReaderImage(any(), any()) } returns ByteArray(128) { 7 }
-        coEvery { remoteDataSource.getChapterInfo(502, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getReaderImage("default", any(), any()) } returns ByteArray(128) { 7 }
+        coEvery { remoteDataSource.getChapterInfo("default", 502, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 50,
             volumeId = 501,
             seriesName = "Volume Series",
@@ -564,17 +564,17 @@ class OfflineAndPageResolverTest {
 
         // At page 0 of 20: active chapter prefetches, next chapter/volume must NOT start yet
         offlineRepo.startPrefetch(chapter, currentPage = 0)
-        coVerify(exactly = 0) { remoteDataSource.getReaderImage(502, any()) }
-        assertNull(db.offlineCacheDao().getPage(502, 0))
+        coVerify(exactly = 0) { remoteDataSource.getReaderImage("default", 502, any()) }
+        assertNull(db.offlineCacheDao().getPage("default", 502, 0))
 
         // At page 16 of 20 (3 pages left <= 4): next chapter/volume prefetch triggers
         offlineRepo.startPrefetch(chapter, currentPage = 16)
-        coVerify(timeout = 3_000, atLeast = 1) { remoteDataSource.getReaderImage(502, 0) }
-        var cachedNextPage = db.offlineCacheDao().getPage(502, 0)
+        coVerify(timeout = 3_000, atLeast = 1) { remoteDataSource.getReaderImage("default", 502, 0) }
+        var cachedNextPage = db.offlineCacheDao().getPage("default", 502, 0)
         repeat(50) {
             if (cachedNextPage != null) return@repeat
             Thread.sleep(20)
-            cachedNextPage = db.offlineCacheDao().getPage(502, 0)
+            cachedNextPage = db.offlineCacheDao().getPage("default", 502, 0)
         }
         assertNotNull(cachedNextPage)
 
@@ -599,15 +599,15 @@ class OfflineAndPageResolverTest {
             clock = { currentTime },
         )
 
-        val written = helper.writePageBytes(300, 0, byteArrayOf(10, 20, 30, 40))
+        val written = helper.writePageBytes("default", 300, 0, byteArrayOf(10, 20, 30, 40))
         assertTrue(fakeFs.exists(written))
         assertTrue(helper.exists(written.toString()))
-        helper.upsertPageRecord(300, 0, seriesId = 3, volumeId = 30, path = written, isPinned = false)
-        assertEquals(4L, db.offlineCacheDao().getPage(300, 0)?.sizeBytes)
+        helper.upsertPageRecord("default", 300, 0, seriesId = 3, volumeId = 30, path = written, isPinned = false)
+        assertEquals(4L, db.offlineCacheDao().getPage("default", 300, 0)?.sizeBytes)
 
         helper.clearUnpinnedPrefetchCache()
         assertFalse(fakeFs.exists(written))
-        assertNull(db.offlineCacheDao().getPage(300, 0))
+        assertNull(db.offlineCacheDao().getPage("default", 300, 0))
     }
 
     @Test
@@ -620,18 +620,18 @@ class OfflineAndPageResolverTest {
         }
         val ch1Cbz = createTestCbz(pageCount = 20)
         val ch2Cbz = createTestCbz(pageCount = 12)
-        coEvery { remoteDataSource.getReaderImage(any(), any()) } returns ByteArray(64) { 3 }
-        coEvery { remoteDataSource.downloadChapterArchive(601, any()) } coAnswers {
-            val onChunk = secondArg<suspend (ByteArray, Int) -> Unit>()
+        coEvery { remoteDataSource.getReaderImage("default", any(), any()) } returns ByteArray(64) { 3 }
+        coEvery { remoteDataSource.downloadChapterArchive("default", 601, any()) } coAnswers {
+            val onChunk = arg<suspend (ByteArray, Int) -> Unit>(2)
             onChunk(ch1Cbz, ch1Cbz.size)
             ch1Cbz.size.toLong()
         }
-        coEvery { remoteDataSource.downloadChapterArchive(602, any()) } coAnswers {
-            val onChunk = secondArg<suspend (ByteArray, Int) -> Unit>()
+        coEvery { remoteDataSource.downloadChapterArchive("default", 602, any()) } coAnswers {
+            val onChunk = arg<suspend (ByteArray, Int) -> Unit>(2)
             onChunk(ch2Cbz, ch2Cbz.size)
             ch2Cbz.size.toLong()
         }
-        coEvery { remoteDataSource.getChapterInfo(602, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 602, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 60,
             volumeId = 600,
             seriesName = "Chapter Series",
@@ -656,12 +656,12 @@ class OfflineAndPageResolverTest {
 
         // Page 0: downloads startup window + active chapter CBZ, does NOT download next chapter yet
         offlineRepo.startPrefetch(chapter, currentPage = 0)
-        val ch1Archive = awaitNotNull { db.offlineCacheDao().getChapterArchive(601) }
+        val ch1Archive = awaitNotNull { db.offlineCacheDao().getChapterArchive("default", 601) }
         assertNotNull("Active chapter CBZ should be cached", ch1Archive)
         assertEquals(20, ch1Archive!!.pageCount)
         assertTrue(File(ch1Archive.filePath).exists())
-        assertNull("Next chapter CBZ should not download at page 0", db.offlineCacheDao().getChapterArchive(602))
-        coVerify(exactly = 0) { remoteDataSource.downloadChapterArchive(602, any()) }
+        assertNull("Next chapter CBZ should not download at page 0", db.offlineCacheDao().getChapterArchive("default", 602))
+        coVerify(exactly = 0) { remoteDataSource.downloadChapterArchive("default", 602, any()) }
 
         // Resolve page 10 from the cached CBZ archive
         currentTime = 5_000L
@@ -670,16 +670,16 @@ class OfflineAndPageResolverTest {
         val cbzSource = resolvedPage10 as PageSource.LocalCbzArchive
         assertEquals(ch1Archive.filePath, cbzSource.uri)
         assertEquals("page_011.jpg", cbzSource.entryName)
-        assertEquals(5_000L, db.offlineCacheDao().getChapterArchive(601)?.lastAccessedAtEpochMs)
+        assertEquals(5_000L, db.offlineCacheDao().getChapterArchive("default", 601)?.lastAccessedAtEpochMs)
 
         // Near end (page 16 of 20): skips individual pages for 601 (CBZ cached) and downloads next chapter 602 CBZ
         offlineRepo.startPrefetch(chapter, currentPage = 16)
-        val ch2Archive = awaitNotNull { db.offlineCacheDao().getChapterArchive(602) }
+        val ch2Archive = awaitNotNull { db.offlineCacheDao().getChapterArchive("default", 602) }
         assertNotNull("Next chapter CBZ should be cached near end", ch2Archive)
         assertEquals(12, ch2Archive!!.pageCount)
         assertTrue(File(ch2Archive.filePath).exists())
-        coVerify(exactly = 0) { remoteDataSource.getReaderImage(601, 16) }
-        coVerify(exactly = 0) { remoteDataSource.getReaderImage(602, any()) }
+        coVerify(exactly = 0) { remoteDataSource.getReaderImage("default", 601, 16) }
+        coVerify(exactly = 0) { remoteDataSource.getReaderImage("default", 602, any()) }
     }
 
     @Test
@@ -691,14 +691,14 @@ class OfflineAndPageResolverTest {
             )
         }
         val rarBytes = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00) // Rar! header
-        coEvery { remoteDataSource.downloadChapterArchive(611, any()) } coAnswers {
-            val onChunk = secondArg<suspend (ByteArray, Int) -> Unit>()
+        coEvery { remoteDataSource.downloadChapterArchive("default", 611, any()) } coAnswers {
+            val onChunk = arg<suspend (ByteArray, Int) -> Unit>(2)
             onChunk(rarBytes, rarBytes.size)
             rarBytes.size.toLong()
         }
-        coEvery { remoteDataSource.downloadChapterArchive(612, any()) } throws
+        coEvery { remoteDataSource.downloadChapterArchive("default", 612, any()) } throws
             KavitaHttpException(statusCode = 403, message = "Forbidden")
-        coEvery { remoteDataSource.getReaderImage(any(), any()) } returns ByteArray(32) { 9 }
+        coEvery { remoteDataSource.getReaderImage("default", any(), any()) } returns ByteArray(32) { 9 }
 
         val cbrChapter = ReaderChapterInfo(
             chapterId = 611,
@@ -715,28 +715,28 @@ class OfflineAndPageResolverTest {
             format = ContentFormat.ARCHIVE,
         )
         offlineRepo.startPrefetch(cbrChapter, currentPage = 0)
-        awaitCondition { db.offlineCacheDao().getPagesForChapter(611).size == 5 }
-        assertNull("Non-CBZ archive must not be stored", db.offlineCacheDao().getChapterArchive(611))
-        assertEquals(5, db.offlineCacheDao().getPagesForChapter(611).size)
+        awaitCondition { db.offlineCacheDao().getPagesForChapter("default", 611).size == 5 }
+        assertNull("Non-CBZ archive must not be stored", db.offlineCacheDao().getChapterArchive("default", 611))
+        assertEquals(5, db.offlineCacheDao().getPagesForChapter("default", 611).size)
 
         val forbiddenChapter = cbrChapter.copy(chapterId = 612, pageCount = 4)
         offlineRepo.startPrefetch(forbiddenChapter, currentPage = 0)
-        awaitCondition { db.offlineCacheDao().getPagesForChapter(612).size == 4 }
-        assertNull(db.offlineCacheDao().getChapterArchive(612))
-        assertEquals(4, db.offlineCacheDao().getPagesForChapter(612).size)
+        awaitCondition { db.offlineCacheDao().getPagesForChapter("default", 612).size == 4 }
+        assertNull(db.offlineCacheDao().getChapterArchive("default", 612))
+        assertEquals(4, db.offlineCacheDao().getPagesForChapter("default", 612).size)
     }
 
     @Test
     fun `pinChapter promotes already-prefetched CBZ without re-downloading and tracks storage stats`() = runTest {
         prefs.updatePreferences { it.copy(prefetchCacheLimitMb = 50) }
         val cbzBytes = createTestCbz(pageCount = 6)
-        coEvery { remoteDataSource.getReaderImage(any(), any()) } returns ByteArray(32) { 1 }
-        coEvery { remoteDataSource.downloadChapterArchive(620, any()) } coAnswers {
-            val onChunk = secondArg<suspend (ByteArray, Int) -> Unit>()
+        coEvery { remoteDataSource.getReaderImage("default", any(), any()) } returns ByteArray(32) { 1 }
+        coEvery { remoteDataSource.downloadChapterArchive("default", 620, any()) } coAnswers {
+            val onChunk = arg<suspend (ByteArray, Int) -> Unit>(2)
             onChunk(cbzBytes, cbzBytes.size)
             cbzBytes.size.toLong()
         }
-        coEvery { remoteDataSource.getChapterInfo(620, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 620, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 62,
             volumeId = 620,
             seriesName = "Pin Series",
@@ -761,16 +761,16 @@ class OfflineAndPageResolverTest {
 
         // Prefetch caches CBZ as unpinned
         offlineRepo.startPrefetch(chapter, currentPage = 0)
-        val prefetchedArchive = awaitNotNull { db.offlineCacheDao().getChapterArchive(620) }
+        val prefetchedArchive = awaitNotNull { db.offlineCacheDao().getChapterArchive("default", 620) }
         assertNotNull(prefetchedArchive)
         assertFalse(prefetchedArchive!!.isPinned)
-        coVerify(exactly = 1) { remoteDataSource.downloadChapterArchive(620, any()) }
+        coVerify(exactly = 1) { remoteDataSource.downloadChapterArchive("default", 620, any()) }
 
         // Pin promotes existing CBZ without a second archive download
-        val pinResult = offlineRepo.pinChapter(chapterId = 620, seriesId = 62, volumeId = 620)
+        val pinResult = offlineRepo.pinChapter(serverId = "default", chapterId = 620, seriesId = 62, volumeId = 620)
         assertTrue(pinResult.isSuccess)
-        coVerify(exactly = 1) { remoteDataSource.downloadChapterArchive(620, any()) }
-        assertTrue(db.offlineCacheDao().getChapterArchive(620)!!.isPinned)
+        coVerify(exactly = 1) { remoteDataSource.downloadChapterArchive("default", 620, any()) }
+        assertTrue(db.offlineCacheDao().getChapterArchive("default", 620)!!.isPinned)
 
         val stats = offlineRepo.observeStorageStats().first()
         assertTrue("Pinned bytes should include CBZ archive size", stats.pinnedBytes >= cbzBytes.size.toLong())
@@ -787,7 +787,7 @@ class OfflineAndPageResolverTest {
         prefs.updatePreferences { it.copy(prefetchCacheLimitMb = 1) }
 
         val pinnedCbz = createTestCbz(pageCount = 3, payloadSizePerPage = 300 * 1024)
-        val pinnedPath = storageHelper.writeChapterArchive(701) { it.write(pinnedCbz) }
+        val pinnedPath = storageHelper.writeChapterArchive("default", 701) { it.write(pinnedCbz) }
         db.offlineCacheDao().upsertChapterArchive(
             OfflineChapterArchiveEntity(
                 chapterId = 701,
@@ -802,7 +802,7 @@ class OfflineAndPageResolverTest {
         )
 
         val oldUnpinnedCbz = createTestCbz(pageCount = 3, payloadSizePerPage = 250 * 1024)
-        val oldPath = storageHelper.writeChapterArchive(702) { it.write(oldUnpinnedCbz) }
+        val oldPath = storageHelper.writeChapterArchive("default", 702) { it.write(oldUnpinnedCbz) }
         db.offlineCacheDao().upsertChapterArchive(
             OfflineChapterArchiveEntity(
                 chapterId = 702,
@@ -817,7 +817,7 @@ class OfflineAndPageResolverTest {
         )
 
         val newUnpinnedCbz = createTestCbz(pageCount = 3, payloadSizePerPage = 250 * 1024)
-        val newPath = storageHelper.writeChapterArchive(703) { it.write(newUnpinnedCbz) }
+        val newPath = storageHelper.writeChapterArchive("default", 703) { it.write(newUnpinnedCbz) }
         db.offlineCacheDao().upsertChapterArchive(
             OfflineChapterArchiveEntity(
                 chapterId = 703,
@@ -833,16 +833,16 @@ class OfflineAndPageResolverTest {
 
         // Evict unpinned CBZ over 1 MB limit: 702 (oldest) evicted, 703 (newer) and 701 (pinned) survive
         offlineRepo.evictUnpinnedToLimit()
-        assertNull(db.offlineCacheDao().getChapterArchive(702))
+        assertNull(db.offlineCacheDao().getChapterArchive("default", 702))
         assertFalse(FileSystem.SYSTEM.exists(oldPath))
-        assertNotNull(db.offlineCacheDao().getChapterArchive(703))
+        assertNotNull(db.offlineCacheDao().getChapterArchive("default", 703))
         assertTrue(FileSystem.SYSTEM.exists(newPath))
-        assertNotNull(db.offlineCacheDao().getChapterArchive(701))
+        assertNotNull(db.offlineCacheDao().getChapterArchive("default", 701))
         assertTrue(FileSystem.SYSTEM.exists(pinnedPath))
 
         // Offline chapter load succeeds from cached CBZ when network fails
-        coEvery { remoteDataSource.getChapterInfo(703, includeDimensions = true) } throws RuntimeException("Offline")
-        val loaded = readerRepo.loadKavitaChapter(chapterId = 703, seriesId = 70, volumeId = 700, libraryId = 1)
+        coEvery { remoteDataSource.getChapterInfo("default", 703, includeDimensions = true) } throws RuntimeException("Offline")
+        val loaded = readerRepo.loadKavitaChapter(serverId = "default", chapterId = 703, seriesId = 70, volumeId = 700, libraryId = 1)
         assertTrue(loaded.isSuccess)
         assertEquals(3, loaded.getOrThrow().pageCount)
     }

@@ -3,6 +3,7 @@ package dev.vikingsen.runereader.data.sync
 import dev.vikingsen.runereader.core.database.dao.ChapterDao
 import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
 import dev.vikingsen.runereader.core.database.entity.ReadingProgressEntity
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import dev.vikingsen.runereader.core.model.ReadingProgress
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.network.UnauthenticatedException
@@ -47,6 +48,7 @@ class ProgressSyncEngine(
             val key = ReadingProgressEntity.localKey(progress.localComicId!!)
             val entity = progress.copy(
                 id = key,
+                serverId = null,
                 isCompleted = isCompleted,
             ).toEntity(isDirtyOverride = false, updatedAtOverride = now)
 
@@ -64,9 +66,11 @@ class ProgressSyncEngine(
         }
 
         val chapterId = progress.chapterId ?: return
-        val key = ReadingProgressEntity.kavitaKey(chapterId)
+        val serverId = progress.serverId ?: DEFAULT_LEGACY_SERVER_ID
+        val key = ReadingProgressEntity.kavitaKey(serverId, chapterId)
         val entity = progress.copy(
             id = key,
+            serverId = serverId,
             isCompleted = isCompleted,
         ).toEntity(isDirtyOverride = true, updatedAtOverride = now)
 
@@ -101,13 +105,21 @@ class ProgressSyncEngine(
         }
     }
 
-    suspend fun flushDirtyProgress(): Result<Int> = flushMutex.withLock {
-        val dirtyList = readingProgressDao.getDirtyProgress()
+    suspend fun flushDirtyProgress(serverId: String? = null): Result<Int> = flushMutex.withLock {
+        val dirtyList = if (serverId != null) {
+            readingProgressDao.getDirtyProgressForServer(serverId)
+        } else {
+            readingProgressDao.getDirtyProgress()
+        }
         var flushed = 0
+        var firstError: Throwable? = null
+        val failedServers = mutableSetOf<String>()
         for (row in dirtyList) {
             val chapterId = row.chapterId ?: continue
+            val rowServerId = row.serverId ?: DEFAULT_LEGACY_SERVER_ID
+            if (rowServerId in failedServers) continue
             try {
-                remoteDataSource.saveProgress(row.toProgressDto(chapterId))
+                remoteDataSource.saveProgress(rowServerId, row.toProgressDto(chapterId))
                 val current = readingProgressDao.getById(row.id)
                 if (current != null && current.updatedAtEpochMs == row.updatedAtEpochMs) {
                     readingProgressDao.markClean(row.id)
@@ -116,29 +128,36 @@ class ProgressSyncEngine(
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                return@withLock Result.failure(t)
+                failedServers.add(rowServerId)
+                if (firstError == null) firstError = t
             }
         }
-        Result.success(flushed)
+        if (firstError != null && (serverId != null || flushed == 0)) {
+            Result.failure(firstError)
+        } else {
+            Result.success(flushed)
+        }
     }
 
     suspend fun resolveProgressOnChapterOpen(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
         libraryId: Int,
         totalPages: Int,
     ) {
-        val local = readingProgressDao.getByChapterId(chapterId)
+        val local = readingProgressDao.getByChapterId(serverId, chapterId)
         if (local != null && local.isDirty) {
-            val flushResult = flushDirtyProgress()
-            val refreshedLocal = readingProgressDao.getByChapterId(chapterId) ?: local
-            val server = runCatching { remoteDataSource.getProgress(chapterId) }.getOrNull()
+            val flushResult = flushDirtyProgress(serverId)
+            val refreshedLocal = readingProgressDao.getByChapterId(serverId, chapterId) ?: local
+            val server = runCatching { remoteDataSource.getProgress(serverId, chapterId) }.getOrNull()
             if (flushResult.isSuccess && !refreshedLocal.isDirty) {
                 if (server != null) {
                     val serverModifiedMs = parseKavitaIsoEpochMs(server.lastModifiedUtc)
                     if (serverModifiedMs > refreshedLocal.updatedAtEpochMs) {
                         upsertServerProgress(
+                            serverId = serverId,
                             server = server,
                             chapterId = chapterId,
                             seriesId = seriesId,
@@ -153,6 +172,7 @@ class ProgressSyncEngine(
                 val serverModifiedMs = parseKavitaIsoEpochMs(server.lastModifiedUtc)
                 if (serverModifiedMs > local.updatedAtEpochMs) {
                     upsertServerProgress(
+                        serverId = serverId,
                         server = server,
                         chapterId = chapterId,
                         seriesId = seriesId,
@@ -166,9 +186,10 @@ class ProgressSyncEngine(
             return
         }
 
-        val server = runCatching { remoteDataSource.getProgress(chapterId) }.getOrNull() ?: return
+        val server = runCatching { remoteDataSource.getProgress(serverId, chapterId) }.getOrNull() ?: return
         val serverModifiedMs = parseKavitaIsoEpochMs(server.lastModifiedUtc)
         upsertServerProgress(
+            serverId = serverId,
             server = server,
             chapterId = chapterId,
             seriesId = seriesId,
@@ -180,6 +201,7 @@ class ProgressSyncEngine(
     }
 
     private suspend fun upsertServerProgress(
+        serverId: String,
         server: ProgressDto,
         chapterId: Int,
         seriesId: Int,
@@ -192,7 +214,8 @@ class ProgressSyncEngine(
         val completed = totalPages > 0 && pageNum >= totalPages - 1
         readingProgressDao.upsert(
             ReadingProgressEntity(
-                id = ReadingProgressEntity.kavitaKey(chapterId),
+                id = ReadingProgressEntity.kavitaKey(serverId, chapterId),
+                serverId = serverId,
                 chapterId = chapterId,
                 seriesId = server.seriesId.takeIf { it > 0 } ?: seriesId,
                 volumeId = server.volumeId.takeIf { it > 0 } ?: volumeId,
@@ -210,7 +233,9 @@ class ProgressSyncEngine(
     private suspend fun persistLocalKavitaProgress(entity: ReadingProgressEntity) {
         readingProgressDao.upsert(entity)
         val chapterId = entity.chapterId ?: return
+        val serverId = entity.serverId ?: DEFAULT_LEGACY_SERVER_ID
         chapterDao.updatePagesRead(
+            serverId = serverId,
             chapterId = chapterId,
             pagesRead = entity.effectiveKavitaPagesRead(),
             updatedAtEpochMs = entity.updatedAtEpochMs,
@@ -219,8 +244,9 @@ class ProgressSyncEngine(
 
     private suspend fun syncSingleToRemote(entity: ReadingProgressEntity) {
         val chapterId = entity.chapterId ?: return
+        val serverId = entity.serverId ?: DEFAULT_LEGACY_SERVER_ID
         try {
-            remoteDataSource.saveProgress(entity.toProgressDto(chapterId))
+            remoteDataSource.saveProgress(serverId, entity.toProgressDto(chapterId))
             val current = readingProgressDao.getById(entity.id)
             if (current != null && current.updatedAtEpochMs == entity.updatedAtEpochMs) {
                 readingProgressDao.markClean(entity.id)
@@ -250,17 +276,6 @@ class ProgressSyncEngine(
     companion object {
         private const val LOCAL_EPUB_LOCATOR_PREFIX = "epub:v1:"
 
-        /**
-         * Maps our Room `ReadingProgressEntity.locator` to Kavita's `ProgressDto.bookScrollId`.
-         *
-         * Convention:
-         * - Combined EPUB locator `"epub:v1:<spine>:<block>:<char>|<kavitaScrollId>"`:
-         *   Room keeps the full string so local resume has exact block/char precision, while Kavita
-         *   receives only the `<kavitaScrollId>` suffix after `|` (or `null` if blank).
-         * - Local-only EPUB locator `"epub:v1:<spine>:<block>:<char>"` (no `|`):
-         *   Never send our proprietary `epub:v1:...` string to Kavita; send `null`.
-         * - Any other non-blank locator (e.g., raw Kavita XPath / `id(...)`): send as-is.
-         */
         internal fun sanitizeBookScrollIdForKavita(locator: String?): String? {
             if (locator.isNullOrBlank()) return null
             val pipeIndex = locator.indexOf('|')

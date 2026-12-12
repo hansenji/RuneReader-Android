@@ -46,6 +46,7 @@ sealed interface SeriesDetailEvent {
 }
 
 class SeriesDetailViewModel(
+    val serverId: String,
     private val seriesId: Int,
     private val libraryRepository: LibraryRepository,
     private val offlineRepository: OfflineRepository,
@@ -88,13 +89,15 @@ class SeriesDetailViewModel(
     }
 
     val uiState: StateFlow<SeriesDetailUiState> = combine(
-        libraryRepository.observeSeriesDetail(seriesId),
-        offlineRepository.observeDownloadStates(),
+        libraryRepository.observeSeriesDetail(serverId, seriesId),
+        offlineRepository.observeDownloadStates(serverId),
         offlineRepository.observePinnedChapters(),
         networkMonitor.isOnline,
         statusBundleFlow,
     ) { rawDetail, downloadStates, pinnedChapters, isOnline, controls ->
-        val pinnedByChapter = pinnedChapters.associateBy { it.chapterId }
+        val pinnedByChapter = pinnedChapters
+            .filter { it.serverId == serverId }
+            .associateBy { it.chapterId }
         val mergedDetail = rawDetail?.let { mergeDownloads(it, downloadStates, pinnedByChapter) }
         val resolvedTab = controls.selectedTab ?: mergedDetail?.let { defaultTabFor(it) } ?: SeriesDetailTab.VOLUMES
         SeriesDetailUiState(
@@ -133,40 +136,41 @@ class SeriesDetailViewModel(
         val current = uiState.value.detail?.series ?: return
         val newValue = !current.isWantToRead
         viewModelScope.launch {
-            libraryRepository.setWantToRead(seriesId, newValue)
+            libraryRepository.setWantToRead(serverId, seriesId, newValue)
                 .onFailure { _events.emit(SeriesDetailEvent.ActionFailed) }
         }
     }
 
     fun downloadSeries() {
         viewModelScope.launch {
-            offlineRepository.pinSeries(seriesId)
+            offlineRepository.pinSeries(serverId, seriesId)
                 .onFailure { _events.emit(SeriesDetailEvent.ActionFailed) }
         }
     }
 
     fun removeSeriesDownload() {
         viewModelScope.launch {
-            offlineRepository.removeSeriesDownload(seriesId)
+            offlineRepository.removeSeriesDownload(serverId, seriesId)
         }
     }
 
     fun downloadVolume(volumeId: Int) {
         viewModelScope.launch {
-            offlineRepository.pinVolume(volumeId = volumeId, seriesId = seriesId)
+            offlineRepository.pinVolume(serverId = serverId, volumeId = volumeId, seriesId = seriesId)
                 .onFailure { _events.emit(SeriesDetailEvent.ActionFailed) }
         }
     }
 
     fun removeVolumeDownload(volumeId: Int) {
         viewModelScope.launch {
-            offlineRepository.removeVolumeDownload(volumeId)
+            offlineRepository.removeVolumeDownload(serverId, volumeId)
         }
     }
 
     fun downloadChapter(chapterId: Int, volumeId: Int) {
         viewModelScope.launch {
             offlineRepository.pinChapter(
+                serverId = serverId,
                 chapterId = chapterId,
                 seriesId = seriesId,
                 volumeId = volumeId,
@@ -176,13 +180,13 @@ class SeriesDetailViewModel(
 
     fun removeChapterDownload(chapterId: Int) {
         viewModelScope.launch {
-            offlineRepository.removeChapterDownload(chapterId)
+            offlineRepository.removeChapterDownload(serverId, chapterId)
         }
     }
 
     fun cancelChapterDownload(chapterId: Int) {
         viewModelScope.launch {
-            offlineRepository.cancelDownload(chapterId)
+            offlineRepository.cancelDownload(serverId, chapterId)
         }
     }
 
@@ -194,7 +198,7 @@ class SeriesDetailViewModel(
 
     fun markSeriesRead(read: Boolean) {
         viewModelScope.launch {
-            libraryRepository.markSeriesRead(seriesId, read)
+            libraryRepository.markSeriesRead(serverId, seriesId, read)
                 .onSuccess { loadDetail(isRefresh = true) }
                 .onFailure { _events.emit(SeriesDetailEvent.ActionFailed) }
         }
@@ -202,7 +206,7 @@ class SeriesDetailViewModel(
 
     fun markVolumeRead(volumeId: Int, read: Boolean) {
         viewModelScope.launch {
-            libraryRepository.markVolumeRead(seriesId, volumeId, read)
+            libraryRepository.markVolumeRead(serverId, seriesId, volumeId, read)
                 .onSuccess { loadDetail(isRefresh = true) }
                 .onFailure { _events.emit(SeriesDetailEvent.ActionFailed) }
         }
@@ -210,7 +214,7 @@ class SeriesDetailViewModel(
 
     fun markChapterRead(volumeId: Int, chapterId: Int, read: Boolean) {
         viewModelScope.launch {
-            libraryRepository.markChapterRead(seriesId, volumeId, chapterId, read)
+            libraryRepository.markChapterRead(serverId, seriesId, volumeId, chapterId, read)
                 .onSuccess { loadDetail(isRefresh = true) }
                 .onFailure { _events.emit(SeriesDetailEvent.ActionFailed) }
         }
@@ -218,7 +222,7 @@ class SeriesDetailViewModel(
 
     fun resetProgress(volumeId: Int? = null, chapterId: Int? = null) {
         viewModelScope.launch {
-            libraryRepository.resetProgress(seriesId, volumeId, chapterId)
+            libraryRepository.resetProgress(serverId, seriesId, volumeId, chapterId)
                 .onSuccess { loadDetail(isRefresh = true) }
                 .onFailure { _events.emit(SeriesDetailEvent.ActionFailed) }
         }
@@ -233,7 +237,7 @@ class SeriesDetailViewModel(
             }
             hasErrorFlow.value = false
             try {
-                libraryRepository.getSeriesDetail(seriesId)
+                libraryRepository.getSeriesDetail(serverId, seriesId)
                     .onSuccess {
                         hasErrorFlow.value = false
                     }

@@ -108,7 +108,7 @@ val RuneReaderSavedStateConfiguration = SavedStateConfiguration {
 @Composable
 fun RuneReaderAppShell(
     authState: AuthState,
-    sessionExpiredEvents: Flow<Unit> = emptyFlow(),
+    sessionExpiredEvents: Flow<String> = emptyFlow(),
     navEvents: Flow<AppNavEvent> = emptyFlow(),
     initialRouteOverride: NavKey? = null,
 ) {
@@ -133,9 +133,13 @@ fun RuneReaderAppShell(
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(sessionExpiredEvents) {
-        sessionExpiredEvents.collect {
-            if (backStack.lastOrNull() !is LoginRoute) {
-                backStack.add(LoginRoute(isReauth = true))
+        sessionExpiredEvents.collect { expiredServerId ->
+            val currentAuth = authState
+            val shouldInterrupt = currentAuth !is AuthState.Authenticated ||
+                currentAuth.profiles.size <= 1 ||
+                currentAuth.activeServerId == expiredServerId
+            if (shouldInterrupt && backStack.lastOrNull() !is LoginRoute) {
+                backStack.add(LoginRoute(isReauth = true, reauthServerId = expiredServerId))
             }
         }
     }
@@ -228,8 +232,8 @@ fun RuneReaderNavHost(
                 ),
                 entryProvider = entryProvider {
                     loginEntries(
-                        onLoginSuccess = { isReauth ->
-                            if (isReauth && backStack.size > 1) {
+                        onLoginSuccess = { shouldPop ->
+                            if (shouldPop && backStack.size > 1) {
                                 backStack.removeLastOrNull()
                             } else {
                                 backStack.clear()
@@ -247,27 +251,28 @@ fun RuneReaderNavHost(
                         },
                     )
                     homeEntries(
-                        onOpenSeries = { seriesId ->
-                            backStack.add(SeriesDetailRoute(seriesId))
+                        onOpenSeries = { serverId, seriesId ->
+                            backStack.add(SeriesDetailRoute(seriesId = seriesId, serverId = serverId))
                         },
-                        onOpenChapter = { chapterId, seriesId, volumeId, libraryId ->
+                        onOpenChapter = { serverId, chapterId, seriesId, volumeId, libraryId ->
                             backStack.add(
                                 ReaderRoute.KavitaChapter(
                                     chapterId = chapterId,
                                     seriesId = seriesId,
                                     volumeId = volumeId,
                                     libraryId = libraryId,
+                                    serverId = serverId,
                                 ),
                             )
                         },
                         onOpenLocalComic = { localComicId ->
                             backStack.add(ReaderRoute.LocalComic(localComicId))
                         },
-                        onOpenCollection = { collectionId, title ->
-                            backStack.add(CollectionDetailRoute(collectionId, title))
+                        onOpenCollection = { serverId, collectionId, title ->
+                            backStack.add(CollectionDetailRoute(collectionId = collectionId, title = title, serverId = serverId))
                         },
-                        onOpenReadingList = { readingListId, title ->
-                            backStack.add(ReadingListDetailRoute(readingListId, title))
+                        onOpenReadingList = { serverId, readingListId, title ->
+                            backStack.add(ReadingListDetailRoute(readingListId = readingListId, title = title, serverId = serverId))
                         },
                         onOpenSettings = {
                             backStack.clear()
@@ -275,16 +280,17 @@ fun RuneReaderNavHost(
                         },
                     )
                     libraryEntries(
-                        onOpenSeries = { seriesId ->
-                            backStack.add(SeriesDetailRoute(seriesId))
+                        onOpenSeries = { serverId, seriesId ->
+                            backStack.add(SeriesDetailRoute(seriesId = seriesId, serverId = serverId))
                         },
-                        onOpenChapter = { chapterId, seriesId, volumeId, libraryId ->
+                        onOpenChapter = { serverId, chapterId, seriesId, volumeId, libraryId ->
                             backStack.add(
                                 ReaderRoute.KavitaChapter(
                                     chapterId = chapterId,
                                     seriesId = seriesId,
                                     volumeId = volumeId,
                                     libraryId = libraryId,
+                                    serverId = serverId,
                                 ),
                             )
                         },
@@ -299,6 +305,9 @@ fun RuneReaderNavHost(
                         onOpenSettings = {
                             backStack.clear()
                             backStack.add(SettingsRoute)
+                        },
+                        onAddServer = {
+                            backStack.add(LoginRoute(isReauth = false, isAddingServer = true))
                         },
                     )
                     readerEntries(
@@ -315,8 +324,14 @@ fun RuneReaderNavHost(
                         },
                     )
                     settingsEntries(
-                        onOpenLogin = { isReauth ->
-                            backStack.add(LoginRoute(isReauth = isReauth))
+                        onOpenLogin = { isReauth, reauthServerId, isAddingServer ->
+                            backStack.add(
+                                LoginRoute(
+                                    isReauth = isReauth,
+                                    reauthServerId = reauthServerId,
+                                    isAddingServer = isAddingServer,
+                                ),
+                            )
                         },
                     )
                 },

@@ -239,7 +239,7 @@ class AcceptanceIntegrationTest {
         }
 
         val fakeRemote = mockk<KavitaRemoteDataSource> {
-            coEvery { getChapterInfo(chapterId, any()) } coAnswers {
+            coEvery { getChapterInfo("default", chapterId, any()) } coAnswers {
                 if (!fakeNetworkMonitor.isOnline.value) throw IOException("Network offline")
                 ChapterInfoDto(
                     chapterNumber = "1",
@@ -261,20 +261,20 @@ class AcceptanceIntegrationTest {
                     },
                 )
             }
-            coEvery { getNextChapter(any(), any(), any()) } coAnswers {
+            coEvery { getNextChapter("default", any(), any(), any()) } coAnswers {
                 if (!fakeNetworkMonitor.isOnline.value) throw IOException("Network offline")
                 -1
             }
-            coEvery { getPrevChapter(any(), any(), any()) } coAnswers {
+            coEvery { getPrevChapter("default", any(), any(), any()) } coAnswers {
                 if (!fakeNetworkMonitor.isOnline.value) throw IOException("Network offline")
                 -1
             }
-            coEvery { getReaderImage(chapterId, any()) } coAnswers {
+            coEvery { getReaderImage("default", chapterId, any()) } coAnswers {
                 if (!fakeNetworkMonitor.isOnline.value) throw IOException("Network offline")
-                val page = secondArg<Int>()
+                val page = arg<Int>(2)
                 pageBytesByIndex[page] ?: error("Missing fake page $page")
             }
-            coEvery { getProgress(chapterId) } coAnswers {
+            coEvery { getProgress("default", chapterId) } coAnswers {
                 if (!fakeNetworkMonitor.isOnline.value) throw IOException("Network offline")
                 savedRemoteProgress.lastOrNull() ?: ProgressDto(
                     chapterId = chapterId,
@@ -284,9 +284,9 @@ class AcceptanceIntegrationTest {
                     libraryId = libraryId,
                 )
             }
-            coEvery { saveProgress(any()) } coAnswers {
+            coEvery { saveProgress("default", any()) } coAnswers {
                 if (!fakeNetworkMonitor.isOnline.value) throw IOException("Network offline")
-                savedRemoteProgress.add(firstArg())
+                savedRemoteProgress.add(arg(1))
             }
         }
 
@@ -304,6 +304,7 @@ class AcceptanceIntegrationTest {
 
         // 1. Load chapter while online
         val loadResult = readerRepository.loadKavitaChapter(
+            serverId = "default",
             chapterId = chapterId,
             seriesId = seriesId,
             volumeId = volumeId,
@@ -317,13 +318,13 @@ class AcceptanceIntegrationTest {
         offlineRepository.startPrefetch(onlineInfo, currentPage = 0)
         val deadlineMs = System.currentTimeMillis() + 10_000L
         while (System.currentTimeMillis() < deadlineMs) {
-            val cached = offlineCacheDao.getPagesForChapter(chapterId)
+            val cached = offlineCacheDao.getPagesForChapter("default", chapterId)
             if (cached.size == totalPages && cached.all { File(it.filePath).exists() }) {
                 break
             }
             delay(50L)
         }
-        val prefetchedPages = offlineCacheDao.getPagesForChapter(chapterId)
+        val prefetchedPages = offlineCacheDao.getPagesForChapter("default", chapterId)
         assertEquals("Expected all $totalPages pages prefetched", totalPages, prefetchedPages.size)
         assertTrue(prefetchedPages.all { File(it.filePath).exists() && !it.isPinned })
 
@@ -331,6 +332,7 @@ class AcceptanceIntegrationTest {
         fakeNetworkMonitor.setOnline(false)
 
         val offlineReopen = readerRepository.loadKavitaChapter(
+            serverId = "default",
             chapterId = chapterId,
             seriesId = seriesId,
             volumeId = volumeId,
@@ -352,7 +354,8 @@ class AcceptanceIntegrationTest {
         val targetPage = 3
         readerRepository.saveProgress(
             ReadingProgress(
-                id = ReadingProgressEntity.kavitaKey(chapterId),
+                id = ReadingProgressEntity.kavitaKey("default", chapterId),
+                serverId = "default",
                 chapterId = chapterId,
                 seriesId = seriesId,
                 volumeId = volumeId,
@@ -364,7 +367,7 @@ class AcceptanceIntegrationTest {
             immediate = true,
         )
 
-        val dirtyRow = readingProgressDao.getByChapterId(chapterId)
+        val dirtyRow = readingProgressDao.getByChapterId("default", chapterId)
         assertNotNull(dirtyRow)
         assertEquals(targetPage, dirtyRow!!.pageNum)
         assertTrue("Expected isDirty = true while offline", dirtyRow.isDirty)
@@ -379,7 +382,7 @@ class AcceptanceIntegrationTest {
         assertEquals(chapterId, savedRemoteProgress.first().chapterId)
         assertEquals(targetPage, savedRemoteProgress.first().pageNum)
 
-        val syncedRow = readingProgressDao.getByChapterId(chapterId)
+        val syncedRow = readingProgressDao.getByChapterId("default", chapterId)
         assertNotNull(syncedRow)
         assertFalse("Expected isDirty = false after flush", syncedRow!!.isDirty)
         assertEquals(targetPage, syncedRow.pageNum)
@@ -410,18 +413,19 @@ class AcceptanceIntegrationTest {
 
         val loginResult = authRepository.login(url, username, password)
         assertTrue("Kavita login failed", loginResult.isSuccess)
+        val serverId = (authRepository.authState.value as dev.vikingsen.runereader.core.model.AuthState.Authenticated).activeServerId
 
-        val librariesResult = libraryRepository.refreshLibraries()
+        val librariesResult = libraryRepository.refreshLibraries(serverId)
         assertTrue("Libraries fetch failed", librariesResult.isSuccess)
         assertTrue("Expected at least one library", librariesResult.getOrThrow().isNotEmpty())
 
-        val seriesPage = remoteDataSource.getSeriesAllV2(pageNumber = 1, pageSize = 20)
+        val seriesPage = remoteDataSource.getSeriesAllV2(serverId, pageNumber = 1, pageSize = 20)
         val comicSeries = seriesPage.items.firstOrNull {
             ContentFormat.fromKavitaInt(it.format).isComicReadable
         }
         assertNotNull("Expected at least one comic-readable series", comicSeries)
 
-        val detailResult = libraryRepository.getSeriesDetail(comicSeries!!.id)
+        val detailResult = libraryRepository.getSeriesDetail(serverId, comicSeries!!.id)
         assertTrue("Series detail fetch failed", detailResult.isSuccess)
         val detail = detailResult.getOrThrow()
         val firstChapter = detail.volumes.flatMap { it.chapters }.firstOrNull()
@@ -429,13 +433,13 @@ class AcceptanceIntegrationTest {
             ?: detail.specials.firstOrNull()
         assertNotNull("Expected at least one chapter", firstChapter)
 
-        val chapterInfo = remoteDataSource.getChapterInfo(firstChapter!!.id, includeDimensions = true)
+        val chapterInfo = remoteDataSource.getChapterInfo(serverId, firstChapter!!.id, includeDimensions = true)
         assertTrue("Expected chapter pages > 0", chapterInfo.pages > 0)
 
-        val pageBytes = remoteDataSource.getReaderImage(firstChapter.id, 0)
+        val pageBytes = remoteDataSource.getReaderImage(serverId, firstChapter.id, 0)
         assertTrue("Expected non-empty page image bytes", pageBytes.isNotEmpty())
 
-        val progress = remoteDataSource.getProgress(firstChapter.id)
+        val progress = remoteDataSource.getProgress(serverId, firstChapter.id)
         assertTrue("Expected non-negative progress pageNum", progress.pageNum >= 0)
     }
 

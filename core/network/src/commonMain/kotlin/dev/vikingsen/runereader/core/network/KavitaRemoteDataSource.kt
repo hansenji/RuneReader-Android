@@ -29,6 +29,7 @@ import dev.vikingsen.runereader.core.preferences.TokenStorage
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -149,20 +150,22 @@ class KavitaRemoteDataSource(
         return requireSuccessBody(response)
     }
 
-    suspend fun getLibraries(): List<LibraryDto> {
-        val base = requireAuthenticatedBaseUrl()
-        val response = httpClient.get("$base/api/Library/libraries")
+    suspend fun getLibraries(serverId: String): List<LibraryDto> {
+        val base = requireAuthenticatedBaseUrl(serverId)
+        val response = httpClient.get("$base/api/Library/libraries") { forServer(serverId) }
         return requireSuccessBody(response)
     }
 
     suspend fun getSeriesAllV2(
+        serverId: String,
         pageNumber: Int = 1,
         pageSize: Int = 20,
         context: Int? = null,
         filter: FilterV2Dto = FilterV2Dto(),
     ): PagedSeriesResponse {
-        val base = requireAuthenticatedBaseUrl()
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.post("$base/api/Series/all-v2") {
+            forServer(serverId)
             parameter("pageNumber", pageNumber)
             parameter("pageSize", pageSize)
             if (context != null) {
@@ -183,12 +186,14 @@ class KavitaRemoteDataSource(
     }
 
     suspend fun getOnDeck(
+        serverId: String,
         libraryId: Int = 0,
         pageNumber: Int = 1,
         pageSize: Int = 20,
     ): List<SeriesDto> {
-        val base = requireAuthenticatedBaseUrl()
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.post("$base/api/Series/on-deck") {
+            forServer(serverId)
             parameter("libraryId", libraryId)
             parameter("pageNumber", pageNumber)
             parameter("pageSize", pageSize)
@@ -197,11 +202,13 @@ class KavitaRemoteDataSource(
     }
 
     suspend fun getRecentlyUpdatedSeries(
+        serverId: String,
         pageNumber: Int = 1,
         pageSize: Int = 20,
     ): List<SeriesDto> {
-        val base = requireAuthenticatedBaseUrl()
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.post("$base/api/Series/recently-updated-series") {
+            forServer(serverId)
             parameter("pageNumber", pageNumber)
             parameter("pageSize", pageSize)
         }
@@ -219,13 +226,15 @@ class KavitaRemoteDataSource(
     }
 
     suspend fun getRecentlyAddedSeries(
+        serverId: String,
         libraryId: Int = 0,
         pageNumber: Int = 1,
         pageSize: Int = 20,
         filter: FilterV2Dto = FilterV2Dto(),
     ): List<SeriesDto> {
-        val base = requireAuthenticatedBaseUrl()
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.post("$base/api/Series/recently-added-v2") {
+            forServer(serverId)
             parameter("libraryId", libraryId)
             parameter("pageNumber", pageNumber)
             parameter("pageSize", pageSize)
@@ -236,12 +245,14 @@ class KavitaRemoteDataSource(
     }
 
     suspend fun getWantToRead(
+        serverId: String,
         pageNumber: Int = 1,
         pageSize: Int = 20,
         filter: FilterV2Dto = FilterV2Dto(),
     ): List<SeriesDto> {
-        val base = requireAuthenticatedBaseUrl()
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.post("$base/api/want-to-read/v2") {
+            forServer(serverId)
             parameter("pageNumber", pageNumber)
             parameter("pageSize", pageSize)
             contentType(ContentType.Application.Json)
@@ -250,68 +261,76 @@ class KavitaRemoteDataSource(
         return requireSuccessBody(response)
     }
 
-    suspend fun addWantToRead(seriesIds: List<Int>) {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun addWantToRead(serverId: String, seriesIds: List<Int>) {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.post("$base/api/want-to-read/add-series") {
+            forServer(serverId)
             contentType(ContentType.Application.Json)
             setBody(WantToReadRequest(seriesIds = seriesIds))
         }
         ensureSuccess(response)
     }
 
-    suspend fun removeWantToRead(seriesIds: List<Int>) {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun removeWantToRead(serverId: String, seriesIds: List<Int>) {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.post("$base/api/want-to-read/remove-series") {
+            forServer(serverId)
             contentType(ContentType.Application.Json)
             setBody(WantToReadRequest(seriesIds = seriesIds))
         }
         ensureSuccess(response)
     }
 
-    suspend fun getSeries(seriesId: Int): SeriesDto {
-        val base = requireAuthenticatedBaseUrl()
-        val response = httpClient.get("$base/api/Series/$seriesId")
+    suspend fun getSeries(serverId: String, seriesId: Int): SeriesDto {
+        val base = requireAuthenticatedBaseUrl(serverId)
+        val response = httpClient.get("$base/api/Series/$seriesId") { forServer(serverId) }
         return requireSuccessBody(response)
     }
 
-    suspend fun getVolumes(seriesId: Int): List<VolumeDto> {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun getVolumes(serverId: String, seriesId: Int): List<VolumeDto> {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.get("$base/api/Series/volumes") {
+            forServer(serverId)
             parameter("seriesId", seriesId)
         }
         return requireSuccessBody(response)
     }
 
-    suspend fun getSeriesDetail(seriesId: Int): SeriesDetailDto {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun getSeriesDetail(serverId: String, seriesId: Int): SeriesDetailDto {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.get("$base/api/Series/series-detail") {
+            forServer(serverId)
             parameter("seriesId", seriesId)
         }
         return requireSuccessBody(response)
     }
 
-    suspend fun getSeriesMetadata(seriesId: Int): SeriesMetadataDto {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun getSeriesMetadata(serverId: String, seriesId: Int): SeriesMetadataDto {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.get("$base/api/Series/metadata") {
+            forServer(serverId)
             parameter("seriesId", seriesId)
         }
         return requireSuccessBody(response)
     }
 
-    suspend fun getCollections(ownedOnly: Boolean = false): List<AppUserCollectionDto> {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun getCollections(serverId: String, ownedOnly: Boolean = false): List<AppUserCollectionDto> {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.get("$base/api/Collection") {
+            forServer(serverId)
             parameter("ownedOnly", ownedOnly)
         }
         return requireSuccessBody(response)
     }
 
     suspend fun getCollectionsForSeries(
+        serverId: String,
         seriesId: Int,
         ownedOnly: Boolean = false,
     ): List<AppUserCollectionDto> {
-        val base = requireAuthenticatedBaseUrl()
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.get("$base/api/Collection/all-series") {
+            forServer(serverId)
             parameter("seriesId", seriesId)
             parameter("ownedOnly", ownedOnly)
         }
@@ -319,11 +338,13 @@ class KavitaRemoteDataSource(
     }
 
     suspend fun getReadingLists(
+        serverId: String,
         includePromoted: Boolean = true,
         sortByOverall: Boolean = false,
     ): List<ReadingListDto> {
-        val base = requireAuthenticatedBaseUrl()
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.post("$base/api/ReadingList/lists") {
+            forServer(serverId)
             parameter("includePromoted", includePromoted)
             parameter("sortByOverall", sortByOverall)
             contentType(ContentType.Application.Json)
@@ -332,41 +353,48 @@ class KavitaRemoteDataSource(
         return requireSuccessBody(response)
     }
 
-    suspend fun getReadingListItems(readingListId: Int): List<ReadingListItemDto> {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun getReadingListItems(serverId: String, readingListId: Int): List<ReadingListItemDto> {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.get("$base/api/ReadingList/items") {
+            forServer(serverId)
             parameter("readingListId", readingListId)
         }
         return requireSuccessBody(response)
     }
 
     suspend fun getChapterInfo(
+        serverId: String,
         chapterId: Int,
         includeDimensions: Boolean = true,
     ): ChapterInfoDto {
-        val base = requireAuthenticatedBaseUrl()
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.get("$base/api/Reader/chapter-info") {
+            forServer(serverId)
             parameter("chapterId", chapterId)
             parameter("includeDimensions", includeDimensions)
         }
         return requireSuccessBody(response)
     }
 
-    suspend fun getContinuePoint(seriesId: Int): ChapterDto {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun getContinuePoint(serverId: String, seriesId: Int): ChapterDto {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.get("$base/api/Reader/continue-point") {
+            forServer(serverId)
             parameter("seriesId", seriesId)
         }
         return requireSuccessBody(response)
     }
 
     suspend fun getReadingProfile(
+        serverId: String,
         libraryId: Int,
         seriesId: Int,
     ): ReadingProfileDto? {
         if (libraryId <= 0 || seriesId <= 0) return null
-        val base = requireAuthenticatedBaseUrl()
-        val response = httpClient.get("$base/api/reading-profile/$libraryId/$seriesId")
+        val base = requireAuthenticatedBaseUrl(serverId)
+        val response = httpClient.get("$base/api/reading-profile/$libraryId/$seriesId") {
+            forServer(serverId)
+        }
         if (response.status == HttpStatusCode.NotFound || response.status == HttpStatusCode.NoContent) {
             return null
         }
@@ -377,11 +405,13 @@ class KavitaRemoteDataSource(
     }
 
     suspend fun getReaderImage(
+        serverId: String,
         chapterId: Int,
         page: Int,
     ): ByteArray {
-        val (base, apiKey) = requireAuthenticatedBaseUrlAndApiKey()
+        val (base, apiKey) = requireAuthenticatedBaseUrlAndApiKey(serverId)
         val response = httpClient.get("$base/api/Reader/image") {
+            forServer(serverId)
             parameter("chapterId", chapterId)
             parameter("page", page)
             if (!apiKey.isNullOrBlank()) {
@@ -394,11 +424,13 @@ class KavitaRemoteDataSource(
     }
 
     suspend fun getReaderThumbnail(
+        serverId: String,
         chapterId: Int,
         page: Int,
     ): ByteArray {
-        val (base, apiKey) = requireAuthenticatedBaseUrlAndApiKey()
+        val (base, apiKey) = requireAuthenticatedBaseUrlAndApiKey(serverId)
         val response = httpClient.get("$base/api/Reader/thumbnail") {
+            forServer(serverId)
             parameter("chapterId", chapterId)
             parameter("page", page)
             if (!apiKey.isNullOrBlank()) {
@@ -411,22 +443,26 @@ class KavitaRemoteDataSource(
     }
 
     suspend fun downloadChapterArchive(
+        serverId: String,
         chapterId: Int,
         onChunk: suspend (bytes: ByteArray, length: Int) -> Unit,
     ): Long = downloadChapterArchive(
+        serverId = serverId,
         chapterId = chapterId,
         onContentLength = {},
         onChunk = onChunk,
     )
 
     suspend fun downloadChapterArchive(
+        serverId: String,
         chapterId: Int,
         onContentLength: (Long?) -> Unit,
         onChunk: suspend (bytes: ByteArray, length: Int) -> Unit,
     ): Long {
-        val base = requireAuthenticatedBaseUrl()
+        val base = requireAuthenticatedBaseUrl(serverId)
         var totalBytes = 0L
         httpClient.prepareGet("$base/api/Download/chapter") {
+            forServer(serverId)
             parameter("chapterId", chapterId)
             headers.remove(HttpHeaders.Accept)
             header(HttpHeaders.Accept, "*/*")
@@ -453,13 +489,15 @@ class KavitaRemoteDataSource(
     }
 
     suspend fun downloadChapterPdf(
+        serverId: String,
         chapterId: Int,
         onContentLength: (Long?) -> Unit = {},
         onChunk: suspend (bytes: ByteArray, length: Int) -> Unit,
     ): Long {
-        val (base, apiKey) = requireAuthenticatedBaseUrlAndApiKey()
+        val (base, apiKey) = requireAuthenticatedBaseUrlAndApiKey(serverId)
         var totalBytes = 0L
         httpClient.prepareGet("$base/api/Reader/pdf") {
+            forServer(serverId)
             parameter("chapterId", chapterId)
             if (!apiKey.isNullOrBlank()) {
                 parameter("apiKey", apiKey)
@@ -489,12 +527,14 @@ class KavitaRemoteDataSource(
     }
 
     suspend fun getNextChapter(
+        serverId: String,
         seriesId: Int,
         volumeId: Int,
         currentChapterId: Int,
     ): Int {
-        val base = requireAuthenticatedBaseUrl()
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.get("$base/api/Reader/next-chapter") {
+            forServer(serverId)
             parameter("seriesId", seriesId)
             parameter("volumeId", volumeId)
             parameter("currentChapterId", currentChapterId)
@@ -504,12 +544,14 @@ class KavitaRemoteDataSource(
     }
 
     suspend fun getPrevChapter(
+        serverId: String,
         seriesId: Int,
         volumeId: Int,
         currentChapterId: Int,
     ): Int {
-        val base = requireAuthenticatedBaseUrl()
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.get("$base/api/Reader/prev-chapter") {
+            forServer(serverId)
             parameter("seriesId", seriesId)
             parameter("volumeId", volumeId)
             parameter("currentChapterId", currentChapterId)
@@ -518,9 +560,10 @@ class KavitaRemoteDataSource(
         return response.bodyAsText().trim().toIntOrNull() ?: -1
     }
 
-    suspend fun getProgress(chapterId: Int): ProgressDto {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun getProgress(serverId: String, chapterId: Int): ProgressDto {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.get("$base/api/Reader/get-progress") {
+            forServer(serverId)
             parameter("chapterId", chapterId)
         }
         if (response.status == HttpStatusCode.NoContent) {
@@ -535,60 +578,69 @@ class KavitaRemoteDataSource(
         }
     }
 
-    suspend fun saveProgress(progress: ProgressDto) {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun saveProgress(serverId: String, progress: ProgressDto) {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.post("$base/api/Reader/progress") {
+            forServer(serverId)
             contentType(ContentType.Application.Json)
             setBody(progress)
         }
         ensureSuccess(response)
     }
 
-    suspend fun markSeriesRead(seriesId: Int) {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun markSeriesRead(serverId: String, seriesId: Int) {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.post("$base/api/Reader/mark-read") {
+            forServer(serverId)
             contentType(ContentType.Application.Json)
             setBody(MarkReadDto(seriesId = seriesId))
         }
         ensureSuccess(response)
     }
 
-    suspend fun markSeriesUnread(seriesId: Int) {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun markSeriesUnread(serverId: String, seriesId: Int) {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.post("$base/api/Reader/mark-unread") {
+            forServer(serverId)
             contentType(ContentType.Application.Json)
             setBody(MarkReadDto(seriesId = seriesId))
         }
         ensureSuccess(response)
     }
 
-    suspend fun markMultipleRead(request: MarkMultipleDto) {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun markMultipleRead(serverId: String, request: MarkMultipleDto) {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.post("$base/api/Reader/mark-multiple-read") {
+            forServer(serverId)
             contentType(ContentType.Application.Json)
             setBody(request)
         }
         ensureSuccess(response)
     }
 
-    suspend fun markMultipleUnread(request: MarkMultipleDto) {
-        val base = requireAuthenticatedBaseUrl()
+    suspend fun markMultipleUnread(serverId: String, request: MarkMultipleDto) {
+        val base = requireAuthenticatedBaseUrl(serverId)
         val response = httpClient.post("$base/api/Reader/mark-multiple-unread") {
+            forServer(serverId)
             contentType(ContentType.Application.Json)
             setBody(request)
         }
         ensureSuccess(response)
     }
 
-    private suspend fun requireAuthenticatedBaseUrl(): String =
-        requireAuthenticatedBaseUrlAndApiKey().first
+    private fun HttpRequestBuilder.forServer(serverId: String) {
+        attributes.put(KavitaServerIdAttribute, serverId)
+    }
 
-    private suspend fun requireAuthenticatedBaseUrlAndApiKey(): Pair<String, String?> {
-        val baseUrl = preferencesManager.getServerUrl()?.trimEnd('/')
+    private suspend fun requireAuthenticatedBaseUrl(serverId: String): String =
+        requireAuthenticatedBaseUrlAndApiKey(serverId).first
+
+    private suspend fun requireAuthenticatedBaseUrlAndApiKey(serverId: String): Pair<String, String?> {
+        val baseUrl = preferencesManager.getServerUrl(serverId)?.trimEnd('/')
         if (baseUrl.isNullOrBlank()) {
             throw MissingServerUrlException()
         }
-        val tokens = tokenStorage.getTokens()
+        val tokens = tokenStorage.getTokens(serverId)
         if (tokens.accessToken.isNullOrBlank()) {
             throw UnauthenticatedException()
         }

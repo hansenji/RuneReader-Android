@@ -3,24 +3,26 @@ package dev.vikingsen.runereader.core.database.entity
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
-import androidx.room.PrimaryKey
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 
 @Entity(
     tableName = "volumes",
+    primaryKeys = ["serverId", "id"],
     foreignKeys = [
         ForeignKey(
             entity = SeriesEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["seriesId"],
+            parentColumns = ["serverId", "id"],
+            childColumns = ["serverId", "seriesId"],
             onDelete = ForeignKey.CASCADE,
         ),
     ],
     indices = [
-        Index(value = ["seriesId"]),
+        Index(value = ["serverId", "seriesId"]),
     ],
 )
 data class VolumeEntity(
-    @PrimaryKey val id: Int,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
+    val id: Int,
     val seriesId: Int,
     val number: Int,
     val minNumber: Float,

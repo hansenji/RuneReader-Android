@@ -34,7 +34,7 @@ class AppNavViewModel(
             initialValue = AuthState.Loading,
         )
 
-    val sessionExpiredEvents: Flow<Unit> = authRepository.sessionExpiredEvents
+    val sessionExpiredEvents: Flow<String> = authRepository.sessionExpiredEvents
 
     private val _navEvents = Channel<AppNavEvent>(Channel.BUFFERED)
     val navEvents: Flow<AppNavEvent> = _navEvents.receiveAsFlow()

@@ -8,7 +8,7 @@ import okio.Path.Companion.toPath
 
 internal fun PageSource.toCoilModel(): Any = when (this) {
     is PageSource.LocalFile -> filePath.toPath()
-    is PageSource.KavitaStream -> KavitaImage.ReaderPage(chapterId = chapterId, page = pageNumber)
+    is PageSource.KavitaStream -> KavitaImage.ReaderPage(chapterId = chapterId, page = pageNumber, serverId = serverId)
     is PageSource.LocalCbzArchive -> this
     is PageSource.PdfPage -> this
 }
@@ -20,5 +20,5 @@ internal fun resolveScrubberPreviewModel(
 ): Any? = if (chapterInfo.isLocal || chapterInfo.format == ContentFormat.PDF) {
     resolvedPages[pageIndex]?.toCoilModel()
 } else {
-    KavitaImage.ReaderThumbnail(chapterId = chapterInfo.chapterId, page = pageIndex)
+    KavitaImage.ReaderThumbnail(chapterId = chapterInfo.chapterId, page = pageIndex, serverId = chapterInfo.serverId)
 }

@@ -9,23 +9,23 @@ import kotlinx.coroutines.flow.Flow
 interface OfflineRepository {
     fun startPrefetch(chapterInfo: ReaderChapterInfo, currentPage: Int)
 
-    suspend fun pinChapter(chapterId: Int, seriesId: Int, volumeId: Int): Result<Unit>
+    suspend fun pinChapter(serverId: String, chapterId: Int, seriesId: Int, volumeId: Int): Result<Unit>
 
-    suspend fun pinVolume(volumeId: Int, seriesId: Int): Result<Unit>
+    suspend fun pinVolume(serverId: String, volumeId: Int, seriesId: Int): Result<Unit>
 
-    suspend fun pinSeries(seriesId: Int): Result<Unit>
+    suspend fun pinSeries(serverId: String, seriesId: Int): Result<Unit>
 
-    suspend fun removeChapterDownload(chapterId: Int)
+    suspend fun removeChapterDownload(serverId: String, chapterId: Int)
 
-    suspend fun removeVolumeDownload(volumeId: Int)
+    suspend fun removeVolumeDownload(serverId: String, volumeId: Int)
 
-    suspend fun removeSeriesDownload(seriesId: Int)
+    suspend fun removeSeriesDownload(serverId: String, seriesId: Int)
 
-    suspend fun cancelDownload(chapterId: Int)
+    suspend fun cancelDownload(serverId: String, chapterId: Int)
 
     suspend fun reschedulePendingDownloads()
 
-    fun observeDownloadStates(): Flow<Map<Int, DownloadStatus>>
+    fun observeDownloadStates(serverId: String): Flow<Map<Int, DownloadStatus>>
 
     fun observePinnedChapters(): Flow<List<PinnedChapterSummary>>
 

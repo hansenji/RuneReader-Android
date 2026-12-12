@@ -71,6 +71,7 @@ internal fun SeriesComicCard(
     onClick: () -> Unit,
     onQuickLaunch: (() -> Unit)? = null,
     isQuickLaunching: Boolean = false,
+    serverLabel: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val totalPages = series.pages
@@ -100,12 +101,13 @@ internal fun SeriesComicCard(
     ComicCard(
         title = series.name,
         subtitle = subtitle,
-        imageModel = KavitaImage.SeriesCover(series.id),
+        imageModel = KavitaImage.SeriesCover(series.id, series.serverId),
         isCompleted = isCompleted,
         badgeCount = unreadBadgeCount,
         isDownloaded = isDownloaded || series.downloadStatus == DownloadStatus.DOWNLOADED,
         progressFraction = progressFraction,
         formatBadgeText = formatLabel,
+        serverLabel = serverLabel,
         onClick = onClick,
         onQuickLaunch = if (series.format.isComicReadable) onQuickLaunch else null,
         isQuickLaunching = isQuickLaunching,
@@ -151,17 +153,19 @@ internal fun LocalComicCard(
 internal fun CollectionCard(
     collection: Collection,
     onClick: () -> Unit,
+    serverLabel: String? = null,
     modifier: Modifier = Modifier,
 ) {
     ComicCard(
         title = collection.title,
         subtitle = stringResource(Res.string.card_collection_series_count, collection.seriesCount),
-        imageModel = KavitaImage.CollectionCover(collection.id),
+        imageModel = KavitaImage.CollectionCover(collection.id, collection.serverId),
         isCompleted = false,
         badgeCount = collection.seriesCount.takeIf { it > 0 },
         isDownloaded = false,
         progressFraction = null,
         formatBadgeText = null,
+        serverLabel = serverLabel,
         onClick = onClick,
         modifier = modifier,
     )
@@ -171,17 +175,19 @@ internal fun CollectionCard(
 internal fun ReadingListCard(
     readingList: ReadingList,
     onClick: () -> Unit,
+    serverLabel: String? = null,
     modifier: Modifier = Modifier,
 ) {
     ComicCard(
         title = readingList.title,
         subtitle = stringResource(Res.string.card_reading_list_item_count, readingList.itemCount),
-        imageModel = KavitaImage.ReadingListCover(readingList.id),
+        imageModel = KavitaImage.ReadingListCover(readingList.id, readingList.serverId),
         isCompleted = false,
         badgeCount = readingList.itemCount.takeIf { it > 0 },
         isDownloaded = false,
         progressFraction = null,
         formatBadgeText = null,
+        serverLabel = serverLabel,
         onClick = onClick,
         modifier = modifier,
     )
@@ -198,6 +204,7 @@ internal fun ComicCard(
     progressFraction: Float?,
     formatBadgeText: String?,
     onClick: () -> Unit,
+    serverLabel: String? = null,
     onQuickLaunch: (() -> Unit)? = null,
     isQuickLaunching: Boolean = false,
     modifier: Modifier = Modifier,
@@ -386,6 +393,15 @@ internal fun ComicCard(
                     text = subtitle,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!serverLabel.isNullOrBlank()) {
+                Text(
+                    text = serverLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

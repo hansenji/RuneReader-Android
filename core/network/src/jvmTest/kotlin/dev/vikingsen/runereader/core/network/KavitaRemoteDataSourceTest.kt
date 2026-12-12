@@ -1,6 +1,7 @@
 package dev.vikingsen.runereader.core.network
 
 import dev.vikingsen.runereader.core.model.AppPreferences
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import dev.vikingsen.runereader.core.network.dto.FilterStatementDto
 import dev.vikingsen.runereader.core.network.dto.FilterV2Dto
 import dev.vikingsen.runereader.core.network.dto.KavitaFilterConstants
@@ -165,7 +166,7 @@ class KavitaRemoteDataSourceTest {
         ).create(engine = engine, logLevel = LogLevel.NONE)
 
         val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
-        val page = remote.getSeriesAllV2(pageNumber = 2, pageSize = 20, filter = defaultFilter)
+        val page = remote.getSeriesAllV2(serverId = DEFAULT_LEGACY_SERVER_ID, pageNumber = 2, pageSize = 20, filter = defaultFilter)
 
         assertFalse(capturedQueryParams?.containsKey("libraryId") == true)
         assertFalse(capturedQueryParams?.containsKey("context") == true)
@@ -251,14 +252,14 @@ class KavitaRemoteDataSourceTest {
 
         val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
 
-        val info = remote.getChapterInfo(101, includeDimensions = true)
+        val info = remote.getChapterInfo(DEFAULT_LEGACY_SERVER_ID, 101, includeDimensions = true)
         assertEquals("Saga", info.seriesName)
         assertEquals(24, info.pages)
         assertEquals(2, info.pageDimensions?.size)
         assertEquals(true, info.pageDimensions?.get(1)?.isWide)
         assertEquals(mapOf("0" to 0, "2" to 3), info.doublePairs)
 
-        val progress = remote.getProgress(101)
+        val progress = remote.getProgress(DEFAULT_LEGACY_SERVER_ID, 101)
         assertEquals(101, progress.chapterId)
         assertEquals(14, progress.pageNum)
         assertEquals("2026-05-01T12:34:56.789Z", progress.lastModifiedUtc)
@@ -308,12 +309,12 @@ class KavitaRemoteDataSourceTest {
 
         val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
 
-        assertArrayEquals(imageBytes, remote.getReaderImage(101, 0))
-        assertArrayEquals(thumbBytes, remote.getReaderThumbnail(101, 0))
-        assertEquals(102, remote.getNextChapter(5, 10, 101))
-        assertEquals(-1, remote.getPrevChapter(5, 10, 101))
-        remote.saveProgress(ProgressDto(chapterId = 101, pageNum = 5, volumeId = 10, seriesId = 5, libraryId = 1))
-        remote.markMultipleRead(MarkMultipleDto(seriesId = 5, volumeIds = listOf(10)))
+        assertArrayEquals(imageBytes, remote.getReaderImage(DEFAULT_LEGACY_SERVER_ID, 101, 0))
+        assertArrayEquals(thumbBytes, remote.getReaderThumbnail(DEFAULT_LEGACY_SERVER_ID, 101, 0))
+        assertEquals(102, remote.getNextChapter(DEFAULT_LEGACY_SERVER_ID, 5, 10, 101))
+        assertEquals(-1, remote.getPrevChapter(DEFAULT_LEGACY_SERVER_ID, 5, 10, 101))
+        remote.saveProgress(DEFAULT_LEGACY_SERVER_ID, ProgressDto(chapterId = 101, pageNum = 5, volumeId = 10, seriesId = 5, libraryId = 1))
+        remote.markMultipleRead(DEFAULT_LEGACY_SERVER_ID, MarkMultipleDto(seriesId = 5, volumeIds = listOf(10)))
     }
 
     @Test(expected = UnauthenticatedException::class)
@@ -331,7 +332,7 @@ class KavitaRemoteDataSourceTest {
         ).create(engine = engine, logLevel = LogLevel.NONE)
 
         val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
-        remote.getLibraries()
+        remote.getLibraries(DEFAULT_LEGACY_SERVER_ID)
     }
 
     @Test
@@ -446,7 +447,7 @@ class KavitaRemoteDataSourceTest {
         ).create(engine = engine, logLevel = LogLevel.NONE)
 
         val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
-        val result = remote.getRecentlyUpdatedSeries(pageNumber = 1, pageSize = 20)
+        val result = remote.getRecentlyUpdatedSeries(DEFAULT_LEGACY_SERVER_ID, pageNumber = 1, pageSize = 20)
 
         assertEquals(1, result.size)
         val series = result.first()
@@ -495,6 +496,7 @@ class KavitaRemoteDataSourceTest {
         val received = java.io.ByteArrayOutputStream()
         var reportedContentLength: Long? = null
         val total = remote.downloadChapterArchive(
+            serverId = DEFAULT_LEGACY_SERVER_ID,
             chapterId = 123,
             onContentLength = { reportedContentLength = it },
         ) { chunk, length ->
@@ -539,12 +541,12 @@ class KavitaRemoteDataSourceTest {
         ).create(engine = engine, logLevel = LogLevel.NONE)
 
         val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
-        val profile = remote.getReadingProfile(libraryId = 2, seriesId = 42)
+        val profile = remote.getReadingProfile(DEFAULT_LEGACY_SERVER_ID, libraryId = 2, seriesId = 42)
         assertEquals(1, profile?.kind)
         assertEquals(1, profile?.readingDirection)
         assertEquals(0, profile?.readerMode)
 
-        val missing = remote.getReadingProfile(libraryId = 2, seriesId = 99)
+        val missing = remote.getReadingProfile(DEFAULT_LEGACY_SERVER_ID, libraryId = 2, seriesId = 99)
         assertEquals(null, missing)
     }
 
@@ -581,6 +583,7 @@ class KavitaRemoteDataSourceTest {
         var reportedLength: Long? = null
         val collected = java.io.ByteArrayOutputStream()
         val total = remote.downloadChapterPdf(
+            serverId = DEFAULT_LEGACY_SERVER_ID,
             chapterId = 404,
             onContentLength = { reportedLength = it },
             onChunk = { bytes, len -> collected.write(bytes, 0, len) },

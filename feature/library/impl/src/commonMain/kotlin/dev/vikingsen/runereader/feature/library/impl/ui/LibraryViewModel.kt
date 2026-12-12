@@ -7,7 +7,6 @@ import androidx.paging.cachedIn
 import androidx.paging.map
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.DownloadStatus
-import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.ReadStatusFilter
 import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.core.model.SeriesSortField
@@ -60,9 +59,25 @@ class LibraryViewModel(
     private val _events = MutableSharedFlow<LibraryEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<LibraryEvent> = _events.asSharedFlow()
 
-    private val selectedLibraryIdFlow: Flow<Int?> = settingsRepository.observePreferences()
-        .map { it.selectedLibraryId }
+    private val activeServerIdFlow: Flow<String?> = authRepository.authState
+        .map { (it as? AuthState.Authenticated)?.activeServerId }
         .distinctUntilChanged()
+
+    private val librariesFlow: Flow<List<dev.vikingsen.runereader.core.model.Library>> =
+        activeServerIdFlow.flatMapLatest { serverId ->
+            if (serverId == null) flowOf(emptyList()) else libraryRepository.observeLibraries(serverId)
+        }
+
+    private val selectedLibraryIdFlow: Flow<Int?> = combine(
+        activeServerIdFlow,
+        settingsRepository.observePreferences(),
+    ) { activeServerId, prefs ->
+        if (activeServerId != null) {
+            prefs.serverProfiles.firstOrNull { it.id == activeServerId }?.selectedLibraryId
+        } else {
+            null
+        }
+    }.distinctUntilChanged()
 
     val downloadNotificationPromptShown: StateFlow<Boolean?> = settingsRepository.observePreferences()
         .map<_, Boolean?> { it.downloadNotificationPromptShown }
@@ -75,23 +90,24 @@ class LibraryViewModel(
 
     private val downloadedSeriesGroupsFlow: Flow<List<DownloadedSeriesGroup>> =
         offlineRepository.observePinnedChapters().map { chapters ->
-            chapters.groupBy { it.seriesId }
-                .map { (seriesId, list) ->
+            chapters.groupBy { it.serverId to it.seriesId }
+                .map { (key, list) ->
                     DownloadedSeriesGroup(
-                        seriesId = seriesId,
+                        seriesId = key.second,
                         seriesName = list.firstOrNull()?.seriesName.orEmpty(),
                         totalChapters = list.size,
                         downloadedChapters = list.count { it.status == DownloadStatus.DOWNLOADED },
                         totalBytes = list.sumOf { it.totalBytes },
                         status = aggregateChapterStatuses(list.map { it.status }),
+                        serverId = key.first,
                     )
                 }
                 .sortedBy { it.seriesName.lowercase() }
         }
 
-    private val seriesDownloadStatusMapFlow: Flow<Map<Int, DownloadStatus>> =
+    private val seriesDownloadStatusMapFlow: Flow<Map<Pair<String, Int>, DownloadStatus>> =
         downloadedSeriesGroupsFlow.map { groups ->
-            groups.associate { it.seriesId to it.status }
+            groups.associate { (it.serverId to it.seriesId) to it.status }
         }
 
     private val filterControlsFlow = combine(
@@ -130,7 +146,7 @@ class LibraryViewModel(
     private val sessionAndSelectionFlow = combine(
         authRepository.authState,
         userSelectedSegment,
-        libraryRepository.observeLibraries(),
+        librariesFlow,
         selectedLibraryIdFlow,
         networkMonitor.isOnline,
     ) { authState, manualSegment, libraries, selectedLibraryId, isOnline ->
@@ -154,8 +170,11 @@ class LibraryViewModel(
             authState = session.authState,
             manualSegment = session.manualSegment,
         )
+        val auth = session.authState as? AuthState.Authenticated
         LibraryUiState(
             authState = session.authState,
+            serverProfiles = auth?.profiles.orEmpty(),
+            activeServerId = auth?.activeServerId,
             selectedSegment = effectiveSegment,
             libraries = session.libraries,
             selectedLibraryId = session.selectedLibraryId,
@@ -188,16 +207,17 @@ class LibraryViewModel(
         .distinctUntilChanged()
 
     private val pagingRequestFlow: Flow<PagingRequest?> = combine(
-        authRepository.authState,
+        activeServerIdFlow,
         selectedLibraryIdFlow,
         debouncedQueryFlow,
         sortFieldFlow,
         sortAscendingFlow,
-    ) { authState, libraryId, query, sortField, ascending ->
-        if (authState is AuthState.LocalOnly || authState is AuthState.Unauthenticated) {
+    ) { serverId, libraryId, query, sortField, ascending ->
+        if (serverId == null) {
             null
         } else {
             PagingRequest(
+                serverId = serverId,
                 libraryId = libraryId,
                 query = query.trim(),
                 sortField = sortField,
@@ -215,6 +235,7 @@ class LibraryViewModel(
                 flowOf(PagingData.empty())
             } else {
                 libraryRepository.observePagedSeries(
+                    serverId = request.serverId,
                     libraryId = request.libraryId,
                     query = request.query,
                     sortField = request.sortField,
@@ -233,7 +254,7 @@ class LibraryViewModel(
             pagingData
         } else {
             pagingData.map { series ->
-                val status = statusMap[series.id] ?: series.downloadStatus
+                val status = statusMap[series.serverId to series.id] ?: series.downloadStatus
                 if (status == series.downloadStatus) series else series.copy(downloadStatus = status)
             }
         }
@@ -241,19 +262,31 @@ class LibraryViewModel(
 
     init {
         viewModelScope.launch {
-            authRepository.authState.collect { authState ->
-                if (authState is AuthState.Authenticated) {
-                    libraryRepository.refreshLibraries()
+            activeServerIdFlow.collect { serverId ->
+                if (serverId != null) {
+                    libraryRepository.refreshLibraries(serverId)
                 }
             }
         }
     }
 
-    fun selectLibrary(libraryId: Int?) {
+    fun switchServer(serverId: String) {
         userSelectedSegment.value = LibrarySegment.KAVITA
         viewModelScope.launch {
+            authRepository.switchActiveServer(serverId)
+        }
+    }
+
+    fun selectLibrary(libraryId: Int?) {
+        userSelectedSegment.value = LibrarySegment.KAVITA
+        val activeId = (authRepository.authState.value as? AuthState.Authenticated)?.activeServerId ?: return
+        viewModelScope.launch {
             settingsRepository.updatePreferences { prefs ->
-                prefs.copy(selectedLibraryId = libraryId)
+                prefs.copy(
+                    serverProfiles = prefs.serverProfiles.map { profile ->
+                        if (profile.id == activeId) profile.copy(selectedLibraryId = libraryId) else profile
+                    },
+                )
             }
         }
     }
@@ -280,12 +313,11 @@ class LibraryViewModel(
 
     fun refreshLibraries() {
         if (isRefreshingFlow.value) return
+        val serverId = (authRepository.authState.value as? AuthState.Authenticated)?.activeServerId ?: return
         viewModelScope.launch {
             isRefreshingFlow.value = true
             try {
-                if (authRepository.authState.value is AuthState.Authenticated) {
-                    libraryRepository.refreshLibraries()
-                }
+                libraryRepository.refreshLibraries(serverId)
             } finally {
                 isRefreshingFlow.value = false
             }
@@ -318,21 +350,21 @@ class LibraryViewModel(
 
     fun toggleWantToRead(series: Series) {
         viewModelScope.launch {
-            libraryRepository.setWantToRead(series.id, !series.isWantToRead)
+            libraryRepository.setWantToRead(series.serverId, series.id, !series.isWantToRead)
                 .onFailure { _events.emit(LibraryEvent.ActionFailed) }
         }
     }
 
-    fun markSeriesRead(seriesId: Int, read: Boolean) {
+    fun markSeriesRead(serverId: String, seriesId: Int, read: Boolean) {
         viewModelScope.launch {
-            libraryRepository.markSeriesRead(seriesId, read)
+            libraryRepository.markSeriesRead(serverId, seriesId, read)
                 .onFailure { _events.emit(LibraryEvent.ActionFailed) }
         }
     }
 
-    fun downloadSeries(seriesId: Int) {
+    fun downloadSeries(serverId: String, seriesId: Int) {
         viewModelScope.launch {
-            offlineRepository.pinSeries(seriesId)
+            offlineRepository.pinSeries(serverId, seriesId)
                 .onFailure { _events.emit(LibraryEvent.ActionFailed) }
         }
     }
@@ -343,29 +375,30 @@ class LibraryViewModel(
         }
     }
 
-    fun removeSeriesDownload(seriesId: Int) {
+    fun removeSeriesDownload(serverId: String, seriesId: Int) {
         viewModelScope.launch {
-            offlineRepository.removeSeriesDownload(seriesId)
+            offlineRepository.removeSeriesDownload(serverId, seriesId)
         }
     }
 
-    fun resetSeriesProgress(seriesId: Int) {
+    fun resetSeriesProgress(serverId: String, seriesId: Int) {
         viewModelScope.launch {
-            libraryRepository.resetProgress(seriesId = seriesId)
+            libraryRepository.resetProgress(serverId = serverId, seriesId = seriesId)
                 .onFailure { _events.emit(LibraryEvent.ActionFailed) }
         }
     }
 
-    fun quickLaunchSeries(seriesId: Int) {
+    fun quickLaunchSeries(serverId: String, seriesId: Int) {
         if (quickLaunchingSeriesIdFlow.value != null) return
         viewModelScope.launch {
             quickLaunchingSeriesIdFlow.value = seriesId
             try {
-                libraryRepository.resolveQuickLaunchTarget(seriesId)
+                libraryRepository.resolveQuickLaunchTarget(serverId, seriesId)
                     .onSuccess { target ->
                         if (target != null) {
                             _events.emit(
                                 LibraryEvent.OpenChapter(
+                                    serverId = target.serverId,
                                     chapterId = target.chapterId,
                                     seriesId = target.seriesId,
                                     volumeId = target.volumeId,
@@ -424,6 +457,7 @@ class LibraryViewModel(
     )
 
     private data class PagingRequest(
+        val serverId: String,
         val libraryId: Int?,
         val query: String,
         val sortField: SeriesSortField,

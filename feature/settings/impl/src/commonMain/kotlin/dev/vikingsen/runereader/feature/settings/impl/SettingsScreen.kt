@@ -26,10 +26,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Storage
@@ -48,6 +50,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -63,7 +66,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -85,11 +90,12 @@ import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
+import dev.vikingsen.runereader.core.model.ServerProfile
 
 @Composable
 fun SettingsRouteScreen(
     viewModel: SettingsViewModel,
-    onOpenLogin: (isReauth: Boolean) -> Unit,
+    onOpenLogin: (isReauth: Boolean, reauthServerId: String?, isAddingServer: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -97,7 +103,11 @@ fun SettingsRouteScreen(
     LaunchedEffect(viewModel) {
         viewModel.navigationEvents.collect { event ->
             when (event) {
-                is SettingsNavigationEvent.OpenLogin -> onOpenLogin(event.isReauth)
+                is SettingsNavigationEvent.OpenLogin -> onOpenLogin(
+                    event.isReauth,
+                    event.reauthServerId,
+                    event.isAddingServer,
+                )
             }
         }
     }
@@ -106,7 +116,11 @@ fun SettingsRouteScreen(
         uiState = uiState,
         onSyncProgressNow = viewModel::onSyncProgressNow,
         onReauthenticateClick = viewModel::onReauthenticateClick,
-        onSwitchServerClick = viewModel::onSwitchServerClick,
+        onAddServerClick = viewModel::onAddServerClick,
+        onSelectActiveServer = viewModel::onSelectActiveServer,
+        onRequestRenameServer = viewModel::onRequestRenameServer,
+        onDismissRenameDialog = viewModel::onDismissRenameDialog,
+        onConfirmRenameServer = viewModel::onConfirmRenameServer,
         onConnectServerClick = viewModel::onConnectServerClick,
         onRequestDisconnect = viewModel::onRequestDisconnect,
         onDismissDisconnectDialog = viewModel::onDismissDisconnectDialog,
@@ -136,10 +150,10 @@ fun SettingsRouteScreen(
 fun SettingsScreen(
     uiState: SettingsUiState,
     onSyncProgressNow: () -> Unit,
-    onReauthenticateClick: () -> Unit,
-    onSwitchServerClick: () -> Unit,
+    onReauthenticateClick: (serverId: String?) -> Unit,
+    onAddServerClick: () -> Unit,
     onConnectServerClick: () -> Unit,
-    onRequestDisconnect: () -> Unit,
+    onRequestDisconnect: (serverId: String?) -> Unit,
     onDismissDisconnectDialog: () -> Unit,
     onConfirmDisconnect: () -> Unit,
     onReaderModeSelected: (ReaderMode) -> Unit,
@@ -155,10 +169,14 @@ fun SettingsScreen(
     onDownloadsWifiOnlyChanged: (Boolean) -> Unit = {},
     onPrefetchCacheLimitSelected: (Int) -> Unit,
     onClearPrefetchCache: () -> Unit,
-    onRemovePinnedChapter: (Int) -> Unit,
-    onCancelChapterDownload: (Int) -> Unit,
+    onRemovePinnedChapter: (serverId: String, chapterId: Int) -> Unit,
+    onCancelChapterDownload: (serverId: String, chapterId: Int) -> Unit,
     onStatusMessageConsumed: () -> Unit,
     modifier: Modifier = Modifier,
+    onSelectActiveServer: (String) -> Unit = {},
+    onRequestRenameServer: (ServerProfile) -> Unit = {},
+    onDismissRenameDialog: () -> Unit = {},
+    onConfirmRenameServer: (serverId: String, newName: String) -> Unit = { _, _ -> },
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val statusMessageText = uiState.statusMessage?.let { statusMessageText(it) }
@@ -169,11 +187,50 @@ fun SettingsScreen(
         onStatusMessageConsumed()
     }
 
+    uiState.renameTargetProfile?.let { profile ->
+        var draftName by remember(profile.id) { mutableStateOf(profile.name) }
+        AlertDialog(
+            onDismissRequest = onDismissRenameDialog,
+            title = { Text(text = "Rename Server") },
+            text = {
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { draftName = it },
+                    singleLine = true,
+                    label = { Text("Server Name") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { onConfirmRenameServer(profile.id, draftName) },
+                    enabled = draftName.trim().isNotEmpty(),
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissRenameDialog) {
+                    Text(text = stringResource(Res.string.settings_disconnect_dialog_cancel))
+                }
+            },
+        )
+    }
+
     if (uiState.showDisconnectConfirmDialog) {
+        val targetName = (uiState.authState as? AuthState.Authenticated)
+            ?.profileFor(uiState.disconnectTargetServerId.orEmpty())
+            ?.name
         AlertDialog(
             onDismissRequest = onDismissDisconnectDialog,
             title = {
-                Text(text = stringResource(Res.string.settings_disconnect_dialog_title))
+                Text(
+                    text = if (targetName != null) {
+                        "Remove $targetName?"
+                    } else {
+                        stringResource(Res.string.settings_disconnect_dialog_title)
+                    },
+                )
             },
             text = {
                 Text(text = stringResource(Res.string.settings_disconnect_dialog_message))
@@ -246,7 +303,9 @@ fun SettingsScreen(
                         isSyncing = uiState.isSyncing,
                         onSyncProgressNow = onSyncProgressNow,
                         onReauthenticateClick = onReauthenticateClick,
-                        onSwitchServerClick = onSwitchServerClick,
+                        onAddServerClick = onAddServerClick,
+                        onSelectActiveServer = onSelectActiveServer,
+                        onRequestRenameServer = onRequestRenameServer,
                         onConnectServerClick = onConnectServerClick,
                         onRequestDisconnect = onRequestDisconnect,
                     )
@@ -315,15 +374,35 @@ fun SettingsScreen(
                         }
                     }
                 } else {
-                    items(
-                        items = uiState.pinnedChapters,
-                        key = { "pinned_${it.chapterId}" },
-                    ) { item ->
-                        PinnedChapterRowCard(
-                            item = item,
-                            onRemove = { onRemovePinnedChapter(item.chapterId) },
-                            onCancel = { onCancelChapterDownload(item.chapterId) },
-                        )
+                    val serverNames = (uiState.authState as? AuthState.Authenticated)
+                        ?.profiles
+                        ?.associate { it.id to it.name }
+                        .orEmpty()
+                    val grouped = uiState.pinnedChapters.groupBy { it.serverId }
+                    val showGroupHeaders = grouped.size > 1 || serverNames.size > 1
+
+                    grouped.forEach { (serverId, chapters) ->
+                        if (showGroupHeaders) {
+                            item(key = "pinned_group_$serverId") {
+                                Text(
+                                    text = serverNames[serverId] ?: serverId,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
+                        items(
+                            items = chapters,
+                            key = { "pinned_${it.serverId}_${it.chapterId}" },
+                        ) { item ->
+                            PinnedChapterRowCard(
+                                item = item,
+                                onRemove = { onRemovePinnedChapter(item.serverId, item.chapterId) },
+                                onCancel = { onCancelChapterDownload(item.serverId, item.chapterId) },
+                            )
+                        }
                     }
                 }
             }
@@ -364,10 +443,12 @@ private fun AccountServerCard(
     authState: AuthState,
     isSyncing: Boolean,
     onSyncProgressNow: () -> Unit,
-    onReauthenticateClick: () -> Unit,
-    onSwitchServerClick: () -> Unit,
+    onReauthenticateClick: (serverId: String?) -> Unit,
+    onAddServerClick: () -> Unit,
+    onSelectActiveServer: (String) -> Unit,
+    onRequestRenameServer: (ServerProfile) -> Unit,
     onConnectServerClick: () -> Unit,
-    onRequestDisconnect: () -> Unit,
+    onRequestDisconnect: (serverId: String?) -> Unit,
 ) {
     SettingsCard {
         Column(
@@ -395,102 +476,144 @@ private fun AccountServerCard(
                 }
 
                 is AuthState.Authenticated -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    authState.profiles.forEachIndexed { index, profile ->
+                        if (index > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        }
+                        val isExpired = authState.isExpired(profile.id)
+                        val isActive = authState.activeServerId == profile.id
+
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f),
                         ) {
-                            Icon(
-                                imageVector = if (authState.sessionExpired) {
-                                    Icons.Outlined.WarningAmber
-                                } else {
-                                    Icons.Outlined.CloudDone
-                                },
-                                contentDescription = stringResource(
-                                    if (authState.sessionExpired) {
-                                        Res.string.settings_cd_warning_icon
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    imageVector = if (isExpired) {
+                                        Icons.Outlined.WarningAmber
                                     } else {
-                                        Res.string.settings_cd_account_icon
+                                        Icons.Outlined.CloudDone
                                     },
-                                ),
-                                tint = if (authState.sessionExpired) {
+                                    contentDescription = stringResource(
+                                        if (isExpired) {
+                                            Res.string.settings_cd_warning_icon
+                                        } else {
+                                            Res.string.settings_cd_account_icon
+                                        },
+                                    ),
+                                    tint = if (isExpired) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                )
+                                Column {
+                                    Text(
+                                        text = profile.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${profile.username} · ${profile.serverUrl}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            StatusBadge(
+                                text = when {
+                                    isExpired -> stringResource(Res.string.settings_account_session_expired)
+                                    authState.profiles.size > 1 && isActive -> "Active"
+                                    else -> stringResource(Res.string.settings_account_connected)
+                                },
+                                containerColor = if (isExpired) {
+                                    MaterialTheme.colorScheme.error.copy(alpha = 0.18f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                },
+                                contentColor = if (isExpired) {
                                     MaterialTheme.colorScheme.error
                                 } else {
                                     MaterialTheme.colorScheme.primary
                                 },
                             )
-                            Column {
+                        }
+
+                        if (isExpired) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                            ) {
                                 Text(
-                                    text = authState.username,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = authState.serverUrl,
+                                    text = stringResource(Res.string.settings_account_session_expired_warning),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(12.dp),
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        StatusBadge(
-                            text = stringResource(
-                                if (authState.sessionExpired) {
-                                    Res.string.settings_account_session_expired
-                                } else {
-                                    Res.string.settings_account_connected
-                                },
-                            ),
-                            containerColor = if (authState.sessionExpired) {
-                                MaterialTheme.colorScheme.error.copy(alpha = 0.18f)
-                            } else {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                            },
-                            contentColor = if (authState.sessionExpired) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                        )
-                    }
-
-                    if (authState.sessionExpired) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = stringResource(Res.string.settings_account_session_expired_warning),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(12.dp),
-                            )
+                            if (isExpired) {
+                                Button(onClick = { onReauthenticateClick(profile.id) }) {
+                                    Text(text = stringResource(Res.string.settings_action_reauthenticate))
+                                }
+                            } else {
+                                if (authState.profiles.size > 1 && !isActive) {
+                                    OutlinedButton(onClick = { onSelectActiveServer(profile.id) }) {
+                                        Text(text = "Set Active")
+                                    }
+                                }
+                                OutlinedButton(onClick = { onReauthenticateClick(profile.id) }) {
+                                    Text(text = stringResource(Res.string.settings_action_reauthenticate))
+                                }
+                            }
+
+                            OutlinedButton(onClick = { onRequestRenameServer(profile) }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(text = "Rename")
+                            }
+
+                            OutlinedButton(
+                                onClick = { onRequestDisconnect(profile.id) },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error,
+                                ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                            ) {
+                                Text(text = stringResource(Res.string.settings_action_disconnect))
+                            }
                         }
                     }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (authState.sessionExpired) {
-                            Button(onClick = onReauthenticateClick) {
-                                Text(text = stringResource(Res.string.settings_action_reauthenticate))
-                            }
-                        }
-
                         Button(
                             onClick = onSyncProgressNow,
                             enabled = !isSyncing,
@@ -514,24 +637,14 @@ private fun AccountServerCard(
                             }
                         }
 
-                        if (!authState.sessionExpired) {
-                            OutlinedButton(onClick = onReauthenticateClick) {
-                                Text(text = stringResource(Res.string.settings_action_reauthenticate))
-                            }
-                        }
-
-                        OutlinedButton(onClick = onSwitchServerClick) {
-                            Text(text = stringResource(Res.string.settings_action_switch_server))
-                        }
-
-                        OutlinedButton(
-                            onClick = onRequestDisconnect,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error,
-                            ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-                        ) {
-                            Text(text = stringResource(Res.string.settings_action_disconnect))
+                        OutlinedButton(onClick = onAddServerClick) {
+                            Icon(
+                                imageVector = Icons.Outlined.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = "Add Server")
                         }
                     }
                 }

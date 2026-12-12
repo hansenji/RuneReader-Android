@@ -3,6 +3,8 @@ package dev.vikingsen.runereader.data
 import android.graphics.Bitmap
 import android.graphics.Color
 import dev.vikingsen.runereader.core.model.AppPreferences
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
+import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.core.preferences.PreferencesManager
 import dev.vikingsen.runereader.core.preferences.SecureTokens
 import dev.vikingsen.runereader.core.preferences.TokenStorage
@@ -24,7 +26,14 @@ internal class FakePreferencesManager(
 
     override suspend fun getPreferences(): AppPreferences = state.value
 
-    override suspend fun getServerUrl(): String? = state.value.serverUrl
+    override suspend fun getServerUrl(serverId: String): String? =
+        state.value.serverProfiles.firstOrNull { it.id == serverId }?.serverUrl
+            ?: if (serverId == DEFAULT_LEGACY_SERVER_ID) state.value.serverUrl else null
+
+    override suspend fun getServerProfile(serverId: String): ServerProfile? =
+        state.value.serverProfiles.firstOrNull { it.id == serverId }
+
+    override suspend fun getServerUrl(): String? = state.value.activeServerProfile?.serverUrl ?: state.value.serverUrl
 
     override suspend fun updatePreferences(transform: (AppPreferences) -> AppPreferences) {
         state.value = transform(state.value)
@@ -45,22 +54,39 @@ internal class FakePreferencesManager(
 
 internal class FakeTokenStorage(
     initial: SecureTokens = SecureTokens(),
+    initialByServer: Map<String, SecureTokens>? = null,
 ) : TokenStorage {
-    private val state = MutableStateFlow(initial)
-    override val tokensFlow: Flow<SecureTokens> = state.asStateFlow()
+    private val state = MutableStateFlow(
+        initialByServer ?: if (initial.accessToken != null || initial.refreshToken != null || initial.apiKey != null) {
+            mapOf(DEFAULT_LEGACY_SERVER_ID to initial)
+        } else {
+            emptyMap()
+        },
+    )
+    override val tokensByServerFlow: Flow<Map<String, SecureTokens>> = state.asStateFlow()
 
-    override suspend fun getTokens(): SecureTokens = state.value
+    override suspend fun getAllTokens(): Map<String, SecureTokens> = state.value
 
-    override suspend fun saveTokens(tokens: SecureTokens) {
-        state.value = tokens
+    override suspend fun getTokens(serverId: String): SecureTokens =
+        state.value[serverId] ?: SecureTokens()
+
+    override suspend fun saveTokens(serverId: String, tokens: SecureTokens) {
+        state.value = state.value + (serverId to tokens)
     }
 
-    override suspend fun clearAuthTokens() {
-        state.value = state.value.copy(accessToken = null, refreshToken = null)
+    override suspend fun clearAuthTokens(serverId: String) {
+        val existing = state.value[serverId] ?: SecureTokens()
+        state.value = state.value + (
+            serverId to existing.copy(accessToken = null, refreshToken = null)
+        )
+    }
+
+    override suspend fun removeServerTokens(serverId: String) {
+        state.value = state.value - serverId
     }
 
     override suspend fun clearAll() {
-        state.value = SecureTokens()
+        state.value = emptyMap()
     }
 }
 

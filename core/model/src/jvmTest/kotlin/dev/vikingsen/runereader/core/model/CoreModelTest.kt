@@ -56,13 +56,13 @@ class CoreModelTest {
 
     @Test
     fun `KavitaImage cacheId produces distinct logical keys without credentials`() {
-        assertEquals("series_10", KavitaImage.SeriesCover(10).cacheId)
-        assertEquals("volume_20", KavitaImage.VolumeCover(20).cacheId)
-        assertEquals("chapter_30", KavitaImage.ChapterCover(30).cacheId)
-        assertEquals("collection_40", KavitaImage.CollectionCover(40).cacheId)
-        assertEquals("readinglist_50", KavitaImage.ReadingListCover(50).cacheId)
-        assertEquals("page_30_4", KavitaImage.ReaderPage(30, 4).cacheId)
-        assertEquals("thumb_30_4", KavitaImage.ReaderThumbnail(30, 4).cacheId)
+        assertEquals("series_10", KavitaImage.SeriesCover(10, "s1").cacheId)
+        assertEquals("volume_20", KavitaImage.VolumeCover(20, "s1").cacheId)
+        assertEquals("chapter_30", KavitaImage.ChapterCover(30, "s1").cacheId)
+        assertEquals("collection_40", KavitaImage.CollectionCover(40, "s1").cacheId)
+        assertEquals("readinglist_50", KavitaImage.ReadingListCover(50, "s1").cacheId)
+        assertEquals("page_30_4", KavitaImage.ReaderPage(30, 4, "s1").cacheId)
+        assertEquals("thumb_30_4", KavitaImage.ReaderThumbnail(30, 4, "s1").cacheId)
     }
 
     @Test
@@ -125,8 +125,17 @@ class CoreModelTest {
 
     @Test
     fun `AuthState and Offline models instantiate with expected defaults`() {
-        val auth = AuthState.Authenticated(serverUrl = "https://kavita.example.com", username = "reader")
+        val profile = ServerProfile(
+            id = "s1",
+            name = "kavita.example.com",
+            serverUrl = "https://kavita.example.com",
+            username = "reader",
+        )
+        val auth = AuthState.Authenticated(profiles = listOf(profile), activeServerId = "s1")
         assertFalse(auth.sessionExpired)
+        assertEquals("https://kavita.example.com", auth.serverUrl)
+        assertEquals("reader", auth.username)
+        assertEquals("kavita.example.com", defaultServerProfileName("https://kavita.example.com/kavita/"))
 
         val stats = OfflineStorageStats(
             pinnedBytes = 1024L,

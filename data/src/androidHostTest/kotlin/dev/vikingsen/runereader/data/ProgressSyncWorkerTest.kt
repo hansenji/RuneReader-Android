@@ -85,10 +85,11 @@ class ProgressSyncWorkerTest {
             remoteDebounceMs = 0L,
         )
 
-        coEvery { remoteDataSource.saveProgress(any()) } throws IOException("Offline")
+        coEvery { remoteDataSource.saveProgress("default", any()) } throws IOException("Offline")
         engine.saveProgress(
             ReadingProgress(
-                id = "kavita_10",
+                id = "kavita_default_10",
+                serverId = "default",
                 chapterId = 10,
                 seriesId = 1,
                 volumeId = 2,
@@ -100,12 +101,13 @@ class ProgressSyncWorkerTest {
             immediate = true,
         )
         assertEquals(1, scheduledCount)
-        assertTrue(db.readingProgressDao().getByChapterId(10)!!.isDirty)
+        assertTrue(db.readingProgressDao().getByChapterId("default", 10)!!.isDirty)
 
-        coEvery { remoteDataSource.saveProgress(any()) } throws UnauthenticatedException()
+        coEvery { remoteDataSource.saveProgress("default", any()) } throws UnauthenticatedException()
         engine.saveProgress(
             ReadingProgress(
-                id = "kavita_10",
+                id = "kavita_default_10",
+                serverId = "default",
                 chapterId = 10,
                 seriesId = 1,
                 volumeId = 2,
@@ -134,10 +136,11 @@ class ProgressSyncWorkerTest {
         }
 
         // Seed dirty progress
-        coEvery { remoteDataSource.saveProgress(any()) } throws IOException("Offline")
+        coEvery { remoteDataSource.saveProgress("default", any()) } throws IOException("Offline")
         engine.saveProgress(
             ReadingProgress(
-                id = "kavita_42",
+                id = "kavita_default_42",
+                serverId = "default",
                 chapterId = 42,
                 seriesId = 1,
                 volumeId = 2,
@@ -148,23 +151,23 @@ class ProgressSyncWorkerTest {
             ),
             immediate = true,
         )
-        assertTrue(db.readingProgressDao().getByChapterId(42)!!.isDirty)
+        assertTrue(db.readingProgressDao().getByChapterId("default", 42)!!.isDirty)
 
         // 1. Transient failure -> Result.retry()
         val retryWorker = TestListenableWorkerBuilder<ProgressSyncWorker>(context).build()
         assertEquals(ListenableWorker.Result.retry(), retryWorker.doWork())
-        assertTrue(db.readingProgressDao().getByChapterId(42)!!.isDirty)
+        assertTrue(db.readingProgressDao().getByChapterId("default", 42)!!.isDirty)
 
         // 2. Unauthenticated failure -> Result.failure()
-        coEvery { remoteDataSource.saveProgress(any()) } throws UnauthenticatedException()
+        coEvery { remoteDataSource.saveProgress("default", any()) } throws UnauthenticatedException()
         val failWorker = TestListenableWorkerBuilder<ProgressSyncWorker>(context).build()
         assertEquals(ListenableWorker.Result.failure(), failWorker.doWork())
 
         // 3. Recovery -> Result.success() and isDirty cleared
-        coEvery { remoteDataSource.saveProgress(any()) } returns Unit
+        coEvery { remoteDataSource.saveProgress("default", any()) } returns Unit
         val successWorker = TestListenableWorkerBuilder<ProgressSyncWorker>(context).build()
         assertEquals(ListenableWorker.Result.success(), successWorker.doWork())
-        assertFalse(db.readingProgressDao().getByChapterId(42)!!.isDirty)
+        assertFalse(db.readingProgressDao().getByChapterId("default", 42)!!.isDirty)
     }
 
     @Test

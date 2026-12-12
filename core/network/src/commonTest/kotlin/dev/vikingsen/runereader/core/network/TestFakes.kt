@@ -1,6 +1,8 @@
 package dev.vikingsen.runereader.core.network
 
 import dev.vikingsen.runereader.core.model.AppPreferences
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
+import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.core.preferences.PreferencesManager
 import dev.vikingsen.runereader.core.preferences.SecureTokens
 import dev.vikingsen.runereader.core.preferences.TokenStorage
@@ -12,37 +14,50 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 class FakeTokenStorage(
-    initialTokens: SecureTokens = SecureTokens(),
+    initialTokensByServer: Map<String, SecureTokens> = emptyMap(),
 ) : TokenStorage {
+    constructor(initialTokens: SecureTokens) : this(
+        if (initialTokens == SecureTokens()) emptyMap() else mapOf(DEFAULT_LEGACY_SERVER_ID to initialTokens),
+    )
+
     private val mutex = Mutex()
-    private val mutableTokens = MutableStateFlow(initialTokens)
+    private val mutableTokens = MutableStateFlow(initialTokensByServer)
 
     var clearAuthTokensCount: Int = 0
         private set
 
-    override val tokensFlow: Flow<SecureTokens> = mutableTokens.asStateFlow()
+    override val tokensByServerFlow: Flow<Map<String, SecureTokens>> = mutableTokens.asStateFlow()
 
-    override suspend fun getTokens(): SecureTokens = mutex.withLock { mutableTokens.value }
+    override suspend fun getAllTokens(): Map<String, SecureTokens> = mutex.withLock { mutableTokens.value }
 
-    override suspend fun saveTokens(tokens: SecureTokens) {
+    override suspend fun getTokens(serverId: String): SecureTokens =
+        mutex.withLock { mutableTokens.value[serverId] ?: SecureTokens() }
+
+    override suspend fun saveTokens(serverId: String, tokens: SecureTokens) {
         mutex.withLock {
-            mutableTokens.value = tokens
+            mutableTokens.value = mutableTokens.value + (serverId to tokens)
         }
     }
 
-    override suspend fun clearAuthTokens() {
+    override suspend fun clearAuthTokens(serverId: String) {
         mutex.withLock {
             clearAuthTokensCount++
-            mutableTokens.value = mutableTokens.value.copy(
-                accessToken = null,
-                refreshToken = null,
-            )
+            val current = mutableTokens.value[serverId] ?: SecureTokens()
+            mutableTokens.value = mutableTokens.value + (
+                serverId to current.copy(accessToken = null, refreshToken = null)
+                )
+        }
+    }
+
+    override suspend fun removeServerTokens(serverId: String) {
+        mutex.withLock {
+            mutableTokens.value = mutableTokens.value - serverId
         }
     }
 
     override suspend fun clearAll() {
         mutex.withLock {
-            mutableTokens.value = SecureTokens()
+            mutableTokens.value = emptyMap()
         }
     }
 }
@@ -50,13 +65,20 @@ class FakeTokenStorage(
 class FakePreferencesManager(
     initialPreferences: AppPreferences = AppPreferences(),
 ) : PreferencesManager {
-    private val mutablePrefs = MutableStateFlow(initialPreferences)
+    private val mutablePrefs = MutableStateFlow(normalizePrefs(initialPreferences))
 
     override val preferencesFlow: Flow<AppPreferences> = mutablePrefs.asStateFlow()
 
     override suspend fun getPreferences(): AppPreferences = mutablePrefs.value
 
-    override suspend fun getServerUrl(): String? = mutablePrefs.value.serverUrl
+    override suspend fun getServerUrl(): String? =
+        mutablePrefs.value.activeServerProfile?.serverUrl ?: mutablePrefs.value.serverUrl
+
+    override suspend fun getServerUrl(serverId: String): String? =
+        getServerProfile(serverId)?.serverUrl
+
+    override suspend fun getServerProfile(serverId: String): ServerProfile? =
+        mutablePrefs.value.serverProfiles.firstOrNull { it.id == serverId }
 
     override suspend fun updatePreferences(transform: (AppPreferences) -> AppPreferences) {
         mutablePrefs.value = transform(mutablePrefs.value)
@@ -68,6 +90,24 @@ class FakePreferencesManager(
             username = username,
             isLocalOnlyMode = isLocalOnly,
         )
+    }
+
+    companion object {
+        private fun normalizePrefs(prefs: AppPreferences): AppPreferences {
+            if (prefs.serverProfiles.isEmpty() && !prefs.serverUrl.isNullOrBlank()) {
+                val profile = ServerProfile(
+                    id = DEFAULT_LEGACY_SERVER_ID,
+                    name = "Test Server",
+                    serverUrl = prefs.serverUrl!!,
+                    username = prefs.username ?: "tester",
+                )
+                return prefs.copy(
+                    serverProfiles = listOf(profile),
+                    activeServerId = DEFAULT_LEGACY_SERVER_ID,
+                )
+            }
+            return prefs
+        }
     }
 }
 

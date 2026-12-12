@@ -14,6 +14,7 @@ import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.Series
+import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.core.model.Volume
 import dev.vikingsen.runereader.domain.model.SeriesDetail
 import dev.vikingsen.runereader.feature.library.impl.ui.DownloadedSeriesGroup
@@ -139,7 +140,7 @@ class LibraryUiTest {
                     onMarkVolumeRead = { _, _ -> },
                     onMarkChapterRead = { _, _, _ -> },
                     onResetProgress = { _, _ -> },
-                    onOpenChapter = { _, _, _, _ -> openedChapter = true },
+                    onOpenChapter = { _, _, _, _, _ -> openedChapter = true },
                 )
             }
         }
@@ -175,7 +176,7 @@ class LibraryUiTest {
                     onMarkVolumeRead = { _, _ -> },
                     onMarkChapterRead = { _, _, _ -> },
                     onResetProgress = { _, _ -> },
-                    onOpenChapter = { _, _, _, _ -> },
+                    onOpenChapter = { _, _, _, _, _ -> },
                 )
             }
         }
@@ -210,20 +211,22 @@ class LibraryUiTest {
                     snackbarHostState = SnackbarHostState(),
                     onSelectLibrary = {},
                     onSelectLocalDownloads = {},
+                    onSwitchServer = {},
+                    onAddServer = {},
                     onSearchQueryChange = {},
                     onSortFieldChange = {},
                     onToggleSortAscending = {},
                     onReadFilterChange = {},
                     onRefresh = {},
                     onImportCbzClick = { importClicked = true },
-                    onOpenSeries = {},
+                    onOpenSeries = { _, _ -> },
                     onOpenLocalComic = {},
                     onOpenSettings = { openSettingsClicked = true },
                     onToggleWantToRead = {},
-                    onMarkSeriesRead = { _, _ -> },
-                    onDownloadSeries = {},
-                    onRemoveSeriesDownload = {},
-                    onResetSeriesProgress = {},
+                    onMarkSeriesRead = { _, _, _ -> },
+                    onDownloadSeries = { _, _ -> },
+                    onRemoveSeriesDownload = { _, _ -> },
+                    onResetSeriesProgress = { _, _ -> },
                     onDeleteLocalComic = {},
                 )
             }
@@ -266,13 +269,24 @@ class LibraryUiTest {
 
     @Test
     fun libraryScreen_downloadedSeriesRow_supportsQuickLaunch() {
-        var openedSeriesId: Int? = null
-        var quickLaunchedSeriesId: Int? = null
+        var openedSeries: Pair<String, Int>? = null
+        var quickLaunchedSeries: Pair<String, Int>? = null
         val uiState = LibraryUiState(
-            authState = AuthState.Authenticated("https://example.com", "reader"),
+            authState = AuthState.Authenticated(
+                profiles = listOf(
+                    ServerProfile(
+                        id = "default",
+                        name = "Home Kavita",
+                        serverUrl = "https://example.com",
+                        username = "reader",
+                    ),
+                ),
+                activeServerId = "default",
+            ),
             selectedSegment = LibrarySegment.LOCAL_DOWNLOADS,
             downloadedSeries = listOf(
                 DownloadedSeriesGroup(
+                    serverId = "default",
                     seriesId = 55,
                     seriesName = "Monstress",
                     totalChapters = 3,
@@ -291,28 +305,30 @@ class LibraryUiTest {
                     snackbarHostState = SnackbarHostState(),
                     onSelectLibrary = {},
                     onSelectLocalDownloads = {},
+                    onSwitchServer = {},
+                    onAddServer = {},
                     onSearchQueryChange = {},
                     onSortFieldChange = {},
                     onToggleSortAscending = {},
                     onReadFilterChange = {},
                     onRefresh = {},
                     onImportCbzClick = {},
-                    onOpenSeries = { openedSeriesId = it },
-                    onQuickLaunchSeries = { quickLaunchedSeriesId = it },
+                    onOpenSeries = { s, id -> openedSeries = s to id },
+                    onQuickLaunchSeries = { s, id -> quickLaunchedSeries = s to id },
                     onOpenLocalComic = {},
                     onOpenSettings = {},
                     onToggleWantToRead = {},
-                    onMarkSeriesRead = { _, _ -> },
-                    onDownloadSeries = {},
-                    onRemoveSeriesDownload = {},
-                    onResetSeriesProgress = {},
+                    onMarkSeriesRead = { _, _, _ -> },
+                    onDownloadSeries = { _, _ -> },
+                    onRemoveSeriesDownload = { _, _ -> },
+                    onResetSeriesProgress = { _, _ -> },
                     onDeleteLocalComic = {},
                 )
             }
         }
 
         composeRule.onNodeWithContentDescription("Quick read Monstress").assertIsDisplayed().performClick()
-        assertEquals(55, quickLaunchedSeriesId)
-        assertNull(openedSeriesId)
+        assertEquals("default" to 55, quickLaunchedSeries)
+        assertNull(openedSeries)
     }
 }

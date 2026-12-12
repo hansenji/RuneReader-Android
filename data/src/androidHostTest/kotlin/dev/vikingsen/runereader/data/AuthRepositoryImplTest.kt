@@ -11,6 +11,8 @@ import dev.vikingsen.runereader.core.database.entity.ReadingProgressEntity
 import dev.vikingsen.runereader.core.database.entity.SeriesEntity
 import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
+import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.core.network.AuthEvent
 import dev.vikingsen.runereader.core.network.AuthEventBus
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
@@ -95,7 +97,7 @@ class AuthRepositoryImplTest {
     }
 
     @Test
-    fun `same-user re-login preserves Room caches, offline files, and flushes dirty progress`() = runTest {
+    fun `legacy single-server migrates on startup and same-user re-login preserves caches and flushes dirty progress`() = runTest {
         val prefs = FakePreferencesManager(
             AppPreferences(
                 serverUrl = "https://kavita.example.com",
@@ -106,19 +108,26 @@ class AuthRepositoryImplTest {
         val tokens = FakeTokenStorage(
             SecureTokens(accessToken = null, refreshToken = null, apiKey = "old-api-key"),
         )
-        seedKavitaAndLocalData()
+        seedKavitaAndLocalData(serverId = DEFAULT_LEGACY_SERVER_ID)
 
-        val offlinePageFile = File(context.filesDir, "offline_pages/1000/0").apply {
+        // Legacy layout: offline_pages/1000/0 should migrate to offline_pages/default/1000/0
+        val legacyOfflinePageFile = File(context.filesDir, "offline_pages/1000/0").apply {
             parentFile?.mkdirs()
             writeText("page-bytes")
         }
 
         val repo = createRepo(prefs, tokens)
         repo.refreshAuthState()
-        assertEquals(
-            AuthState.Authenticated("https://kavita.example.com", "alice", sessionExpired = true),
-            repo.authState.value,
-        )
+        val initialAuth = repo.authState.value as AuthState.Authenticated
+        assertEquals(1, initialAuth.profiles.size)
+        assertEquals(DEFAULT_LEGACY_SERVER_ID, initialAuth.activeServerId)
+        assertEquals("https://kavita.example.com", initialAuth.serverUrl)
+        assertEquals("alice", initialAuth.username)
+        assertTrue(initialAuth.sessionExpired)
+
+        val migratedOfflinePageFile = File(context.filesDir, "offline_pages/$DEFAULT_LEGACY_SERVER_ID/1000/0")
+        assertTrue(migratedOfflinePageFile.exists())
+        assertFalse(legacyOfflinePageFile.exists())
 
         coEvery {
             remoteDataSource.login("https://kavita.example.com", "alice", "pw")
@@ -128,43 +137,54 @@ class AuthRepositoryImplTest {
             refreshToken = "new-refresh",
             apiKey = "new-api-key",
         )
-        coEvery { remoteDataSource.saveProgress(any()) } returns Unit
+        coEvery { remoteDataSource.saveProgress(DEFAULT_LEGACY_SERVER_ID, any()) } returns Unit
 
         val result = repo.login("https://kavita.example.com", "alice", "pw")
         assertTrue(result.isSuccess)
-        assertEquals(
-            AuthState.Authenticated("https://kavita.example.com", "alice", sessionExpired = false),
-            repo.authState.value,
-        )
+        val afterAuth = repo.authState.value as AuthState.Authenticated
+        assertEquals(1, afterAuth.profiles.size)
+        assertEquals(DEFAULT_LEGACY_SERVER_ID, afterAuth.activeServerId)
+        assertFalse(afterAuth.sessionExpired)
 
         // Kavita caches & offline files MUST remain intact
-        assertNotNull(db.seriesDao().getById(10))
-        assertTrue(offlinePageFile.exists())
+        assertNotNull(db.seriesDao().getById(DEFAULT_LEGACY_SERVER_ID, 10))
+        assertTrue(migratedOfflinePageFile.exists())
         // Dirty progress flushed
-        coVerify(exactly = 1) { remoteDataSource.saveProgress(match { it.chapterId == 1000 && it.pageNum == 7 }) }
-        assertFalse(db.readingProgressDao().getByChapterId(1000)!!.isDirty)
+        coVerify(exactly = 1) {
+            remoteDataSource.saveProgress(DEFAULT_LEGACY_SERVER_ID, match { it.chapterId == 1000 && it.pageNum == 7 })
+        }
+        assertFalse(db.readingProgressDao().getByChapterId(DEFAULT_LEGACY_SERVER_ID, 1000)!!.isDirty)
     }
 
     @Test
-    fun `different-user login wipes Kavita data and offline_pages while preserving local comics`() = runTest {
+    fun `different-user login adds second profile without wiping first server and supports switch rename and scoped removal`() = runTest {
+        val aliceProfile = ServerProfile(
+            id = "server-alice",
+            name = "Alice Server",
+            serverUrl = "https://kavita.example.com",
+            username = "alice",
+            selectedLibraryId = 1,
+        )
         val prefs = FakePreferencesManager(
             AppPreferences(
-                serverUrl = "https://kavita.example.com",
-                username = "alice",
-                selectedLibraryId = 1,
+                serverProfiles = listOf(aliceProfile),
+                activeServerId = "server-alice",
             ),
         )
         val tokens = FakeTokenStorage(
-            SecureTokens(accessToken = "old-jwt", refreshToken = "old-ref", apiKey = "old-key"),
+            initialByServer = mapOf(
+                "server-alice" to SecureTokens(accessToken = "old-jwt", refreshToken = "old-ref", apiKey = "old-key"),
+            ),
         )
-        val localId = seedKavitaAndLocalData()
+        val localId = seedKavitaAndLocalData(serverId = "server-alice")
 
-        val offlinePageFile = File(context.filesDir, "offline_pages/1000/0").apply {
+        val aliceOfflineFile = File(context.filesDir, "offline_pages/server-alice/1000/0").apply {
             parentFile?.mkdirs()
-            writeText("page-bytes")
+            writeText("alice-bytes")
         }
 
         val repo = createRepo(prefs, tokens)
+        repo.refreshAuthState()
 
         coEvery {
             remoteDataSource.login("https://kavita.example.com", "bob", "pw2")
@@ -175,64 +195,101 @@ class AuthRepositoryImplTest {
             apiKey = "bob-key",
         )
 
-        val result = repo.login("https://kavita.example.com", "bob", "pw2")
+        val result = repo.login("https://kavita.example.com", "bob", "pw2", displayName = "Bob Account")
         assertTrue(result.isSuccess)
-        assertEquals(
-            AuthState.Authenticated("https://kavita.example.com", "bob", sessionExpired = false),
-            repo.authState.value,
-        )
-        assertNull(prefs.getPreferences().selectedLibraryId)
+        val auth = repo.authState.value as AuthState.Authenticated
+        assertEquals(2, auth.profiles.size)
+        val bobProfile = auth.profiles.first { it.username == "bob" }
+        assertEquals("Bob Account", bobProfile.name)
+        assertEquals(bobProfile.id, auth.activeServerId)
 
-        // Kavita tables & offline_pages MUST be wiped
-        assertNull(db.seriesDao().getById(10))
-        assertTrue(db.libraryDao().getAll().isEmpty())
-        assertNull(db.readingProgressDao().getByChapterId(1000))
-        assertFalse(offlinePageFile.exists())
+        // Alice's data MUST still be intact
+        assertNotNull(db.seriesDao().getById("server-alice", 10))
+        assertTrue(aliceOfflineFile.exists())
 
-        // Local comic & local progress MUST survive
+        // Switch active server back to Alice & rename Bob
+        repo.switchActiveServer("server-alice")
+        assertEquals("server-alice", (repo.authState.value as AuthState.Authenticated).activeServerId)
+        repo.renameServerProfile(bobProfile.id, "Bob Comics")
+        assertEquals("Bob Comics", (repo.authState.value as AuthState.Authenticated).profileFor(bobProfile.id)?.name)
+
+        // Seed Bob data + offline file, then remove Alice -> Bob & Local MUST survive
+        seedKavitaOnlyData(serverId = bobProfile.id)
+        val bobOfflineFile = File(context.filesDir, "offline_pages/${bobProfile.id}/1000/0").apply {
+            parentFile?.mkdirs()
+            writeText("bob-bytes")
+        }
+
+        repo.removeServerProfile("server-alice")
+        val afterRemove = repo.authState.value as AuthState.Authenticated
+        assertEquals(listOf(bobProfile.id), afterRemove.profiles.map { it.id })
+        assertEquals(bobProfile.id, afterRemove.activeServerId)
+
+        // Alice's data & offline files wiped
+        assertNull(db.seriesDao().getById("server-alice", 10))
+        assertNull(db.readingProgressDao().getByChapterId("server-alice", 1000))
+        assertFalse(aliceOfflineFile.exists())
+        assertNull(tokens.getTokens("server-alice").accessToken)
+
+        // Bob's data & Local comic survive
+        assertNotNull(db.seriesDao().getById(bobProfile.id, 10))
+        assertTrue(bobOfflineFile.exists())
         assertNotNull(db.localComicDao().getById(localId))
         assertEquals(4, db.readingProgressDao().getByLocalComicId(localId)?.pageNum)
     }
 
     @Test
-    fun `session expired event updates authState without wiping data`() = runTest {
+    fun `session expired event updates only affected server without wiping data`() = runTest {
+        val profile = ServerProfile(
+            id = "server-1",
+            name = "Home Kavita",
+            serverUrl = "https://kavita.example.com",
+            username = "alice",
+        )
         val prefs = FakePreferencesManager(
-            AppPreferences(serverUrl = "https://kavita.example.com", username = "alice"),
+            AppPreferences(serverProfiles = listOf(profile), activeServerId = "server-1"),
         )
         val tokens = FakeTokenStorage(
-            SecureTokens(accessToken = "jwt", refreshToken = "ref", apiKey = "key"),
+            initialByServer = mapOf(
+                "server-1" to SecureTokens(accessToken = "jwt", refreshToken = "ref", apiKey = "key"),
+            ),
         )
-        seedKavitaAndLocalData()
+        seedKavitaAndLocalData(serverId = "server-1")
 
         val repo = createRepo(prefs, tokens)
         repo.refreshAuthState()
-        assertEquals(
-            AuthState.Authenticated("https://kavita.example.com", "alice", sessionExpired = false),
-            repo.authState.value,
-        )
+        assertFalse((repo.authState.value as AuthState.Authenticated).isExpired("server-1"))
 
         val expiredEvent = async(start = CoroutineStart.UNDISPATCHED) {
             repo.sessionExpiredEvents.first()
         }
-        authEventBus.emit(AuthEvent.SessionExpired)
-        assertEquals(
-            AuthState.Authenticated("https://kavita.example.com", "alice", sessionExpired = true),
-            repo.authState.value,
-        )
-        assertNotNull(db.seriesDao().getById(10))
-        assertEquals(Unit, expiredEvent.await())
+        authEventBus.emit(AuthEvent.SessionExpired("server-1"))
+        val updated = repo.authState.value as AuthState.Authenticated
+        assertTrue(updated.isExpired("server-1"))
+        assertTrue(updated.sessionExpired)
+        assertNotNull(db.seriesDao().getById("server-1", 10))
+        assertEquals("server-1", expiredEvent.await())
     }
 
     @Test
-    fun `full logout wipes Kavita data and resets preferences while keeping local comics`() = runTest {
+    fun `full logout wipes all Kavita data and resets preferences while keeping local comics`() = runTest {
+        val profile = ServerProfile(
+            id = "server-1",
+            name = "Home Kavita",
+            serverUrl = "https://kavita.example.com",
+            username = "alice",
+            selectedLibraryId = 1,
+        )
         val prefs = FakePreferencesManager(
-            AppPreferences(serverUrl = "https://kavita.example.com", username = "alice", selectedLibraryId = 1),
+            AppPreferences(serverProfiles = listOf(profile), activeServerId = "server-1"),
         )
         val tokens = FakeTokenStorage(
-            SecureTokens(accessToken = "jwt", refreshToken = "ref", apiKey = "key"),
+            initialByServer = mapOf(
+                "server-1" to SecureTokens(accessToken = "jwt", refreshToken = "ref", apiKey = "key"),
+            ),
         )
-        val localId = seedKavitaAndLocalData()
-        val offlinePageFile = File(context.filesDir, "offline_pages/1000/0").apply {
+        val localId = seedKavitaAndLocalData(serverId = "server-1")
+        val offlinePageFile = File(context.filesDir, "offline_pages/server-1/1000/0").apply {
             parentFile?.mkdirs()
             writeText("page-bytes")
         }
@@ -241,31 +298,36 @@ class AuthRepositoryImplTest {
         repo.logout(clearLocalServerSessionOnly = false)
 
         assertEquals(AuthState.Unauthenticated, repo.authState.value)
-        assertNull(prefs.getPreferences().serverUrl)
-        assertNull(prefs.getPreferences().username)
-        assertNull(prefs.getPreferences().selectedLibraryId)
-        assertNull(tokens.getTokens().accessToken)
-        assertNull(tokens.getTokens().apiKey)
-        assertNull(db.seriesDao().getById(10))
+        assertTrue(prefs.getPreferences().serverProfiles.isEmpty())
+        assertNull(prefs.getPreferences().activeServerId)
+        assertNull(tokens.getTokens("server-1").accessToken)
+        assertNull(tokens.getTokens("server-1").apiKey)
+        assertNull(db.seriesDao().getById("server-1", 10))
         assertFalse(offlinePageFile.exists())
         assertNotNull(db.localComicDao().getById(localId))
     }
 
     @Test
-    fun `login persists resolvedBaseUrl from redirect in PreferencesManager and AuthState`() = runTest {
+    fun `login persists resolvedBaseUrl from redirect and deduplicates existing profile`() = runTest {
+        val profile = ServerProfile(
+            id = "server-1",
+            name = "Home Kavita",
+            serverUrl = "https://kavita.example.com",
+            username = "alice",
+            selectedLibraryId = 1,
+        )
         val prefs = FakePreferencesManager(
-            AppPreferences(
-                serverUrl = "https://kavita.example.com",
-                username = "alice",
-                selectedLibraryId = 1,
-            ),
+            AppPreferences(serverProfiles = listOf(profile), activeServerId = "server-1"),
         )
         val tokens = FakeTokenStorage(
-            SecureTokens(accessToken = null, refreshToken = null, apiKey = "old-key"),
+            initialByServer = mapOf(
+                "server-1" to SecureTokens(accessToken = null, refreshToken = null, apiKey = "old-key"),
+            ),
         )
-        seedKavitaAndLocalData()
+        seedKavitaAndLocalData(serverId = "server-1")
 
         val repo = createRepo(prefs, tokens)
+        repo.refreshAuthState()
 
         coEvery {
             remoteDataSource.login("http://kavita.example.com", "alice", "pw")
@@ -276,24 +338,27 @@ class AuthRepositoryImplTest {
             apiKey = "new-api-key",
             resolvedBaseUrl = "https://kavita.example.com/",
         )
-        coEvery { remoteDataSource.saveProgress(any()) } returns Unit
+        coEvery { remoteDataSource.saveProgress("server-1", any()) } returns Unit
 
         val result = repo.login("http://kavita.example.com", "alice", "pw")
         assertTrue(result.isSuccess)
-        assertEquals("https://kavita.example.com", prefs.getPreferences().serverUrl)
-        assertEquals(
-            AuthState.Authenticated("https://kavita.example.com", "alice", sessionExpired = false),
-            repo.authState.value,
-        )
+        val auth = repo.authState.value as AuthState.Authenticated
+        assertEquals(1, auth.profiles.size)
+        assertEquals("server-1", auth.activeServerId)
+        assertEquals("https://kavita.example.com", auth.serverUrl)
+        assertFalse(auth.sessionExpired)
         // Same-user detection uses effectiveUrl (https://...), preserving cached series and flushing progress
-        assertNotNull(db.seriesDao().getById(10))
-        coVerify(exactly = 1) { remoteDataSource.saveProgress(match { it.chapterId == 1000 && it.pageNum == 7 }) }
+        assertNotNull(db.seriesDao().getById("server-1", 10))
+        coVerify(exactly = 1) {
+            remoteDataSource.saveProgress("server-1", match { it.chapterId == 1000 && it.pageNum == 7 })
+        }
     }
 
-    private suspend fun seedKavitaAndLocalData(): Long {
-        db.libraryDao().upsert(LibraryEntity(id = 1, name = "Comics", typeValue = 1))
+    private suspend fun seedKavitaOnlyData(serverId: String) {
+        db.libraryDao().upsert(LibraryEntity(serverId = serverId, id = 1, name = "Comics", typeValue = 1))
         db.seriesDao().upsert(
             SeriesEntity(
+                serverId = serverId,
                 id = 10,
                 libraryId = 1,
                 libraryName = "Comics",
@@ -317,11 +382,12 @@ class AuthRepositoryImplTest {
         )
         db.offlineCacheDao().upsertPage(
             OfflinePageCacheEntity(
+                serverId = serverId,
                 chapterId = 1000,
                 pageNumber = 0,
                 seriesId = 10,
                 volumeId = 100,
-                filePath = File(context.filesDir, "offline_pages/1000/0").absolutePath,
+                filePath = File(context.filesDir, "offline_pages/$serverId/1000/0").absolutePath,
                 sizeBytes = 10L,
                 lastAccessedAtEpochMs = 100L,
                 isPinned = true,
@@ -329,7 +395,8 @@ class AuthRepositoryImplTest {
         )
         db.readingProgressDao().upsert(
             ReadingProgressEntity(
-                id = ReadingProgressEntity.kavitaKey(1000),
+                id = ReadingProgressEntity.kavitaKey(serverId, 1000),
+                serverId = serverId,
                 chapterId = 1000,
                 seriesId = 10,
                 volumeId = 100,
@@ -340,6 +407,10 @@ class AuthRepositoryImplTest {
                 isDirty = true,
             ),
         )
+    }
+
+    private suspend fun seedKavitaAndLocalData(serverId: String = DEFAULT_LEGACY_SERVER_ID): Long {
+        seedKavitaOnlyData(serverId)
         val localId = db.localComicDao().upsertPreservingId(
             LocalComicEntity(
                 uri = "file:///local/comic.cbz",

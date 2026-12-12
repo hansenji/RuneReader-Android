@@ -111,5 +111,6 @@ internal sealed interface ReaderEffect {
         val libraryId: Int,
         val startPosition: ChapterStartPosition = ChapterStartPosition.RESUME,
         val showTransitionBanner: Boolean = false,
+        val serverId: String = dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID,
     ) : ReaderEffect
 }

@@ -272,14 +272,24 @@ class EpubReaderAndDownloadTest {
                 tempRoot.resolve("prefs").toOkioPath() / DataStorePreferencesManager.PREFS_FILE_NAME
             },
         )
-        prefs.setSessionMetadata(
-            serverUrl = "https://kavita.example.com",
-            username = "reader",
-            isLocalOnly = false,
-        )
+        prefs.updatePreferences {
+            it.copy(
+                serverProfiles = listOf(
+                    dev.vikingsen.runereader.core.model.ServerProfile(
+                        id = "default",
+                        name = "Test Kavita",
+                        serverUrl = "https://kavita.example.com",
+                        username = "reader",
+                    ),
+                ),
+                activeServerId = "default",
+                isLocalOnlyMode = false,
+            )
+        }
         tokenStorage = JvmTinkTokenStorage(configDir = tempRoot.resolve("prefs").toOkioPath())
         tokenStorage.saveTokens(
-            SecureTokens(
+            serverId = "default",
+            tokens = SecureTokens(
                 accessToken = fakeJwtToken(),
                 refreshToken = "fake-refresh",
                 apiKey = "fake-api-key",
@@ -328,6 +338,7 @@ class EpubReaderAndDownloadTest {
         val readerRepo: ReaderRepository = koin.get()
 
         val chapterInfo = readerRepo.loadKavitaChapter(
+            serverId = "default",
             chapterId = 501,
             seriesId = 12,
             volumeId = 34,
@@ -340,7 +351,7 @@ class EpubReaderAndDownloadTest {
         assertTrue(chapterInfo.localUri!!.endsWith(".epub"))
         assertTrue(FileSystem.SYSTEM.exists(chapterInfo.localUri!!.toPath()))
 
-        val cachedArchive = db.offlineCacheDao().getChapterArchive(501)
+        val cachedArchive = db.offlineCacheDao().getChapterArchive("default", 501)
         assertNotNull(cachedArchive)
         assertEquals(4, cachedArchive!!.pageCount)
         assertEquals(chapterInfo.localUri, cachedArchive.filePath)
@@ -352,6 +363,7 @@ class EpubReaderAndDownloadTest {
         val readerRepo: ReaderRepository = koin.get()
 
         val result = readerRepo.loadKavitaChapter(
+            serverId = "default",
             chapterId = 502,
             seriesId = 12,
             volumeId = 34,
@@ -394,17 +406,17 @@ class EpubReaderAndDownloadTest {
             preferencesManager = prefs,
         )
 
-        val pinResult = pinnedManager.pinChapter(chapterId = 503, seriesId = 12, volumeId = 34)
+        val pinResult = pinnedManager.pinChapter(serverId = "default", chapterId = 503, seriesId = 12, volumeId = 34)
         assertTrue(pinResult.isSuccess)
         assertEquals(0, readerImageCalls)
 
-        val downloadEntity = db.offlineCacheDao().getChapterDownload(503)
+        val downloadEntity = db.offlineCacheDao().getChapterDownload("default", 503)
         assertNotNull(downloadEntity)
         assertEquals(DownloadStatus.DOWNLOADED.name, downloadEntity!!.statusValue)
         assertEquals(4, downloadEntity.totalPages)
         assertEquals(4, downloadEntity.downloadedPages)
 
-        val archiveEntity = db.offlineCacheDao().getChapterArchive(503)
+        val archiveEntity = db.offlineCacheDao().getChapterArchive("default", 503)
         assertNotNull(archiveEntity)
         assertTrue(archiveEntity!!.isPinned)
         assertTrue(archiveEntity.filePath.endsWith(".epub"))
@@ -451,7 +463,8 @@ class EpubReaderAndDownloadTest {
         // 1. Combined locator: Room keeps full string, Kavita receives only suffix after '|'
         readerRepo.saveProgress(
             progress = ReadingProgress(
-                id = ReadingProgressEntity.kavitaKey(601),
+                id = ReadingProgressEntity.kavitaKey("default", 601),
+                serverId = "default",
                 chapterId = 601,
                 seriesId = 12,
                 volumeId = 34,
@@ -463,14 +476,15 @@ class EpubReaderAndDownloadTest {
             ),
             immediate = true,
         )
-        val storedCombined = db.readingProgressDao().getById(ReadingProgressEntity.kavitaKey(601))
+        val storedCombined = db.readingProgressDao().getById(ReadingProgressEntity.kavitaKey("default", 601))
         assertEquals("""epub:v1:1:4:0|id("para-4")""", storedCombined?.locator)
         assertEquals("""id("para-4")""", capturedProgressDtos.last().bookScrollId)
 
         // 2. Local-only EPUB locator (no '|'): Room keeps full string, Kavita receives null
         readerRepo.saveProgress(
             progress = ReadingProgress(
-                id = ReadingProgressEntity.kavitaKey(602),
+                id = ReadingProgressEntity.kavitaKey("default", 602),
+                serverId = "default",
                 chapterId = 602,
                 seriesId = 12,
                 volumeId = 34,
@@ -482,7 +496,7 @@ class EpubReaderAndDownloadTest {
             ),
             immediate = true,
         )
-        val storedLocalOnly = db.readingProgressDao().getById(ReadingProgressEntity.kavitaKey(602))
+        val storedLocalOnly = db.readingProgressDao().getById(ReadingProgressEntity.kavitaKey("default", 602))
         assertEquals("epub:v1:2:7:12", storedLocalOnly?.locator)
         assertNull(capturedProgressDtos.last().bookScrollId)
     }

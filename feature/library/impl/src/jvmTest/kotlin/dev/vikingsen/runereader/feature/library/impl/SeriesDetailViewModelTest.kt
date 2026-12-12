@@ -43,6 +43,7 @@ class SeriesDetailViewModelTest {
 
     private fun sampleDetail(): SeriesDetail {
         val ch1 = Chapter(
+            serverId = "default",
             id = 101,
             volumeId = 10,
             seriesId = 1,
@@ -56,6 +57,7 @@ class SeriesDetailViewModelTest {
             isSpecial = false,
         )
         val ch2 = Chapter(
+            serverId = "default",
             id = 102,
             volumeId = 10,
             seriesId = 1,
@@ -69,6 +71,7 @@ class SeriesDetailViewModelTest {
             isSpecial = false,
         )
         val ch3 = Chapter(
+            serverId = "default",
             id = 103,
             volumeId = 10,
             seriesId = 1,
@@ -82,6 +85,7 @@ class SeriesDetailViewModelTest {
             isSpecial = false,
         )
         val special = Chapter(
+            serverId = "default",
             id = 104,
             volumeId = 0,
             seriesId = 1,
@@ -96,6 +100,7 @@ class SeriesDetailViewModelTest {
         )
         return SeriesDetail(
             series = Series(
+                serverId = "default",
                 id = 1,
                 libraryId = 3,
                 libraryName = "Manga",
@@ -108,6 +113,7 @@ class SeriesDetailViewModelTest {
             ),
             volumes = listOf(
                 Volume(
+                    serverId = "default",
                     id = 10,
                     seriesId = 1,
                     number = 1,
@@ -124,6 +130,7 @@ class SeriesDetailViewModelTest {
     }
 
     private fun createViewModel(
+        serverId: String = "default",
         seriesId: Int = 1,
         libraryRepository: LibraryRepository = mockk(relaxed = true),
         offlineRepository: OfflineRepository = mockk(relaxed = true),
@@ -132,12 +139,13 @@ class SeriesDetailViewModelTest {
         },
         networkMonitor: NetworkMonitor = mockk(relaxed = true),
     ): SeriesDetailViewModel {
-        every { libraryRepository.observeSeriesDetail(seriesId) } returns seriesDetailFlow
-        every { offlineRepository.observeDownloadStates() } returns downloadStatesFlow
+        every { libraryRepository.observeSeriesDetail(serverId, seriesId) } returns seriesDetailFlow
+        every { offlineRepository.observeDownloadStates(serverId) } returns downloadStatesFlow
         every { offlineRepository.observePinnedChapters() } returns pinnedChaptersFlow
         every { networkMonitor.isOnline } returns isOnlineFlow
 
         return SeriesDetailViewModel(
+            serverId = serverId,
             seriesId = seriesId,
             libraryRepository = libraryRepository,
             offlineRepository = offlineRepository,
@@ -150,7 +158,7 @@ class SeriesDetailViewModelTest {
     fun `loads series detail and selects in-progress chapter as primaryChapter`() = runTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
         val detail = sampleDetail()
-        coEvery { libraryRepository.getSeriesDetail(1) } coAnswers {
+        coEvery { libraryRepository.getSeriesDetail("default", 1) } coAnswers {
             seriesDetailFlow.value = detail
             Result.success(detail)
         }
@@ -171,7 +179,7 @@ class SeriesDetailViewModelTest {
     fun `merges live download states into chapters volumes and series`() = runTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
         val initialDetail = sampleDetail()
-        coEvery { libraryRepository.getSeriesDetail(1) } coAnswers {
+        coEvery { libraryRepository.getSeriesDetail("default", 1) } coAnswers {
             seriesDetailFlow.value = initialDetail
             Result.success(initialDetail)
         }
@@ -200,25 +208,25 @@ class SeriesDetailViewModelTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
         val offlineRepository: OfflineRepository = mockk(relaxed = true)
         val detail = sampleDetail()
-        coEvery { libraryRepository.getSeriesDetail(1) } coAnswers {
+        coEvery { libraryRepository.getSeriesDetail("default", 1) } coAnswers {
             if (seriesDetailFlow.value == null) {
                 seriesDetailFlow.value = detail
             }
             Result.success(seriesDetailFlow.value!!)
         }
-        coEvery { libraryRepository.setWantToRead(1, true) } coAnswers {
+        coEvery { libraryRepository.setWantToRead("default", 1, true) } coAnswers {
             seriesDetailFlow.value = seriesDetailFlow.value?.let {
                 it.copy(series = it.series.copy(isWantToRead = true))
             }
             Result.success(Unit)
         }
-        coEvery { libraryRepository.markSeriesRead(1, true) } returns Result.success(Unit)
-        coEvery { libraryRepository.markVolumeRead(1, 10, true) } returns Result.success(Unit)
-        coEvery { libraryRepository.markChapterRead(1, 10, 102, true) } returns Result.success(Unit)
-        coEvery { libraryRepository.resetProgress(1, 10, 102) } returns Result.success(Unit)
-        coEvery { offlineRepository.pinSeries(1) } returns Result.success(Unit)
-        coEvery { offlineRepository.pinVolume(10, 1) } returns Result.success(Unit)
-        coEvery { offlineRepository.pinChapter(102, 1, 10) } returns Result.success(Unit)
+        coEvery { libraryRepository.markSeriesRead("default", 1, true) } returns Result.success(Unit)
+        coEvery { libraryRepository.markVolumeRead("default", 1, 10, true) } returns Result.success(Unit)
+        coEvery { libraryRepository.markChapterRead("default", 1, 10, 102, true) } returns Result.success(Unit)
+        coEvery { libraryRepository.resetProgress("default", 1, 10, 102) } returns Result.success(Unit)
+        coEvery { offlineRepository.pinSeries("default", 1) } returns Result.success(Unit)
+        coEvery { offlineRepository.pinVolume("default", 10, 1) } returns Result.success(Unit)
+        coEvery { offlineRepository.pinChapter("default", 102, 1, 10) } returns Result.success(Unit)
 
         val viewModel = createViewModel(
             libraryRepository = libraryRepository,
@@ -244,18 +252,18 @@ class SeriesDetailViewModelTest {
         viewModel.resetProgress(10, 102)
         advanceUntilIdle()
 
-        coVerify { libraryRepository.setWantToRead(1, true) }
-        coVerify { offlineRepository.pinSeries(1) }
-        coVerify { offlineRepository.pinVolume(10, 1) }
-        coVerify { offlineRepository.pinChapter(102, 1, 10) }
-        coVerify { offlineRepository.cancelDownload(102) }
-        coVerify { offlineRepository.removeChapterDownload(102) }
-        coVerify { offlineRepository.removeVolumeDownload(10) }
-        coVerify { offlineRepository.removeSeriesDownload(1) }
-        coVerify { libraryRepository.markSeriesRead(1, true) }
-        coVerify { libraryRepository.markVolumeRead(1, 10, true) }
-        coVerify { libraryRepository.markChapterRead(1, 10, 102, true) }
-        coVerify { libraryRepository.resetProgress(1, 10, 102) }
+        coVerify { libraryRepository.setWantToRead("default", 1, true) }
+        coVerify { offlineRepository.pinSeries("default", 1) }
+        coVerify { offlineRepository.pinVolume("default", 10, 1) }
+        coVerify { offlineRepository.pinChapter("default", 102, 1, 10) }
+        coVerify { offlineRepository.cancelDownload("default", 102) }
+        coVerify { offlineRepository.removeChapterDownload("default", 102) }
+        coVerify { offlineRepository.removeVolumeDownload("default", 10) }
+        coVerify { offlineRepository.removeSeriesDownload("default", 1) }
+        coVerify { libraryRepository.markSeriesRead("default", 1, true) }
+        coVerify { libraryRepository.markVolumeRead("default", 1, 10, true) }
+        coVerify { libraryRepository.markChapterRead("default", 1, 10, 102, true) }
+        coVerify { libraryRepository.resetProgress("default", 1, 10, 102) }
         job.cancel()
     }
 
@@ -264,7 +272,7 @@ class SeriesDetailViewModelTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
         val detail = sampleDetail()
         var attempt = 0
-        coEvery { libraryRepository.getSeriesDetail(1) } coAnswers {
+        coEvery { libraryRepository.getSeriesDetail("default", 1) } coAnswers {
             attempt++
             if (attempt == 1) {
                 Result.failure(RuntimeException("Network down"))
@@ -292,7 +300,7 @@ class SeriesDetailViewModelTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
         seriesDetailFlow.value = sampleDetail()
         isOnlineFlow.value = false
-        coEvery { libraryRepository.getSeriesDetail(1) } returns Result.failure(RuntimeException("Offline"))
+        coEvery { libraryRepository.getSeriesDetail("default", 1) } returns Result.failure(RuntimeException("Offline"))
 
         val viewModel = createViewModel(libraryRepository = libraryRepository)
         val job = launch { viewModel.uiState.collect {} }
@@ -309,7 +317,7 @@ class SeriesDetailViewModelTest {
     @Test
     fun `markDownloadNotificationPromptShown persists via SettingsRepository`() = runTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
-        coEvery { libraryRepository.getSeriesDetail(1) } returns Result.success(sampleDetail())
+        coEvery { libraryRepository.getSeriesDetail("default", 1) } returns Result.success(sampleDetail())
         val prefsFlow = MutableStateFlow(AppPreferences())
         val settingsRepository = object : SettingsRepository {
             override fun observePreferences() = prefsFlow

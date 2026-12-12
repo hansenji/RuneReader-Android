@@ -5,6 +5,7 @@ import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.OfflineStorageStats
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
+import dev.vikingsen.runereader.core.model.ServerProfile
 
 @Immutable
 data class SettingsUiState(
@@ -19,9 +20,13 @@ data class SettingsUiState(
     val pinnedChapters: List<PinnedChapterSummary> = emptyList(),
     val isSyncing: Boolean = false,
     val isClearingCache: Boolean = false,
-    val showDisconnectConfirmDialog: Boolean = false,
+    val disconnectTargetServerId: String? = null,
+    val renameTargetProfile: ServerProfile? = null,
     val statusMessage: SettingsStatusMessage? = null,
-)
+) {
+    val showDisconnectConfirmDialog: Boolean
+        get() = disconnectTargetServerId != null
+}
 
 sealed interface SettingsStatusMessage {
     data class SyncSuccess(val flushedCount: Int) : SettingsStatusMessage
@@ -34,5 +39,9 @@ sealed interface SettingsStatusMessage {
 }
 
 sealed interface SettingsNavigationEvent {
-    data class OpenLogin(val isReauth: Boolean) : SettingsNavigationEvent
+    data class OpenLogin(
+        val isReauth: Boolean,
+        val reauthServerId: String? = null,
+        val isAddingServer: Boolean = false,
+    ) : SettingsNavigationEvent
 }

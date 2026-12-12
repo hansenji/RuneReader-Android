@@ -14,6 +14,7 @@ import dev.vikingsen.runereader.core.database.entity.VolumeEntity
 import dev.vikingsen.runereader.core.model.Chapter
 import dev.vikingsen.runereader.core.model.Collection
 import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.FitMode
@@ -49,7 +50,8 @@ internal fun parseKavitaIsoEpochMs(raw: String?): Long {
         .getOrDefault(0L)
 }
 
-internal fun LibraryDto.toEntity(): LibraryEntity = LibraryEntity(
+internal fun LibraryDto.toEntity(serverId: String): LibraryEntity = LibraryEntity(
+    serverId = serverId,
     id = id,
     name = name,
     typeValue = type,
@@ -60,9 +62,11 @@ internal fun LibraryEntity.toDomain(): Library = Library(
     name = name,
     type = LibraryType.fromKavitaInt(typeValue),
     coverImage = null,
+    serverId = serverId,
 )
 
 internal fun SeriesDto.toEntity(
+    serverId: String,
     metadata: SeriesMetadataDto? = null,
     json: Json,
     sortIndex: Int = 0,
@@ -93,6 +97,7 @@ internal fun SeriesDto.toEntity(
         ?: 0L
 
     return SeriesEntity(
+        serverId = serverId,
         id = id,
         libraryId = libraryId,
         libraryName = libraryName ?: existing?.libraryName,
@@ -138,9 +143,11 @@ internal fun SeriesEntity.toDomain(
     isWantToRead = isWantToRead,
     downloadStatus = downloadStatus,
     lastModifiedEpochMs = lastModifiedEpochMs,
+    serverId = serverId,
 )
 
-internal fun VolumeDto.toEntity(fallbackSeriesId: Int): VolumeEntity = VolumeEntity(
+internal fun VolumeDto.toEntity(serverId: String, fallbackSeriesId: Int): VolumeEntity = VolumeEntity(
+    serverId = serverId,
     id = id,
     seriesId = if (seriesId != 0) seriesId else fallbackSeriesId,
     number = number,
@@ -165,12 +172,15 @@ internal fun VolumeEntity.toDomain(
     pagesRead = pagesRead,
     chapters = chapters,
     downloadStatus = downloadStatus,
+    serverId = serverId,
 )
 
 internal fun ChapterDto.toEntity(
+    serverId: String,
     fallbackVolumeId: Int,
     fallbackSeriesId: Int,
 ): ChapterEntity = ChapterEntity(
+    serverId = serverId,
     id = id,
     volumeId = if (volumeId != 0) volumeId else fallbackVolumeId,
     seriesId = if (seriesId != 0) seriesId else fallbackSeriesId,
@@ -207,6 +217,7 @@ internal fun ChapterEntity.toDomain(
     lastReadingProgressUtcEpochMs = lastReadingProgressUtcEpochMs,
     downloadStatus = downloadStatus,
     downloadedPages = downloadedPages,
+    serverId = serverId,
 )
 
 internal fun ChapterDownloadEntity?.toDownloadStatus(): DownloadStatus =
@@ -224,7 +235,8 @@ internal fun aggregateDownloadStatus(statuses: List<DownloadStatus>): DownloadSt
     }
 }
 
-internal fun AppUserCollectionDto.toEntity(sortIndex: Int): CollectionEntity = CollectionEntity(
+internal fun AppUserCollectionDto.toEntity(serverId: String, sortIndex: Int): CollectionEntity = CollectionEntity(
+    serverId = serverId,
     id = id,
     title = title,
     summary = summary,
@@ -239,9 +251,11 @@ internal fun CollectionEntity.toDomain(): Collection = Collection(
     summary = summary,
     seriesCount = seriesCount,
     promoted = promoted,
+    serverId = serverId,
 )
 
-internal fun ReadingListDto.toEntity(sortIndex: Int): ReadingListEntity = ReadingListEntity(
+internal fun ReadingListDto.toEntity(serverId: String, sortIndex: Int): ReadingListEntity = ReadingListEntity(
+    serverId = serverId,
     id = id,
     title = title,
     summary = summary,
@@ -256,9 +270,11 @@ internal fun ReadingListEntity.toDomain(): ReadingList = ReadingList(
     summary = summary,
     itemCount = itemCount,
     promoted = promoted,
+    serverId = serverId,
 )
 
-internal fun ReadingListItemDto.toEntity(fallbackReadingListId: Int): ReadingListItemEntity = ReadingListItemEntity(
+internal fun ReadingListItemDto.toEntity(serverId: String, fallbackReadingListId: Int): ReadingListItemEntity = ReadingListItemEntity(
+    serverId = serverId,
     id = id,
     readingListId = if (readingListId != 0) readingListId else fallbackReadingListId,
     seriesId = seriesId,
@@ -282,10 +298,12 @@ internal fun ReadingListItemEntity.toDomain(): ReadingListItem = ReadingListItem
     chapterNumber = chapterNumber,
     title = title,
     sortOrder = sortOrder,
+    serverId = serverId,
 )
 
 internal fun ReadingProgressEntity.toDomain(): ReadingProgress = ReadingProgress(
     id = id,
+    serverId = serverId,
     chapterId = chapterId,
     localComicId = localComicId,
     seriesId = seriesId,
@@ -303,14 +321,16 @@ internal fun ReadingProgress.toEntity(
     isDirtyOverride: Boolean = isDirty,
     updatedAtOverride: Long = updatedAtEpochMs,
 ): ReadingProgressEntity {
+    val resolvedServerId = if (chapterId != null) serverId ?: DEFAULT_LEGACY_SERVER_ID else null
     val resolvedId = when {
         id.isNotBlank() -> id
-        chapterId != null -> ReadingProgressEntity.kavitaKey(chapterId!!)
+        chapterId != null -> ReadingProgressEntity.kavitaKey(resolvedServerId!!, chapterId!!)
         localComicId != null -> ReadingProgressEntity.localKey(localComicId!!)
         else -> error("ReadingProgress requires either chapterId or localComicId")
     }
     return ReadingProgressEntity(
         id = resolvedId,
+        serverId = resolvedServerId,
         chapterId = chapterId,
         localComicId = localComicId,
         seriesId = seriesId,
@@ -338,6 +358,7 @@ internal fun LocalComicEntity.toDomain(currentPage: Int = 0): LocalComic = Local
 
 internal fun SeriesReaderOverrideEntity.toDomain(): SeriesReaderOverride = SeriesReaderOverride(
     id = id,
+    serverId = serverId,
     seriesId = seriesId,
     localComicId = localComicId,
     readerMode = readerModeValue?.let { raw -> runCatching { ReaderMode.valueOf(raw) }.getOrNull() },
@@ -350,14 +371,16 @@ internal fun SeriesReaderOverrideEntity.toDomain(): SeriesReaderOverride = Serie
 internal fun SeriesReaderOverride.toEntity(
     updatedAtOverride: Long = updatedAtEpochMs,
 ): SeriesReaderOverrideEntity {
+    val resolvedServerId = if (seriesId != null) serverId ?: DEFAULT_LEGACY_SERVER_ID else null
     val resolvedId = when {
         id.isNotBlank() -> id
-        seriesId != null -> SeriesReaderOverrideEntity.kavitaKey(seriesId!!)
+        seriesId != null -> SeriesReaderOverrideEntity.kavitaKey(resolvedServerId!!, seriesId!!)
         localComicId != null -> SeriesReaderOverrideEntity.localKey(localComicId!!)
         else -> error("SeriesReaderOverride requires either seriesId or localComicId")
     }
     return SeriesReaderOverrideEntity(
         id = resolvedId,
+        serverId = resolvedServerId,
         seriesId = seriesId,
         localComicId = localComicId,
         readerModeValue = readerMode?.name,
@@ -369,6 +392,7 @@ internal fun SeriesReaderOverride.toEntity(
 }
 
 internal fun ChapterInfoDto.toDomain(
+    serverId: String,
     chapterId: Int,
     fallbackSeriesId: Int,
     fallbackVolumeId: Int,
@@ -398,6 +422,7 @@ internal fun ChapterInfoDto.toDomain(
     isLocal = false,
     doublePairs = doublePairs.orEmpty(),
     detectedReaderMode = detectedReaderMode,
+    serverId = serverId,
 )
 
 internal fun decodeStringList(json: Json, raw: String): List<String> =

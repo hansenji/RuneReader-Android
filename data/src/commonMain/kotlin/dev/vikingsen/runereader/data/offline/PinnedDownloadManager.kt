@@ -55,17 +55,19 @@ internal class PinnedDownloadManager(
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val jobsMutex = Mutex()
-    private val activeJobs = mutableMapOf<Int, Job>()
-    private val userCancelledChapters = mutableSetOf<Int>()
+    private val activeJobs = mutableMapOf<Pair<String, Int>, Job>()
+    private val userCancelledChapters = mutableSetOf<Pair<String, Int>>()
     private val queueMutex = Mutex()
 
     suspend fun pinChapter(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
     ): Result<Unit> {
         if (executeInlineWhenNoScheduler) {
             return executeChapterDownloadInline(
+                serverId = serverId,
                 chapterId = chapterId,
                 seriesId = seriesId,
                 volumeId = volumeId,
@@ -75,6 +77,7 @@ internal class PinnedDownloadManager(
         return withContext(Dispatchers.IO) {
             try {
                 val queued = enqueueChapter(
+                    serverId = serverId,
                     chapterId = chapterId,
                     seriesId = seriesId,
                     volumeId = volumeId,
@@ -92,15 +95,17 @@ internal class PinnedDownloadManager(
     }
 
     suspend fun pinVolume(
+        serverId: String,
         volumeId: Int,
         seriesId: Int,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val chapters = resolveChaptersForVolume(volumeId = volumeId, seriesId = seriesId)
+            val chapters = resolveChaptersForVolume(serverId = serverId, volumeId = volumeId, seriesId = seriesId)
             if (executeInlineWhenNoScheduler) {
                 for (chapter in chapters) {
                     currentCoroutineContext().ensureActive()
                     executeChapterDownloadInline(
+                        serverId = serverId,
                         chapterId = chapter.id,
                         seriesId = seriesId,
                         volumeId = volumeId,
@@ -111,6 +116,7 @@ internal class PinnedDownloadManager(
                 for (chapter in chapters) {
                     currentCoroutineContext().ensureActive()
                     val queued = enqueueChapter(
+                        serverId = serverId,
                         chapterId = chapter.id,
                         seriesId = seriesId,
                         volumeId = volumeId,
@@ -126,13 +132,14 @@ internal class PinnedDownloadManager(
         }
     }
 
-    suspend fun pinSeries(seriesId: Int): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun pinSeries(serverId: String, seriesId: Int): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val chapters = resolveChaptersForSeries(seriesId = seriesId)
+            val chapters = resolveChaptersForSeries(serverId = serverId, seriesId = seriesId)
             if (executeInlineWhenNoScheduler) {
                 for (chapter in chapters) {
                     currentCoroutineContext().ensureActive()
                     executeChapterDownloadInline(
+                        serverId = serverId,
                         chapterId = chapter.id,
                         seriesId = seriesId,
                         volumeId = chapter.volumeId,
@@ -143,6 +150,7 @@ internal class PinnedDownloadManager(
                 for (chapter in chapters) {
                     currentCoroutineContext().ensureActive()
                     val queued = enqueueChapter(
+                        serverId = serverId,
                         chapterId = chapter.id,
                         seriesId = seriesId,
                         volumeId = chapter.volumeId,
@@ -189,7 +197,7 @@ internal class PinnedDownloadManager(
             }
 
             var completedInBatch = 0
-            val seenChapterIds = initialPending.map { it.chapterId }.toMutableSet()
+            val seenChapterKeys = initialPending.map { it.serverId to it.chapterId }.toMutableSet()
 
             while (true) {
                 currentCoroutineContext().ensureActive()
@@ -197,9 +205,10 @@ internal class PinnedDownloadManager(
                 if (pending.isEmpty()) {
                     return@withLock DownloadQueueOutcome.COMPLETED
                 }
-                pending.forEach { seenChapterIds.add(it.chapterId) }
-                val totalChapters = maxOf(seenChapterIds.size, completedInBatch + pending.size)
+                pending.forEach { seenChapterKeys.add(it.serverId to it.chapterId) }
+                val totalChapters = maxOf(seenChapterKeys.size, completedInBatch + pending.size)
                 val next = pending.first()
+                val nextKey = next.serverId to next.chapterId
 
                 val chapterResult = try {
                     coroutineScope {
@@ -214,14 +223,12 @@ internal class PinnedDownloadManager(
                     }
                 } catch (e: CancellationException) {
                     if (!currentCoroutineContext().isActive) {
-                        // Parent worker was stopped by the OS/WorkManager.
-                        // Keep row QUEUED so WorkManager resumes it unless user cancelled it.
                         withContext(NonCancellable) {
                             val wasUserCancelled = jobsMutex.withLock {
-                                userCancelledChapters.remove(next.chapterId)
+                                userCancelledChapters.remove(nextKey)
                             }
                             if (!wasUserCancelled) {
-                                val latest = offlineCacheDao.getChapterDownload(next.chapterId)
+                                val latest = offlineCacheDao.getChapterDownload(next.serverId, next.chapterId)
                                 if (latest != null && latest.statusValue == DownloadStatus.DOWNLOADING.name) {
                                     offlineCacheDao.upsertChapterDownload(
                                         latest.copy(
@@ -234,8 +241,7 @@ internal class PinnedDownloadManager(
                         }
                         throw e
                     }
-                    // Single chapter was cancelled by the user; continue draining remaining queue.
-                    jobsMutex.withLock { userCancelledChapters.remove(next.chapterId) }
+                    jobsMutex.withLock { userCancelledChapters.remove(nextKey) }
                     ChapterOutcome.SKIPPED_CANCELLED
                 }
 
@@ -260,16 +266,32 @@ internal class PinnedDownloadManager(
         }
     }
 
-    suspend fun cancelDownload(chapterId: Int) {
+    suspend fun cancelDownload(serverId: String, chapterId: Int) {
+        val key = serverId to chapterId
         val jobToCancel = jobsMutex.withLock {
-            userCancelledChapters.add(chapterId)
-            activeJobs.remove(chapterId)
+            userCancelledChapters.add(key)
+            activeJobs.remove(key)
         }
-        val current = offlineCacheDao.getChapterDownload(chapterId)
+        val current = offlineCacheDao.getChapterDownload(serverId, chapterId)
         if (current != null && current.statusValue != DownloadStatus.DOWNLOADED.name) {
-            offlineCacheDao.deleteChapterDownload(chapterId)
+            offlineCacheDao.deleteChapterDownload(serverId, chapterId)
         }
         jobToCancel?.cancel()
+        if (offlineCacheDao.getPendingChapterDownloads().isEmpty()) {
+            downloadScheduler.cancelDownloads()
+        }
+    }
+
+    suspend fun cancelPendingDownloadsForServer(serverId: String) {
+        val pending = offlineCacheDao.getPendingChapterDownloads().filter { it.serverId == serverId }
+        val jobsToCancel = jobsMutex.withLock {
+            pending.forEach { userCancelledChapters.add(it.serverId to it.chapterId) }
+            val matchingKeys = activeJobs.keys.filter { it.first == serverId }
+            matchingKeys.forEach { userCancelledChapters.add(it) }
+            matchingKeys.mapNotNull { activeJobs.remove(it) }
+        }
+        offlineCacheDao.deletePendingChapterDownloadsByServerId(serverId)
+        jobsToCancel.forEach { it.cancel() }
         if (offlineCacheDao.getPendingChapterDownloads().isEmpty()) {
             downloadScheduler.cancelDownloads()
         }
@@ -278,7 +300,7 @@ internal class PinnedDownloadManager(
     suspend fun cancelAllPendingDownloads() {
         val pending = offlineCacheDao.getPendingChapterDownloads()
         val jobsToCancel = jobsMutex.withLock {
-            pending.forEach { userCancelledChapters.add(it.chapterId) }
+            pending.forEach { userCancelledChapters.add(it.serverId to it.chapterId) }
             activeJobs.keys.forEach { userCancelledChapters.add(it) }
             val jobs = activeJobs.values.toList()
             activeJobs.clear()
@@ -289,69 +311,73 @@ internal class PinnedDownloadManager(
         downloadScheduler.cancelDownloads()
     }
 
-    suspend fun removeChapterDownload(chapterId: Int) {
+    suspend fun removeChapterDownload(serverId: String, chapterId: Int) {
+        val key = serverId to chapterId
         val jobToCancel = jobsMutex.withLock {
-            userCancelledChapters.add(chapterId)
-            activeJobs.remove(chapterId)
+            userCancelledChapters.add(key)
+            activeJobs.remove(key)
         }
         jobToCancel?.cancel()
-        storageHelper.deleteChapterDirectory(chapterId)
-        offlineCacheDao.deleteByChapterId(chapterId)
-        offlineCacheDao.deleteChapterArchive(chapterId)
-        offlineCacheDao.deleteChapterDownload(chapterId)
+        storageHelper.deleteChapterDirectory(serverId, chapterId)
+        offlineCacheDao.deleteByChapterId(serverId, chapterId)
+        offlineCacheDao.deleteChapterArchive(serverId, chapterId)
+        offlineCacheDao.deleteChapterDownload(serverId, chapterId)
         if (offlineCacheDao.getPendingChapterDownloads().isEmpty()) {
             downloadScheduler.cancelDownloads()
         }
     }
 
-    suspend fun removeVolumeDownload(volumeId: Int) {
-        val downloads = offlineCacheDao.getDownloadsByVolumeId(volumeId)
-        val chapters = chapterDao.getByVolumeId(volumeId)
+    suspend fun removeVolumeDownload(serverId: String, volumeId: Int) {
+        val downloads = offlineCacheDao.getDownloadsByVolumeId(serverId, volumeId)
+        val chapters = chapterDao.getByVolumeId(serverId, volumeId)
         val chapterIds = (downloads.map { it.chapterId } + chapters.map { it.id }).distinct()
         for (chapterId in chapterIds) {
+            val key = serverId to chapterId
             val jobToCancel = jobsMutex.withLock {
-                userCancelledChapters.add(chapterId)
-                activeJobs.remove(chapterId)
+                userCancelledChapters.add(key)
+                activeJobs.remove(key)
             }
             jobToCancel?.cancel()
-            storageHelper.deleteChapterDirectory(chapterId)
+            storageHelper.deleteChapterDirectory(serverId, chapterId)
         }
-        offlineCacheDao.deleteByVolumeId(volumeId)
-        offlineCacheDao.deleteChapterArchivesByVolumeId(volumeId)
-        offlineCacheDao.deleteChapterDownloadsByVolumeId(volumeId)
+        offlineCacheDao.deleteByVolumeId(serverId, volumeId)
+        offlineCacheDao.deleteChapterArchivesByVolumeId(serverId, volumeId)
+        offlineCacheDao.deleteChapterDownloadsByVolumeId(serverId, volumeId)
         if (offlineCacheDao.getPendingChapterDownloads().isEmpty()) {
             downloadScheduler.cancelDownloads()
         }
     }
 
-    suspend fun removeSeriesDownload(seriesId: Int) {
-        val downloads = offlineCacheDao.getDownloadsBySeriesId(seriesId)
-        val chapters = chapterDao.getBySeriesId(seriesId)
+    suspend fun removeSeriesDownload(serverId: String, seriesId: Int) {
+        val downloads = offlineCacheDao.getDownloadsBySeriesId(serverId, seriesId)
+        val chapters = chapterDao.getBySeriesId(serverId, seriesId)
         val chapterIds = (downloads.map { it.chapterId } + chapters.map { it.id }).distinct()
         for (chapterId in chapterIds) {
+            val key = serverId to chapterId
             val jobToCancel = jobsMutex.withLock {
-                userCancelledChapters.add(chapterId)
-                activeJobs.remove(chapterId)
+                userCancelledChapters.add(key)
+                activeJobs.remove(key)
             }
             jobToCancel?.cancel()
-            storageHelper.deleteChapterDirectory(chapterId)
+            storageHelper.deleteChapterDirectory(serverId, chapterId)
         }
-        offlineCacheDao.deleteBySeriesId(seriesId)
-        offlineCacheDao.deleteChapterArchivesBySeriesId(seriesId)
-        offlineCacheDao.deleteChapterDownloadsBySeriesId(seriesId)
+        offlineCacheDao.deleteBySeriesId(serverId, seriesId)
+        offlineCacheDao.deleteChapterArchivesBySeriesId(serverId, seriesId)
+        offlineCacheDao.deleteChapterDownloadsBySeriesId(serverId, seriesId)
         if (offlineCacheDao.getPendingChapterDownloads().isEmpty()) {
             downloadScheduler.cancelDownloads()
         }
     }
 
     private suspend fun enqueueChapter(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
         fallbackTitle: String? = null,
         fallbackPages: Int = 0,
     ): Boolean {
-        val existingDownload = offlineCacheDao.getChapterDownload(chapterId)
+        val existingDownload = offlineCacheDao.getChapterDownload(serverId, chapterId)
         if (existingDownload != null &&
             (existingDownload.statusValue == DownloadStatus.DOWNLOADED.name ||
                 existingDownload.statusValue == DownloadStatus.DOWNLOADING.name ||
@@ -360,9 +386,9 @@ internal class PinnedDownloadManager(
             return existingDownload.statusValue != DownloadStatus.DOWNLOADED.name
         }
 
-        val cachedChapter = chapterDao.getById(chapterId)
-        val cachedSeries = seriesDao.getById(seriesId)
-        val existingArchive = offlineCacheDao.getChapterArchive(chapterId)
+        val cachedChapter = chapterDao.getById(serverId, chapterId)
+        val cachedSeries = seriesDao.getById(serverId, seriesId)
+        val existingArchive = offlineCacheDao.getChapterArchive(serverId, chapterId)
 
         val resolvedSeriesName = cachedSeries?.name?.takeIf { it.isNotBlank() } ?: ""
         val resolvedTitle = fallbackTitle?.takeIf { it.isNotBlank() }
@@ -375,11 +401,12 @@ internal class PinnedDownloadManager(
 
         if (existingArchive != null && storageHelper.exists(existingArchive.filePath)) {
             if (!existingArchive.isPinned) {
-                offlineCacheDao.promoteChapterArchiveToPinned(chapterId)
+                offlineCacheDao.promoteChapterArchiveToPinned(serverId, chapterId)
             }
             val finalPages = resolvedPages.takeIf { it > 0 } ?: existingArchive.pageCount
             offlineCacheDao.upsertChapterDownload(
                 ChapterDownloadEntity(
+                    serverId = serverId,
                     chapterId = chapterId,
                     seriesId = seriesId,
                     volumeId = volumeId,
@@ -394,9 +421,10 @@ internal class PinnedDownloadManager(
             return false
         }
 
-        jobsMutex.withLock { userCancelledChapters.remove(chapterId) }
+        jobsMutex.withLock { userCancelledChapters.remove(serverId to chapterId) }
         offlineCacheDao.upsertChapterDownload(
             ChapterDownloadEntity(
+                serverId = serverId,
                 chapterId = chapterId,
                 seriesId = seriesId,
                 volumeId = volumeId,
@@ -417,24 +445,27 @@ internal class PinnedDownloadManager(
     )
 
     private suspend fun executeChapterDownloadInline(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
     ): Result<Unit> {
+        val key = serverId to chapterId
         val currentJob = currentCoroutineContext().job
         val previousJob = jobsMutex.withLock {
-            userCancelledChapters.remove(chapterId)
-            activeJobs.put(chapterId, currentJob)
+            userCancelledChapters.remove(key)
+            activeJobs.put(key, currentJob)
         }
         previousJob?.cancel()
 
         return withContext(Dispatchers.IO) {
             try {
                 val resolved = resolveChapterMetadata(
+                    serverId = serverId,
                     chapterId = chapterId,
                     seriesId = seriesId,
                     volumeId = volumeId,
-                    existingEntity = offlineCacheDao.getChapterDownload(chapterId),
+                    existingEntity = offlineCacheDao.getChapterDownload(serverId, chapterId),
                 )
                 val outcome = downloadSingleChapterBody(
                     initialEntity = resolved.entity,
@@ -453,22 +484,22 @@ internal class PinnedDownloadManager(
                 }
             } catch (e: CancellationException) {
                 withContext(NonCancellable) {
-                    val current = offlineCacheDao.getChapterDownload(chapterId)
+                    val current = offlineCacheDao.getChapterDownload(serverId, chapterId)
                     if (current != null && current.statusValue != DownloadStatus.DOWNLOADED.name) {
-                        offlineCacheDao.deleteChapterDownload(chapterId)
+                        offlineCacheDao.deleteChapterDownload(serverId, chapterId)
                     }
                 }
                 throw e
             } catch (t: Throwable) {
-                markChapterFailed(chapterId)
+                markChapterFailed(serverId, chapterId)
                 Result.failure(t)
             } finally {
                 withContext(NonCancellable) {
                     jobsMutex.withLock {
-                        if (activeJobs[chapterId] === currentJob) {
-                            activeJobs.remove(chapterId)
+                        if (activeJobs[key] === currentJob) {
+                            activeJobs.remove(key)
                         }
-                        userCancelledChapters.remove(chapterId)
+                        userCancelledChapters.remove(key)
                     }
                 }
             }
@@ -481,18 +512,21 @@ internal class PinnedDownloadManager(
         totalChapters: Int,
         onProgressUpdate: suspend (DownloadNotificationState) -> Unit,
     ): ChapterOutcome {
+        val serverId = entity.serverId
         val chapterId = entity.chapterId
+        val key = serverId to chapterId
         val currentJob = currentCoroutineContext().job
         val previousJob = jobsMutex.withLock {
-            if (userCancelledChapters.contains(chapterId)) {
+            if (userCancelledChapters.contains(key)) {
                 return ChapterOutcome.SKIPPED_CANCELLED
             }
-            activeJobs.put(chapterId, currentJob)
+            activeJobs.put(key, currentJob)
         }
         previousJob?.cancel()
 
         return try {
             val resolved = resolveChapterMetadata(
+                serverId = serverId,
                 chapterId = chapterId,
                 seriesId = entity.seriesId,
                 volumeId = entity.volumeId,
@@ -508,27 +542,27 @@ internal class PinnedDownloadManager(
         } catch (e: CancellationException) {
             throw e
         } catch (e: UnauthenticatedException) {
-            markChapterFailed(chapterId)
+            markChapterFailed(serverId, chapterId)
             ChapterOutcome.UNAUTHENTICATED
         } catch (e: IOException) {
-            requeueChapter(chapterId)
+            requeueChapter(serverId, chapterId)
             ChapterOutcome.TRANSIENT_FAILURE
         } catch (e: KavitaHttpException) {
             if (e.statusCode in 500..599 || e.statusCode == 429) {
-                requeueChapter(chapterId)
+                requeueChapter(serverId, chapterId)
                 ChapterOutcome.TRANSIENT_FAILURE
             } else {
-                markChapterFailed(chapterId)
+                markChapterFailed(serverId, chapterId)
                 ChapterOutcome.PERMANENT_FAILURE
             }
         } catch (_: Throwable) {
-            markChapterFailed(chapterId)
+            markChapterFailed(serverId, chapterId)
             ChapterOutcome.PERMANENT_FAILURE
         } finally {
             withContext(NonCancellable) {
                 jobsMutex.withLock {
-                    if (activeJobs[chapterId] === currentJob) {
-                        activeJobs.remove(chapterId)
+                    if (activeJobs[key] === currentJob) {
+                        activeJobs.remove(key)
                     }
                 }
             }
@@ -536,20 +570,21 @@ internal class PinnedDownloadManager(
     }
 
     private suspend fun resolveChapterMetadata(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
         existingEntity: ChapterDownloadEntity?,
     ): ResolvedChapterDownload {
         val remoteInfo = runCatching {
-            remoteDataSource.getChapterInfo(chapterId, includeDimensions = false)
+            remoteDataSource.getChapterInfo(serverId, chapterId, includeDimensions = false)
         }.onFailure { error ->
             if (error is CancellationException) throw error
             if (error is UnauthenticatedException) throw error
         }.getOrNull()
 
-        val cachedChapter = chapterDao.getById(chapterId)
-        val cachedSeries = seriesDao.getById(seriesId)
+        val cachedChapter = chapterDao.getById(serverId, chapterId)
+        val cachedSeries = seriesDao.getById(serverId, seriesId)
 
         val resolvedSeriesId = remoteInfo?.seriesId?.takeIf { it > 0 } ?: seriesId
         val resolvedVolumeId = remoteInfo?.volumeId?.takeIf { it > 0 } ?: volumeId
@@ -573,6 +608,7 @@ internal class PinnedDownloadManager(
 
         return ResolvedChapterDownload(
             entity = ChapterDownloadEntity(
+                serverId = serverId,
                 chapterId = chapterId,
                 seriesId = resolvedSeriesId,
                 volumeId = resolvedVolumeId,
@@ -594,6 +630,7 @@ internal class PinnedDownloadManager(
         totalChapters: Int,
         onProgressUpdate: suspend (DownloadNotificationState) -> Unit,
     ): ChapterOutcome {
+        val serverId = initialEntity.serverId
         val chapterId = initialEntity.chapterId
         val totalPages = initialEntity.totalPages
         var downloadEntity = initialEntity.copy(
@@ -651,6 +688,7 @@ internal class PinnedDownloadManager(
 
         val archiveOutcome = when (format) {
             ContentFormat.PDF -> archiveDownloader.downloadChapterPdf(
+                serverId = serverId,
                 chapterId = chapterId,
                 seriesId = downloadEntity.seriesId,
                 volumeId = downloadEntity.volumeId,
@@ -658,6 +696,7 @@ internal class PinnedDownloadManager(
                 onProgress = onArchiveProgress,
             )
             ContentFormat.EPUB -> archiveDownloader.downloadChapterEpub(
+                serverId = serverId,
                 chapterId = chapterId,
                 seriesId = downloadEntity.seriesId,
                 volumeId = downloadEntity.volumeId,
@@ -665,6 +704,7 @@ internal class PinnedDownloadManager(
                 onProgress = onArchiveProgress,
             )
             else -> archiveDownloader.downloadChapterCbz(
+                serverId = serverId,
                 chapterId = chapterId,
                 seriesId = downloadEntity.seriesId,
                 volumeId = downloadEntity.volumeId,
@@ -676,23 +716,24 @@ internal class PinnedDownloadManager(
         if ((format == ContentFormat.PDF || format == ContentFormat.EPUB) &&
             archiveOutcome != ChapterArchiveDownloadOutcome.DOWNLOADED
         ) {
-            markChapterFailed(chapterId)
+            markChapterFailed(serverId, chapterId)
             return ChapterOutcome.PERMANENT_FAILURE
         }
 
         if (archiveOutcome != ChapterArchiveDownloadOutcome.DOWNLOADED) {
             for (page in 0 until totalPages) {
                 currentCoroutineContext().ensureActive()
-                storageHelper.withPageLock(chapterId, page) {
-                    val existing = offlineCacheDao.getPage(chapterId, page)
+                storageHelper.withPageLock(serverId, chapterId, page) {
+                    val existing = offlineCacheDao.getPage(serverId, chapterId, page)
                     if (existing != null && storageHelper.exists(existing.filePath)) {
                         if (!existing.isPinned) {
-                            offlineCacheDao.promotePageToPinned(chapterId, page)
+                            offlineCacheDao.promotePageToPinned(serverId, chapterId, page)
                         }
                     } else {
-                        val bytes = remoteDataSource.getReaderImage(chapterId, page)
-                        val path = storageHelper.writePageBytes(chapterId, page, bytes)
+                        val bytes = remoteDataSource.getReaderImage(serverId, chapterId, page)
+                        val path = storageHelper.writePageBytes(serverId, chapterId, page, bytes)
                         storageHelper.upsertPageRecord(
+                            serverId = serverId,
                             chapterId = chapterId,
                             pageNumber = page,
                             seriesId = downloadEntity.seriesId,
@@ -728,7 +769,7 @@ internal class PinnedDownloadManager(
         }
 
         val finalTotalPages = if (format == ContentFormat.EPUB) {
-            offlineCacheDao.getChapterArchive(chapterId)?.pageCount?.takeIf { it > 0 } ?: totalPages
+            offlineCacheDao.getChapterArchive(serverId, chapterId)?.pageCount?.takeIf { it > 0 } ?: totalPages
         } else {
             totalPages
         }
@@ -743,9 +784,9 @@ internal class PinnedDownloadManager(
         return ChapterOutcome.DOWNLOADED
     }
 
-    private suspend fun markChapterFailed(chapterId: Int) {
+    private suspend fun markChapterFailed(serverId: String, chapterId: Int) {
         runCatching {
-            val existing = offlineCacheDao.getChapterDownload(chapterId)
+            val existing = offlineCacheDao.getChapterDownload(serverId, chapterId)
             if (existing != null && existing.statusValue != DownloadStatus.DOWNLOADED.name) {
                 offlineCacheDao.upsertChapterDownload(
                     existing.copy(
@@ -757,9 +798,9 @@ internal class PinnedDownloadManager(
         }
     }
 
-    private suspend fun requeueChapter(chapterId: Int) {
+    private suspend fun requeueChapter(serverId: String, chapterId: Int) {
         runCatching {
-            val existing = offlineCacheDao.getChapterDownload(chapterId)
+            val existing = offlineCacheDao.getChapterDownload(serverId, chapterId)
             if (existing != null && existing.statusValue != DownloadStatus.DOWNLOADED.name) {
                 offlineCacheDao.upsertChapterDownload(
                     existing.copy(
@@ -771,27 +812,27 @@ internal class PinnedDownloadManager(
         }
     }
 
-    private suspend fun resolveChaptersForVolume(volumeId: Int, seriesId: Int) =
+    private suspend fun resolveChaptersForVolume(serverId: String, volumeId: Int, seriesId: Int) =
         runCatching {
-            val volumes = remoteDataSource.getVolumes(seriesId)
+            val volumes = remoteDataSource.getVolumes(serverId, seriesId)
             val target = volumes.firstOrNull { it.id == volumeId }
-            val chapters = target?.chapters.orEmpty().map { it.toEntity(volumeId, seriesId) }
+            val chapters = target?.chapters.orEmpty().map { it.toEntity(serverId, volumeId, seriesId) }
             if (chapters.isNotEmpty()) {
                 chapterDao.upsertAll(chapters)
             }
             chapters
         }.getOrNull()?.takeIf { it.isNotEmpty() }
-            ?: chapterDao.getByVolumeId(volumeId)
+            ?: chapterDao.getByVolumeId(serverId, volumeId)
 
-    private suspend fun resolveChaptersForSeries(seriesId: Int) =
+    private suspend fun resolveChaptersForSeries(serverId: String, seriesId: Int) =
         runCatching {
-            val detail = remoteDataSource.getSeriesDetail(seriesId)
+            val detail = remoteDataSource.getSeriesDetail(serverId, seriesId)
             val volumeChapters = detail.volumes.flatMap { vol ->
-                vol.chapters.map { it.toEntity(vol.id, seriesId) }
+                vol.chapters.map { it.toEntity(serverId, vol.id, seriesId) }
             }
-            val looseChapters = detail.chapters.map { it.toEntity(it.volumeId, seriesId) }
-            val specials = detail.specials.map { it.toEntity(it.volumeId, seriesId) }
-            val storyline = detail.storylineChapters.map { it.toEntity(it.volumeId, seriesId) }
+            val looseChapters = detail.chapters.map { it.toEntity(serverId, it.volumeId, seriesId) }
+            val specials = detail.specials.map { it.toEntity(serverId, it.volumeId, seriesId) }
+            val storyline = detail.storylineChapters.map { it.toEntity(serverId, it.volumeId, seriesId) }
             val all = (volumeChapters + looseChapters + specials + storyline)
                 .distinctBy { it.id }
             if (all.isNotEmpty()) {
@@ -799,7 +840,7 @@ internal class PinnedDownloadManager(
             }
             all
         }.getOrNull()?.takeIf { it.isNotEmpty() }
-            ?: chapterDao.getBySeriesId(seriesId)
+            ?: chapterDao.getBySeriesId(serverId, seriesId)
 
     private enum class ChapterOutcome {
         DOWNLOADED,

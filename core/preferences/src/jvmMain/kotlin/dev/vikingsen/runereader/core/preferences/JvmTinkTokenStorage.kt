@@ -20,6 +20,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.security.GeneralSecurityException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okio.BufferedSink
@@ -32,41 +33,60 @@ class JvmTinkTokenStorage(
     fileSystem: FileSystem = FileSystem.SYSTEM,
 ) : TokenStorage {
 
-    private val dataStore: DataStore<SecureTokens> = createDataStore(configDir, fileSystem)
+    private val dataStore: DataStore<SecureTokenStore> = createDataStore(configDir, fileSystem)
 
-    override val tokensFlow: Flow<SecureTokens>
-        get() = dataStore.data
+    override val tokensByServerFlow: Flow<Map<String, SecureTokens>> =
+        dataStore.data.map { it.normalized() }
 
-    override suspend fun getTokens(): SecureTokens = dataStore.data.first()
+    override suspend fun getAllTokens(): Map<String, SecureTokens> =
+        dataStore.data.first().normalized()
 
-    override suspend fun saveTokens(tokens: SecureTokens) {
-        dataStore.updateData { tokens }
+    override suspend fun getTokens(serverId: String): SecureTokens =
+        getAllTokens()[serverId] ?: SecureTokens()
+
+    override suspend fun saveTokens(serverId: String, tokens: SecureTokens) {
+        dataStore.updateData { current ->
+            val updated = current.normalized().toMutableMap()
+            updated[serverId] = tokens
+            SecureTokenStore(tokensByServer = updated)
+        }
     }
 
-    override suspend fun clearAuthTokens() {
+    override suspend fun clearAuthTokens(serverId: String) {
         dataStore.updateData { current ->
-            current.copy(
+            val updated = current.normalized().toMutableMap()
+            val existing = updated[serverId] ?: SecureTokens()
+            updated[serverId] = existing.copy(
                 accessToken = null,
                 refreshToken = null,
             )
+            SecureTokenStore(tokensByServer = updated)
+        }
+    }
+
+    override suspend fun removeServerTokens(serverId: String) {
+        dataStore.updateData { current ->
+            val updated = current.normalized().toMutableMap()
+            updated.remove(serverId)
+            SecureTokenStore(tokensByServer = updated)
         }
     }
 
     override suspend fun clearAll() {
-        dataStore.updateData { SecureTokens() }
+        dataStore.updateData { SecureTokenStore() }
     }
 
     private class EncryptedTokensSerializer(
         private val aead: Aead,
-    ) : OkioSerializer<SecureTokens> {
+    ) : OkioSerializer<SecureTokenStore> {
         private val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
         }
 
-        override val defaultValue: SecureTokens = SecureTokens()
+        override val defaultValue: SecureTokenStore = SecureTokenStore()
 
-        override suspend fun readFrom(source: BufferedSource): SecureTokens {
+        override suspend fun readFrom(source: BufferedSource): SecureTokenStore {
             val ciphertext = source.readByteArray()
             if (ciphertext.isEmpty()) return defaultValue
             return try {
@@ -74,7 +94,7 @@ class JvmTinkTokenStorage(
                 if (plaintext.isBlank()) {
                     defaultValue
                 } else {
-                    json.decodeFromString(SecureTokens.serializer(), plaintext)
+                    json.decodeFromString(SecureTokenStore.serializer(), plaintext)
                 }
             } catch (e: GeneralSecurityException) {
                 throw CorruptionException("Cannot decrypt tokens.", e)
@@ -83,8 +103,8 @@ class JvmTinkTokenStorage(
             }
         }
 
-        override suspend fun writeTo(t: SecureTokens, sink: BufferedSink) {
-            val plaintext = json.encodeToString(SecureTokens.serializer(), t).encodeToByteArray()
+        override suspend fun writeTo(t: SecureTokenStore, sink: BufferedSink) {
+            val plaintext = json.encodeToString(SecureTokenStore.serializer(), t).encodeToByteArray()
             val ciphertext = aead.encrypt(plaintext, ASSOCIATED_DATA)
             sink.write(ciphertext)
         }
@@ -99,7 +119,7 @@ class JvmTinkTokenStorage(
         private fun createDataStore(
             configDir: Path,
             fileSystem: FileSystem,
-        ): DataStore<SecureTokens> {
+        ): DataStore<SecureTokenStore> {
             fileSystem.createDirectories(configDir)
             val aead = loadOrCreateAead(configDir)
             return DataStoreFactory.create(
@@ -108,7 +128,7 @@ class JvmTinkTokenStorage(
                     serializer = EncryptedTokensSerializer(aead),
                     producePath = { configDir / TOKENS_FILE_NAME },
                 ),
-                corruptionHandler = ReplaceFileCorruptionHandler { SecureTokens() },
+                corruptionHandler = ReplaceFileCorruptionHandler { SecureTokenStore() },
             )
         }
 

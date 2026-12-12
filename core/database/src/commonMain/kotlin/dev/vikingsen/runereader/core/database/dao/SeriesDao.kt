@@ -17,16 +17,17 @@ interface SeriesDao {
     @Upsert
     suspend fun upsert(series: SeriesEntity)
 
-    @Query("SELECT * FROM series WHERE id = :seriesId")
-    suspend fun getById(seriesId: Int): SeriesEntity?
+    @Query("SELECT * FROM series WHERE serverId = :serverId AND id = :seriesId")
+    suspend fun getById(serverId: String, seriesId: Int): SeriesEntity?
 
-    @Query("SELECT * FROM series WHERE id = :seriesId")
-    fun observeById(seriesId: Int): Flow<SeriesEntity?>
+    @Query("SELECT * FROM series WHERE serverId = :serverId AND id = :seriesId")
+    fun observeById(serverId: String, seriesId: Int): Flow<SeriesEntity?>
 
     @Query(
         """
         SELECT * FROM series
-        WHERE (:libraryId IS NULL OR libraryId = :libraryId)
+        WHERE serverId = :serverId
+          AND (:libraryId IS NULL OR libraryId = :libraryId)
           AND (
             :query = ''
             OR name LIKE '%' || :query || '%'
@@ -55,6 +56,7 @@ interface SeriesDao {
         """,
     )
     fun pagingSource(
+        serverId: String,
         libraryId: Int? = null,
         query: String = "",
         sortField: SeriesSortField = SeriesSortField.SORT_NAME,
@@ -62,14 +64,17 @@ interface SeriesDao {
         readFilter: ReadStatusFilter = ReadStatusFilter.ALL,
     ): PagingSource<Int, SeriesEntity>
 
-    @Query("UPDATE series SET isWantToRead = :wantToRead WHERE id = :seriesId")
-    suspend fun updateWantToRead(seriesId: Int, wantToRead: Boolean)
+    @Query("UPDATE series SET isWantToRead = :wantToRead WHERE serverId = :serverId AND id = :seriesId")
+    suspend fun updateWantToRead(serverId: String, seriesId: Int, wantToRead: Boolean)
 
-    @Query("UPDATE series SET pagesRead = :pagesRead WHERE id = :seriesId")
-    suspend fun updatePagesRead(seriesId: Int, pagesRead: Int)
+    @Query("UPDATE series SET pagesRead = :pagesRead WHERE serverId = :serverId AND id = :seriesId")
+    suspend fun updatePagesRead(serverId: String, seriesId: Int, pagesRead: Int)
 
-    @Query("DELETE FROM series WHERE libraryId = :libraryId")
-    suspend fun deleteByLibraryId(libraryId: Int)
+    @Query("DELETE FROM series WHERE serverId = :serverId AND libraryId = :libraryId")
+    suspend fun deleteByLibraryId(serverId: String, libraryId: Int)
+
+    @Query("DELETE FROM series WHERE serverId = :serverId")
+    suspend fun deleteByServerId(serverId: String)
 
     @Query("DELETE FROM series")
     suspend fun deleteAll()

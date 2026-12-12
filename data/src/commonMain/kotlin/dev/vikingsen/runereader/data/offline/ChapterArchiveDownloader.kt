@@ -36,6 +36,7 @@ internal class ChapterArchiveDownloader(
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     suspend fun downloadChapterCbz(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
@@ -44,13 +45,13 @@ internal class ChapterArchiveDownloader(
         onProgress: (suspend (downloadedBytes: Long, totalBytes: Long?) -> Unit)? = null,
     ): ChapterArchiveDownloadOutcome {
         return try {
-            storageHelper.withChapterLock(chapterId) {
-                val existing = offlineCacheDao.getChapterArchive(chapterId)
+            storageHelper.withChapterLock(serverId, chapterId) {
+                val existing = offlineCacheDao.getChapterArchive(serverId, chapterId)
                 if (existing != null && storageHelper.exists(existing.filePath)) {
                     if (isPinned && !existing.isPinned) {
-                        offlineCacheDao.promoteChapterArchiveToPinned(chapterId)
+                        offlineCacheDao.promoteChapterArchiveToPinned(serverId, chapterId)
                     } else if (!existing.isPinned) {
-                        offlineCacheDao.touchChapterArchive(chapterId, clock())
+                        offlineCacheDao.touchChapterArchive(serverId, chapterId, clock())
                     }
                     return@withChapterLock ChapterArchiveDownloadOutcome.DOWNLOADED
                 }
@@ -68,7 +69,7 @@ internal class ChapterArchiveDownloader(
                 var downloadedBytes = 0L
                 var expectedTotalBytes: Long? = null
 
-                val archivePath = storageHelper.writeChapterArchive(chapterId) { sink ->
+                val archivePath = storageHelper.writeChapterArchive(serverId, chapterId) { sink ->
                     val chunkHandler: suspend (ByteArray, Int) -> Unit = { chunk, length ->
                         if (!canContinue()) {
                             throw StreamInterruptedException()
@@ -99,12 +100,13 @@ internal class ChapterArchiveDownloader(
 
                     if (onProgress != null) {
                         remoteDataSource.downloadChapterArchive(
+                            serverId = serverId,
                             chapterId = chapterId,
                             onContentLength = { expectedTotalBytes = it },
                             onChunk = chunkHandler,
                         )
                     } else {
-                        remoteDataSource.downloadChapterArchive(chapterId, chunkHandler)
+                        remoteDataSource.downloadChapterArchive(serverId, chapterId, chunkHandler)
                     }
                 }
 
@@ -120,6 +122,7 @@ internal class ChapterArchiveDownloader(
                 }
 
                 storageHelper.upsertChapterArchiveRecord(
+                    serverId = serverId,
                     chapterId = chapterId,
                     seriesId = seriesId,
                     volumeId = volumeId,
@@ -161,6 +164,7 @@ internal class ChapterArchiveDownloader(
     }
 
     suspend fun downloadChapterPdf(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
@@ -169,15 +173,15 @@ internal class ChapterArchiveDownloader(
         onProgress: (suspend (downloadedBytes: Long, totalBytes: Long?) -> Unit)? = null,
     ): ChapterArchiveDownloadOutcome {
         return try {
-            storageHelper.withChapterLock(chapterId) {
-                val existing = offlineCacheDao.getChapterArchive(chapterId)
+            storageHelper.withChapterLock(serverId, chapterId) {
+                val existing = offlineCacheDao.getChapterArchive(serverId, chapterId)
                 if (existing != null && storageHelper.exists(existing.filePath) &&
                     (pdfPageRenderer?.isPdf(existing.filePath) ?: existing.filePath.endsWith(".pdf", ignoreCase = true))
                 ) {
                     if (isPinned && !existing.isPinned) {
-                        offlineCacheDao.promoteChapterArchiveToPinned(chapterId)
+                        offlineCacheDao.promoteChapterArchiveToPinned(serverId, chapterId)
                     } else if (!existing.isPinned) {
-                        offlineCacheDao.touchChapterArchive(chapterId, clock())
+                        offlineCacheDao.touchChapterArchive(serverId, chapterId, clock())
                     }
                     return@withChapterLock ChapterArchiveDownloadOutcome.DOWNLOADED
                 }
@@ -195,7 +199,7 @@ internal class ChapterArchiveDownloader(
                 var downloadedBytes = 0L
                 var expectedTotalBytes: Long? = null
 
-                val pdfPath = storageHelper.writeChapterPdf(chapterId) { sink ->
+                val pdfPath = storageHelper.writeChapterPdf(serverId, chapterId) { sink ->
                     val chunkHandler: suspend (ByteArray, Int) -> Unit = { chunk, length ->
                         if (!canContinue()) {
                             throw StreamInterruptedException()
@@ -225,6 +229,7 @@ internal class ChapterArchiveDownloader(
                     }
 
                     remoteDataSource.downloadChapterPdf(
+                        serverId = serverId,
                         chapterId = chapterId,
                         onContentLength = { expectedTotalBytes = it },
                         onChunk = chunkHandler,
@@ -243,6 +248,7 @@ internal class ChapterArchiveDownloader(
                 }
 
                 storageHelper.upsertChapterArchiveRecord(
+                    serverId = serverId,
                     chapterId = chapterId,
                     seriesId = seriesId,
                     volumeId = volumeId,
@@ -276,6 +282,7 @@ internal class ChapterArchiveDownloader(
     }
 
     suspend fun downloadChapterEpub(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
@@ -284,16 +291,16 @@ internal class ChapterArchiveDownloader(
         onProgress: (suspend (downloadedBytes: Long, totalBytes: Long?) -> Unit)? = null,
     ): ChapterArchiveDownloadOutcome {
         return try {
-            storageHelper.withChapterLock(chapterId) {
-                val existing = offlineCacheDao.getChapterArchive(chapterId)
+            storageHelper.withChapterLock(serverId, chapterId) {
+                val existing = offlineCacheDao.getChapterArchive(serverId, chapterId)
                 if (existing != null &&
                     storageHelper.exists(existing.filePath) &&
                     existing.filePath.endsWith(".epub", ignoreCase = true)
                 ) {
                     if (isPinned && !existing.isPinned) {
-                        offlineCacheDao.promoteChapterArchiveToPinned(chapterId)
+                        offlineCacheDao.promoteChapterArchiveToPinned(serverId, chapterId)
                     } else if (!existing.isPinned) {
-                        offlineCacheDao.touchChapterArchive(chapterId, clock())
+                        offlineCacheDao.touchChapterArchive(serverId, chapterId, clock())
                     }
                     return@withChapterLock ChapterArchiveDownloadOutcome.DOWNLOADED
                 }
@@ -311,7 +318,7 @@ internal class ChapterArchiveDownloader(
                 var downloadedBytes = 0L
                 var expectedTotalBytes: Long? = null
 
-                val epubPath = storageHelper.writeChapterEpub(chapterId) { sink ->
+                val epubPath = storageHelper.writeChapterEpub(serverId, chapterId) { sink ->
                     val chunkHandler: suspend (ByteArray, Int) -> Unit = { chunk, length ->
                         if (!canContinue()) {
                             throw StreamInterruptedException()
@@ -342,12 +349,13 @@ internal class ChapterArchiveDownloader(
 
                     if (onProgress != null) {
                         remoteDataSource.downloadChapterArchive(
+                            serverId = serverId,
                             chapterId = chapterId,
                             onContentLength = { expectedTotalBytes = it },
                             onChunk = chunkHandler,
                         )
                     } else {
-                        remoteDataSource.downloadChapterArchive(chapterId, chunkHandler)
+                        remoteDataSource.downloadChapterArchive(serverId, chapterId, chunkHandler)
                     }
                 }
 
@@ -368,6 +376,7 @@ internal class ChapterArchiveDownloader(
                 }
 
                 storageHelper.upsertChapterArchiveRecord(
+                    serverId = serverId,
                     chapterId = chapterId,
                     seriesId = seriesId,
                     volumeId = volumeId,

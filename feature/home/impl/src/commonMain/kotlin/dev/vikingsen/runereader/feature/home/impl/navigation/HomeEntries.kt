@@ -8,11 +8,11 @@ import dev.vikingsen.runereader.feature.home.impl.HomeViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
 fun EntryProviderScope<NavKey>.homeEntries(
-    onOpenSeries: (Int) -> Unit,
-    onOpenChapter: (chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
+    onOpenSeries: (serverId: String, seriesId: Int) -> Unit,
+    onOpenChapter: (serverId: String, chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
     onOpenLocalComic: (Long) -> Unit,
-    onOpenCollection: (collectionId: Int, title: String) -> Unit,
-    onOpenReadingList: (readingListId: Int, title: String) -> Unit,
+    onOpenCollection: (serverId: String, collectionId: Int, title: String) -> Unit,
+    onOpenReadingList: (serverId: String, readingListId: Int, title: String) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     entry<HomeRoute> {

@@ -190,7 +190,7 @@ class ChallengerDataRegressionTest {
         val tokenStorage = FakeTokenStorage(SecureTokens(accessToken = "header.eyJleHAiOjE5OTk5OTk5OTl9.sig"))
         val remote = createRealRemoteDataSource(prefs, tokenStorage)
 
-        val result = runCatching { remote.getSeriesAllV2(pageNumber = 1, pageSize = 20) }
+        val result = runCatching { remote.getSeriesAllV2("default", pageNumber = 1, pageSize = 20) }
 
         assertTrue(
             "getSeriesAllV2 failed with query '${capturedQuery.get()}': ${result.exceptionOrNull()}",
@@ -248,6 +248,7 @@ class ChallengerDataRegressionTest {
 
         val job = launch(Dispatchers.IO) {
             libraryRepo.observePagedSeries(
+                serverId = "default",
                 libraryId = 1,
                 query = "Labyrinth",
                 sortField = SeriesSortField.SORT_NAME,
@@ -310,7 +311,7 @@ class ChallengerDataRegressionTest {
             json = createKavitaJson(),
         )
 
-        val result = libraryRepo.getRecentlyUpdated()
+        val result = libraryRepo.getRecentlyUpdated("default")
 
         assertTrue(
             "getRecentlyUpdated failed on Kavita RecentlyAddedItemDto: ${result.exceptionOrNull()}",
@@ -403,17 +404,17 @@ class ChallengerDataRegressionTest {
         val prefs = FakePreferencesManager(AppPreferences(prefetchCacheLimitMb = 0))
         val helper = OfflineStorageHelper(context, db.offlineCacheDao(), prefs, clock = { 1000L })
 
-        val pinned = helper.writePageBytes(10, 0, ByteArray(4096) { 1 })
+        val pinned = helper.writePageBytes("default", 10, 0, ByteArray(4096) { 1 })
         db.offlineCacheDao().upsertPage(
-            OfflinePageCacheEntity(10, 0, 1, 1, pinned.toString(), FileSystem.SYSTEM.metadata(pinned).size ?: 0L, 1L, isPinned = true),
+            OfflinePageCacheEntity("default", 10, 0, 1, 1, pinned.toString(), FileSystem.SYSTEM.metadata(pinned).size ?: 0L, 1L, isPinned = true),
         )
-        val unpinned1 = helper.writePageBytes(11, 0, ByteArray(4096) { 2 })
+        val unpinned1 = helper.writePageBytes("default", 11, 0, ByteArray(4096) { 2 })
         db.offlineCacheDao().upsertPage(
-            OfflinePageCacheEntity(11, 0, 1, 1, unpinned1.toString(), FileSystem.SYSTEM.metadata(unpinned1).size ?: 0L, 50L, isPinned = false),
+            OfflinePageCacheEntity("default", 11, 0, 1, 1, unpinned1.toString(), FileSystem.SYSTEM.metadata(unpinned1).size ?: 0L, 50L, isPinned = false),
         )
-        val unpinned2 = helper.writePageBytes(11, 1, ByteArray(4096) { 3 })
+        val unpinned2 = helper.writePageBytes("default", 11, 1, ByteArray(4096) { 3 })
         db.offlineCacheDao().upsertPage(
-            OfflinePageCacheEntity(11, 1, 1, 1, unpinned2.toString(), FileSystem.SYSTEM.metadata(unpinned2).size ?: 0L, 100L, isPinned = false),
+            OfflinePageCacheEntity("default", 11, 1, 1, 1, unpinned2.toString(), FileSystem.SYSTEM.metadata(unpinned2).size ?: 0L, 100L, isPinned = false),
         )
 
         helper.evictUnpinnedToLimit()
@@ -451,12 +452,12 @@ class ChallengerDataRegressionTest {
             scope = testScope,
         )
 
-        db.libraryDao().upsert(LibraryEntity(1, "Manga", 0))
+        db.libraryDao().upsert(LibraryEntity("default", 1, "Manga", 0))
         db.seriesDao().upsert(
-            SeriesEntity(10, 1, "Manga", "Berserk", null, "berserk", null, 1, 100, 5, 1f, 10f, 0, "[]", "[]", "[]", false, 1000L, 0),
+            SeriesEntity("default", 10, 1, "Manga", "Berserk", null, "berserk", null, 1, 100, 5, 1f, 10f, 0, "[]", "[]", "[]", false, 1000L, 0),
         )
         db.offlineCacheDao().upsertChapterDownload(
-            ChapterDownloadEntity(100, 10, 10, "Berserk", "Ch 1", DownloadStatus.DOWNLOADED.name, 10, 10, 1000L),
+            ChapterDownloadEntity("default", 100, 10, 10, "Berserk", "Ch 1", DownloadStatus.DOWNLOADED.name, 10, 10, 1000L),
         )
         val localId = db.localComicDao().upsertPreservingId(
             LocalComicEntity(uri = "file:///local.cbz", title = "Local", pageCount = 12, lastOpenedAtEpochMs = 100L, createdAtEpochMs = 100L),
@@ -467,14 +468,16 @@ class ChallengerDataRegressionTest {
 
         // Same-user login preserves Kavita data
         assertTrue(authRepo.login("https://kavita.example.com", "alice", "pw").isSuccess)
-        assertNotNull(db.seriesDao().getById(10))
-        assertNotNull(db.offlineCacheDao().getChapterDownload(100))
+        assertNotNull(db.seriesDao().getById("default", 10))
+        assertNotNull(db.offlineCacheDao().getChapterDownload("default", 100))
 
-        // Different-user login wipes Kavita data but preserves LocalComicEntity & local progress
+        // Different-user login adds a second profile without wiping first profile; removing first profile wipes only its data while preserving LocalComicEntity
         assertTrue(authRepo.login("https://kavita.example.com", "bob", "pw").isSuccess)
-        assertTrue(db.libraryDao().getAll().isEmpty())
-        assertNull(db.seriesDao().getById(10))
-        assertNull(db.offlineCacheDao().getChapterDownload(100))
+        assertNotNull(db.seriesDao().getById("default", 10))
+        authRepo.removeServerProfile("default")
+        assertTrue(db.libraryDao().getAll("default").isEmpty())
+        assertNull(db.seriesDao().getById("default", 10))
+        assertNull(db.offlineCacheDao().getChapterDownload("default", 100))
         assertNotNull(db.localComicDao().getById(localId))
         assertEquals(7, db.readingProgressDao().getByLocalComicId(localId)?.pageNum)
     }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 
 interface ReaderRepository {
     suspend fun loadKavitaChapter(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
@@ -19,15 +20,17 @@ interface ReaderRepository {
     suspend fun resolvePage(chapterInfo: ReaderChapterInfo, pageIndex: Int): PageSource
 
     fun observeProgress(
+        serverId: String? = null,
         chapterId: Int? = null,
         localComicId: Long? = null,
     ): Flow<ReadingProgress?>
 
     suspend fun saveProgress(progress: ReadingProgress, immediate: Boolean = false)
 
-    suspend fun flushDirtyProgress(): Result<Int>
+    suspend fun flushDirtyProgress(serverId: String? = null): Result<Int>
 
     suspend fun getSeriesReaderOverride(
+        serverId: String? = null,
         seriesId: Int? = null,
         localComicId: Long? = null,
     ): SeriesReaderOverride?
@@ -35,6 +38,7 @@ interface ReaderRepository {
     suspend fun saveSeriesReaderOverride(override: SeriesReaderOverride)
 
     suspend fun clearSeriesReaderOverride(
+        serverId: String? = null,
         seriesId: Int? = null,
         localComicId: Long? = null,
     )

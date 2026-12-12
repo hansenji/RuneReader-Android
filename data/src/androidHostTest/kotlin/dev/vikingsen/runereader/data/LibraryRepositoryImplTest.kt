@@ -83,7 +83,7 @@ class LibraryRepositoryImplTest {
             ),
         )
 
-        coEvery { remoteDataSource.getSeries(10) } returns SeriesDto(
+        coEvery { remoteDataSource.getSeries("default", 10) } returns SeriesDto(
             id = 10,
             name = "Berserk",
             libraryId = 1,
@@ -91,11 +91,11 @@ class LibraryRepositoryImplTest {
             pages = 48,
             pagesRead = 10,
         )
-        coEvery { remoteDataSource.getSeriesMetadata(10) } returns SeriesMetadataDto(
+        coEvery { remoteDataSource.getSeriesMetadata("default", 10) } returns SeriesMetadataDto(
             seriesId = 10,
             summary = "Dark fantasy",
         )
-        coEvery { remoteDataSource.getSeriesDetail(10) } returns SeriesDetailDto(
+        coEvery { remoteDataSource.getSeriesDetail("default", 10) } returns SeriesDetailDto(
             volumes = listOf(
                 VolumeDto(
                     id = 100,
@@ -112,16 +112,16 @@ class LibraryRepositoryImplTest {
             ),
         )
 
-        val onlineDetail = repo.getSeriesDetail(10).getOrThrow()
+        val onlineDetail = repo.getSeriesDetail("default", 10).getOrThrow()
         assertEquals("Dark fantasy", onlineDetail.series.summary)
         assertEquals(1, onlineDetail.volumes.size)
         assertEquals(DownloadStatus.DOWNLOADED, onlineDetail.volumes[0].chapters[0].downloadStatus)
         assertEquals(DownloadStatus.NOT_DOWNLOADED, onlineDetail.volumes[0].chapters[1].downloadStatus)
-        assertEquals(2, db.chapterDao().getBySeriesId(10).size)
+        assertEquals(2, db.chapterDao().getBySeriesId("default", 10).size)
 
         // Now simulate offline: should reconstruct from Room caches
-        coEvery { remoteDataSource.getSeries(10) } throws IOException("Offline")
-        val offlineDetail = repo.getSeriesDetail(10).getOrThrow()
+        coEvery { remoteDataSource.getSeries("default", 10) } throws IOException("Offline")
+        val offlineDetail = repo.getSeriesDetail("default", 10).getOrThrow()
         assertEquals("Berserk", offlineDetail.series.name)
         assertEquals(1, offlineDetail.volumes.size)
         assertEquals(2, offlineDetail.volumes[0].chapters.size)
@@ -155,7 +155,7 @@ class LibraryRepositoryImplTest {
         )
 
         coEvery {
-            remoteDataSource.getRecentlyUpdatedSeries(pageNumber = 1, pageSize = 20)
+            remoteDataSource.getRecentlyUpdatedSeries("default", pageNumber = 1, pageSize = 20)
         } returns listOf(
             SeriesDto(
                 id = 42,
@@ -174,7 +174,7 @@ class LibraryRepositoryImplTest {
             ),
         )
 
-        val result = repo.getRecentlyUpdated().getOrThrow()
+        val result = repo.getRecentlyUpdated("default").getOrThrow()
         assertEquals(2, result.size)
 
         val updated = result.first { it.id == 42 }
@@ -194,14 +194,14 @@ class LibraryRepositoryImplTest {
         assertEquals(listOf("Miura"), updated.writers)
         assertTrue(updated.lastModifiedEpochMs > 1_000_000L)
 
-        val persisted = db.seriesDao().getById(42)!!
+        val persisted = db.seriesDao().getById("default", 42)!!
         assertEquals(150, persisted.pages)
         assertEquals(75, persisted.pagesRead)
         assertTrue(persisted.isWantToRead)
         assertEquals(2, persisted.publicationStatus)
         assertEquals(0, persisted.sortIndex)
 
-        val insertedNew = db.seriesDao().getById(99)!!
+        val insertedNew = db.seriesDao().getById("default", 99)!!
         assertEquals("New Series", insertedNew.name)
         assertEquals(1, insertedNew.sortIndex)
     }
@@ -266,13 +266,13 @@ class LibraryRepositoryImplTest {
             ),
         )
 
-        val target = repo.resolveQuickLaunchTarget(50).getOrThrow()!!
+        val target = repo.resolveQuickLaunchTarget("default", 50).getOrThrow()!!
         assertEquals(502, target.chapterId)
         assertEquals(50, target.seriesId)
         assertEquals(500, target.volumeId)
         assertEquals(3, target.libraryId)
-        io.mockk.coVerify(exactly = 0) { remoteDataSource.getContinuePoint(any()) }
-        io.mockk.coVerify(exactly = 0) { remoteDataSource.getSeriesDetail(any()) }
+        io.mockk.coVerify(exactly = 0) { remoteDataSource.getContinuePoint(any(), any()) }
+        io.mockk.coVerify(exactly = 0) { remoteDataSource.getSeriesDetail(any(), any()) }
     }
 
     @Test
@@ -300,7 +300,7 @@ class LibraryRepositoryImplTest {
                 sortIndex = 0,
             ),
         )
-        coEvery { remoteDataSource.getContinuePoint(60) } returns ChapterDto(
+        coEvery { remoteDataSource.getContinuePoint("default", 60) } returns ChapterDto(
             id = 601,
             volumeId = 600,
             number = "1",
@@ -309,83 +309,83 @@ class LibraryRepositoryImplTest {
             pagesRead = 0,
         )
 
-        val target = repo.resolveQuickLaunchTarget(60).getOrThrow()!!
+        val target = repo.resolveQuickLaunchTarget("default", 60).getOrThrow()!!
         assertEquals(601, target.chapterId)
         assertEquals(60, target.seriesId)
         assertEquals(600, target.volumeId)
         assertEquals(4, target.libraryId)
-        io.mockk.coVerify(exactly = 1) { remoteDataSource.getContinuePoint(60) }
-        io.mockk.coVerify(exactly = 0) { remoteDataSource.getSeriesDetail(any()) }
+        io.mockk.coVerify(exactly = 1) { remoteDataSource.getContinuePoint("default", 60) }
+        io.mockk.coVerify(exactly = 0) { remoteDataSource.getSeriesDetail(any(), any()) }
     }
 
     @Test
     fun `home shelves persist to Room in server order and survive failed refresh`() = runTest {
-        coEvery { remoteDataSource.getOnDeck(0, 1, 20) } returns listOf(
+        coEvery { remoteDataSource.getOnDeck("default", 0, 1, 20) } returns listOf(
             SeriesDto(id = 20, libraryId = 1, name = "Saga", format = ContentFormat.ARCHIVE.kavitaValue, pages = 100, pagesRead = 10),
             SeriesDto(id = 10, libraryId = 1, name = "Berserk", format = ContentFormat.ARCHIVE.kavitaValue, pages = 200, pagesRead = 50),
         )
-        coEvery { remoteDataSource.getRecentlyUpdatedSeries(1, 20) } returns listOf(
+        coEvery { remoteDataSource.getRecentlyUpdatedSeries("default", 1, 20) } returns listOf(
             SeriesDto(id = 10, libraryId = 1, name = "Berserk", format = ContentFormat.ARCHIVE.kavitaValue, pages = 200, pagesRead = 50),
         )
-        coEvery { remoteDataSource.getRecentlyAddedSeries(0, 1, 20) } returns listOf(
+        coEvery { remoteDataSource.getRecentlyAddedSeries("default", 0, 1, 20) } returns listOf(
             SeriesDto(id = 30, libraryId = 1, name = "Dune", format = ContentFormat.EPUB.kavitaValue, pages = 300, pagesRead = 0),
         )
-        coEvery { remoteDataSource.getWantToRead(1, 50) } returns listOf(
+        coEvery { remoteDataSource.getWantToRead("default", 1, 50) } returns listOf(
             SeriesDto(id = 40, libraryId = 1, name = "Monstress", format = ContentFormat.ARCHIVE.kavitaValue, pages = 120, pagesRead = 0),
         )
-        coEvery { remoteDataSource.getCollections(false) } returns listOf(
+        coEvery { remoteDataSource.getCollections("default", false) } returns listOf(
             AppUserCollectionDto(id = 1, title = "Sci-Fi", itemCount = 4, promoted = true),
             AppUserCollectionDto(id = 2, title = "Fantasy", itemCount = 7, promoted = false),
         )
-        coEvery { remoteDataSource.getReadingLists() } returns listOf(
+        coEvery { remoteDataSource.getReadingLists("default") } returns listOf(
             ReadingListDto(id = 11, title = "Weekend", itemCount = 3, promoted = false),
         )
 
-        assertTrue(repo.getOnDeck().isSuccess)
-        assertTrue(repo.getRecentlyUpdated().isSuccess)
-        assertTrue(repo.getRecentlyAdded().isSuccess)
-        assertTrue(repo.getWantToRead().isSuccess)
-        assertTrue(repo.getCollections().isSuccess)
-        assertTrue(repo.getReadingLists().isSuccess)
+        assertTrue(repo.getOnDeck("default").isSuccess)
+        assertTrue(repo.getRecentlyUpdated("default").isSuccess)
+        assertTrue(repo.getRecentlyAdded("default").isSuccess)
+        assertTrue(repo.getWantToRead("default").isSuccess)
+        assertTrue(repo.getCollections("default").isSuccess)
+        assertTrue(repo.getReadingLists("default").isSuccess)
 
-        assertEquals(listOf(20, 10), repo.observeOnDeck().first().map { it.id })
-        assertEquals(listOf(10), repo.observeRecentlyUpdated().first().map { it.id })
-        assertEquals(listOf(30), repo.observeRecentlyAdded().first().map { it.id })
-        assertEquals(listOf(40), repo.observeWantToRead().first().map { it.id })
-        assertEquals(listOf("Sci-Fi", "Fantasy"), repo.observeCollections().first().map { it.title })
-        assertEquals(listOf("Weekend"), repo.observeReadingLists().first().map { it.title })
+        assertEquals(listOf(20, 10), repo.observeOnDeck("default").first().map { it.id })
+        assertEquals(listOf(10), repo.observeRecentlyUpdated("default").first().map { it.id })
+        assertEquals(listOf(30), repo.observeRecentlyAdded("default").first().map { it.id })
+        assertEquals(listOf(40), repo.observeWantToRead("default").first().map { it.id })
+        assertEquals(listOf("Sci-Fi", "Fantasy"), repo.observeCollections("default").first().map { it.title })
+        assertEquals(listOf("Weekend"), repo.observeReadingLists("default").first().map { it.title })
 
         // Failed refresh preserves cached Room data
-        coEvery { remoteDataSource.getOnDeck(0, 1, 20) } throws IOException("Offline")
-        assertTrue(repo.getOnDeck().isFailure)
-        assertEquals(listOf(20, 10), repo.observeOnDeck().first().map { it.id })
+        coEvery { remoteDataSource.getOnDeck("default", 0, 1, 20) } throws IOException("Offline")
+        assertTrue(repo.getOnDeck("default").isFailure)
+        assertEquals(listOf(20, 10), repo.observeOnDeck("default").first().map { it.id })
 
         // setWantToRead(false) removes series from Want To Read shelf immediately
-        coEvery { remoteDataSource.removeWantToRead(listOf(40)) } returns Unit
-        assertTrue(repo.setWantToRead(40, false).isSuccess)
-        assertTrue(repo.observeWantToRead().first().isEmpty())
+        coEvery { remoteDataSource.removeWantToRead("default", listOf(40)) } returns Unit
+        assertTrue(repo.setWantToRead("default", 40, false).isSuccess)
+        assertTrue(repo.observeWantToRead("default").first().isEmpty())
 
         // clearKavitaUserData clears all cached home shelves
         db.clearKavitaUserData()
-        assertTrue(repo.observeOnDeck().first().isEmpty())
-        assertTrue(repo.observeCollections().first().isEmpty())
-        assertTrue(repo.observeReadingLists().first().isEmpty())
+        assertTrue(repo.observeOnDeck("default").first().isEmpty())
+        assertTrue(repo.observeCollections("default").first().isEmpty())
+        assertTrue(repo.observeReadingLists("default").first().isEmpty())
     }
 
     @Test
     fun `series detail, collection series, and reading list items observe Room as source of truth`() = runTest {
-        coEvery { remoteDataSource.getSeriesAllV2(pageNumber = 1, pageSize = 100, filter = any()) } returns PagedSeriesResponse(
+        coEvery { remoteDataSource.getSeriesAllV2("default", pageNumber = 1, pageSize = 100, filter = any()) } returns PagedSeriesResponse(
             items = listOf(
                 SeriesDto(id = 70, libraryId = 1, name = "Monstress", format = ContentFormat.ARCHIVE.kavitaValue, pages = 100, pagesRead = 10),
                 SeriesDto(id = 71, libraryId = 1, name = "Saga", format = ContentFormat.ARCHIVE.kavitaValue, pages = 200, pagesRead = 50),
             ),
             pagination = PaginationHeader(currentPage = 1, itemsPerPage = 100, totalItems = 2, totalPages = 1),
         )
-        coEvery { remoteDataSource.getReadingListItems(9) } returns listOf(
+        coEvery { remoteDataSource.getReadingListItems("default", 9) } returns listOf(
             ReadingListItemDto(id = 2, readingListId = 9, seriesId = 71, seriesName = "Saga", volumeId = 1, chapterId = 20, order = 1),
             ReadingListItemDto(id = 1, readingListId = 9, seriesId = 70, seriesName = "Monstress", volumeId = 1, chapterId = 10, order = 0),
         )
-        coEvery { remoteDataSource.getSeries(70) } returns SeriesDto(
+        coEvery { remoteDataSource.getSeries("default", 70) } returns SeriesDto(
             id = 70,
             libraryId = 1,
             name = "Monstress",
@@ -393,8 +393,8 @@ class LibraryRepositoryImplTest {
             pages = 100,
             pagesRead = 10,
         )
-        coEvery { remoteDataSource.getSeriesMetadata(70) } returns SeriesMetadataDto(summary = "Fantasy epic")
-        coEvery { remoteDataSource.getSeriesDetail(70) } returns SeriesDetailDto(
+        coEvery { remoteDataSource.getSeriesMetadata("default", 70) } returns SeriesMetadataDto(summary = "Fantasy epic")
+        coEvery { remoteDataSource.getSeriesDetail("default", 70) } returns SeriesDetailDto(
             volumes = listOf(
                 VolumeDto(
                     id = 700,
@@ -410,29 +410,29 @@ class LibraryRepositoryImplTest {
             ),
         )
 
-        assertTrue(repo.getSeriesInCollection(5).isSuccess)
-        assertTrue(repo.getReadingListItems(9).isSuccess)
-        assertTrue(repo.getSeriesDetail(70).isSuccess)
+        assertTrue(repo.getSeriesInCollection("default", 5).isSuccess)
+        assertTrue(repo.getReadingListItems("default", 9).isSuccess)
+        assertTrue(repo.getSeriesDetail("default", 70).isSuccess)
 
-        assertEquals(listOf(70, 71), repo.observeSeriesInCollection(5).first().map { it.id })
-        assertEquals(listOf(1, 2), repo.observeReadingListItems(9).first().map { it.id })
-        val observedDetail = repo.observeSeriesDetail(70).first()!!
+        assertEquals(listOf(70, 71), repo.observeSeriesInCollection("default", 5).first().map { it.id })
+        assertEquals(listOf(1, 2), repo.observeReadingListItems("default", 9).first().map { it.id })
+        val observedDetail = repo.observeSeriesDetail("default", 70).first()!!
         assertEquals("Monstress", observedDetail.series.name)
         assertEquals("Fantasy epic", observedDetail.series.summary)
         assertEquals(1, observedDetail.volumes.size)
         assertEquals(7001, observedDetail.volumes.first().chapters.first().id)
 
         // Failed refreshes keep Room data intact
-        coEvery { remoteDataSource.getSeriesAllV2(pageNumber = 1, pageSize = 100, filter = any()) } throws IOException("Offline")
-        coEvery { remoteDataSource.getReadingListItems(9) } throws IOException("Offline")
-        assertTrue(repo.getSeriesInCollection(5).isFailure)
-        assertTrue(repo.getReadingListItems(9).isFailure)
-        assertEquals(listOf(70, 71), repo.observeSeriesInCollection(5).first().map { it.id })
-        assertEquals(listOf(1, 2), repo.observeReadingListItems(9).first().map { it.id })
+        coEvery { remoteDataSource.getSeriesAllV2("default", pageNumber = 1, pageSize = 100, filter = any()) } throws IOException("Offline")
+        coEvery { remoteDataSource.getReadingListItems("default", 9) } throws IOException("Offline")
+        assertTrue(repo.getSeriesInCollection("default", 5).isFailure)
+        assertTrue(repo.getReadingListItems("default", 9).isFailure)
+        assertEquals(listOf(70, 71), repo.observeSeriesInCollection("default", 5).first().map { it.id })
+        assertEquals(listOf(1, 2), repo.observeReadingListItems("default", 9).first().map { it.id })
 
         db.clearKavitaUserData()
-        assertTrue(repo.observeSeriesInCollection(5).first().isEmpty())
-        assertTrue(repo.observeReadingListItems(9).first().isEmpty())
-        assertEquals(null, repo.observeSeriesDetail(70).first())
+        assertTrue(repo.observeSeriesInCollection("default", 5).first().isEmpty())
+        assertTrue(repo.observeReadingListItems("default", 9).first().isEmpty())
+        assertEquals(null, repo.observeSeriesDetail("default", 70).first())
     }
 }

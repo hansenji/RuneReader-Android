@@ -28,21 +28,23 @@ internal class OfflineStorageHelper(
 
     private val locksMutex = Mutex()
     private val pageLocks = mutableMapOf<String, Mutex>()
-    private val chapterLocks = mutableMapOf<Int, Mutex>()
+    private val chapterLocks = mutableMapOf<Pair<String, Int>, Mutex>()
     private val evictionMutex = Mutex()
 
     val offlineRootDir: Path
         get() = storageProvider.filesDir / OFFLINE_PAGES_DIR
 
-    fun chapterDir(chapterId: Int): Path = offlineRootDir / chapterId.toString()
+    fun serverDir(serverId: String): Path = offlineRootDir / serverId
 
-    fun pagePath(chapterId: Int, pageNumber: Int): Path = chapterDir(chapterId) / pageNumber.toString()
+    fun chapterDir(serverId: String, chapterId: Int): Path = serverDir(serverId) / chapterId.toString()
 
-    fun chapterArchivePath(chapterId: Int): Path = chapterDir(chapterId) / CHAPTER_ARCHIVE_FILE_NAME
+    fun pagePath(serverId: String, chapterId: Int, pageNumber: Int): Path = chapterDir(serverId, chapterId) / pageNumber.toString()
 
-    fun chapterPdfPath(chapterId: Int): Path = chapterDir(chapterId) / CHAPTER_PDF_FILE_NAME
+    fun chapterArchivePath(serverId: String, chapterId: Int): Path = chapterDir(serverId, chapterId) / CHAPTER_ARCHIVE_FILE_NAME
 
-    fun chapterEpubPath(chapterId: Int): Path = chapterDir(chapterId) / CHAPTER_EPUB_FILE_NAME
+    fun chapterPdfPath(serverId: String, chapterId: Int): Path = chapterDir(serverId, chapterId) / CHAPTER_PDF_FILE_NAME
+
+    fun chapterEpubPath(serverId: String, chapterId: Int): Path = chapterDir(serverId, chapterId) / CHAPTER_EPUB_FILE_NAME
 
     fun exists(filePath: String): Boolean = runCatching {
         fileSystem.exists(filePath.toPath())
@@ -52,16 +54,16 @@ internal class OfflineStorageHelper(
         runCatching { fileSystem.delete(path) }
     }
 
-    suspend fun <T> withPageLock(chapterId: Int, pageNumber: Int, block: suspend () -> T): T {
+    suspend fun <T> withPageLock(serverId: String, chapterId: Int, pageNumber: Int, block: suspend () -> T): T {
         val mutex = locksMutex.withLock {
-            pageLocks.getOrPut("${chapterId}_$pageNumber") { Mutex() }
+            pageLocks.getOrPut("${serverId}_${chapterId}_$pageNumber") { Mutex() }
         }
         return mutex.withLock { block() }
     }
 
-    suspend fun <T> withChapterLock(chapterId: Int, block: suspend () -> T): T {
+    suspend fun <T> withChapterLock(serverId: String, chapterId: Int, block: suspend () -> T): T {
         val mutex = locksMutex.withLock {
-            chapterLocks.getOrPut(chapterId) { Mutex() }
+            chapterLocks.getOrPut(serverId to chapterId) { Mutex() }
         }
         return mutex.withLock { block() }
     }
@@ -71,10 +73,10 @@ internal class OfflineStorageHelper(
         return usable - incomingBytes >= minFreeDiskSpaceBytes
     }
 
-    fun writePageBytes(chapterId: Int, pageNumber: Int, bytes: ByteArray): Path {
-        val dir = chapterDir(chapterId)
+    fun writePageBytes(serverId: String, chapterId: Int, pageNumber: Int, bytes: ByteArray): Path {
+        val dir = chapterDir(serverId, chapterId)
         fileSystem.createDirectories(dir)
-        val target = pagePath(chapterId, pageNumber)
+        val target = pagePath(serverId, chapterId, pageNumber)
         val tmp = dir / "$pageNumber.tmp"
         try {
             fileSystem.write(tmp) {
@@ -103,26 +105,30 @@ internal class OfflineStorageHelper(
     }
 
     suspend fun writeChapterArchive(
+        serverId: String,
         chapterId: Int,
         writer: suspend (BufferedSink) -> Unit,
-    ): Path = writeChapterFile(chapterId, CHAPTER_ARCHIVE_FILE_NAME, writer)
+    ): Path = writeChapterFile(serverId, chapterId, CHAPTER_ARCHIVE_FILE_NAME, writer)
 
     suspend fun writeChapterPdf(
+        serverId: String,
         chapterId: Int,
         writer: suspend (BufferedSink) -> Unit,
-    ): Path = writeChapterFile(chapterId, CHAPTER_PDF_FILE_NAME, writer)
+    ): Path = writeChapterFile(serverId, chapterId, CHAPTER_PDF_FILE_NAME, writer)
 
     suspend fun writeChapterEpub(
+        serverId: String,
         chapterId: Int,
         writer: suspend (BufferedSink) -> Unit,
-    ): Path = writeChapterFile(chapterId, CHAPTER_EPUB_FILE_NAME, writer)
+    ): Path = writeChapterFile(serverId, chapterId, CHAPTER_EPUB_FILE_NAME, writer)
 
     private suspend fun writeChapterFile(
+        serverId: String,
         chapterId: Int,
         fileName: String,
         writer: suspend (BufferedSink) -> Unit,
     ): Path {
-        val dir = chapterDir(chapterId)
+        val dir = chapterDir(serverId, chapterId)
         fileSystem.createDirectories(dir)
         val target = dir / fileName
         val tmp = dir / "$fileName.tmp"
@@ -154,6 +160,7 @@ internal class OfflineStorageHelper(
     }
 
     suspend fun upsertChapterArchiveRecord(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
@@ -164,6 +171,7 @@ internal class OfflineStorageHelper(
         val sizeBytes = runCatching { fileSystem.metadata(path).size ?: 0L }.getOrDefault(0L)
         offlineCacheDao.upsertChapterArchive(
             OfflineChapterArchiveEntity(
+                serverId = serverId,
                 chapterId = chapterId,
                 seriesId = seriesId,
                 volumeId = volumeId,
@@ -177,6 +185,7 @@ internal class OfflineStorageHelper(
     }
 
     suspend fun upsertPageRecord(
+        serverId: String,
         chapterId: Int,
         pageNumber: Int,
         seriesId: Int,
@@ -187,6 +196,7 @@ internal class OfflineStorageHelper(
         val sizeBytes = runCatching { fileSystem.metadata(path).size ?: 0L }.getOrDefault(0L)
         offlineCacheDao.upsertPage(
             OfflinePageCacheEntity(
+                serverId = serverId,
                 chapterId = chapterId,
                 pageNumber = pageNumber,
                 seriesId = seriesId,
@@ -219,11 +229,11 @@ internal class OfflineStorageHelper(
                     val evictedBytes = when (candidate) {
                         is EvictionCandidate.Page -> {
                             val entry = candidate.entity
-                            withPageLock(entry.chapterId, entry.pageNumber) {
-                                val fresh = offlineCacheDao.getPage(entry.chapterId, entry.pageNumber)
+                            withPageLock(entry.serverId, entry.chapterId, entry.pageNumber) {
+                                val fresh = offlineCacheDao.getPage(entry.serverId, entry.chapterId, entry.pageNumber)
                                 if (fresh != null && !fresh.isPinned) {
                                     runCatching { fileSystem.delete(fresh.filePath.toPath()) }
-                                    offlineCacheDao.deletePage(fresh.chapterId, fresh.pageNumber)
+                                    offlineCacheDao.deletePage(fresh.serverId, fresh.chapterId, fresh.pageNumber)
                                     fresh.sizeBytes
                                 } else {
                                     null
@@ -232,11 +242,11 @@ internal class OfflineStorageHelper(
                         }
                         is EvictionCandidate.Archive -> {
                             val entry = candidate.entity
-                            withChapterLock(entry.chapterId) {
-                                val fresh = offlineCacheDao.getChapterArchive(entry.chapterId)
+                            withChapterLock(entry.serverId, entry.chapterId) {
+                                val fresh = offlineCacheDao.getChapterArchive(entry.serverId, entry.chapterId)
                                 if (fresh != null && !fresh.isPinned) {
                                     runCatching { fileSystem.delete(fresh.filePath.toPath()) }
-                                    offlineCacheDao.deleteChapterArchive(fresh.chapterId)
+                                    offlineCacheDao.deleteChapterArchive(fresh.serverId, fresh.chapterId)
                                     fresh.sizeBytes
                                 } else {
                                     null
@@ -261,21 +271,21 @@ internal class OfflineStorageHelper(
         evictionMutex.withLock {
             val unpinned = offlineCacheDao.getAllUnpinnedPages()
             for (entry in unpinned) {
-                withPageLock(entry.chapterId, entry.pageNumber) {
-                    val fresh = offlineCacheDao.getPage(entry.chapterId, entry.pageNumber)
+                withPageLock(entry.serverId, entry.chapterId, entry.pageNumber) {
+                    val fresh = offlineCacheDao.getPage(entry.serverId, entry.chapterId, entry.pageNumber)
                     if (fresh != null && !fresh.isPinned) {
                         runCatching { fileSystem.delete(fresh.filePath.toPath()) }
-                        offlineCacheDao.deletePage(fresh.chapterId, fresh.pageNumber)
+                        offlineCacheDao.deletePage(fresh.serverId, fresh.chapterId, fresh.pageNumber)
                     }
                 }
             }
             val unpinnedArchives = offlineCacheDao.getAllUnpinnedArchives()
             for (entry in unpinnedArchives) {
-                withChapterLock(entry.chapterId) {
-                    val fresh = offlineCacheDao.getChapterArchive(entry.chapterId)
+                withChapterLock(entry.serverId, entry.chapterId) {
+                    val fresh = offlineCacheDao.getChapterArchive(entry.serverId, entry.chapterId)
                     if (fresh != null && !fresh.isPinned) {
                         runCatching { fileSystem.delete(fresh.filePath.toPath()) }
-                        offlineCacheDao.deleteChapterArchive(fresh.chapterId)
+                        offlineCacheDao.deleteChapterArchive(fresh.serverId, fresh.chapterId)
                     }
                 }
             }
@@ -283,8 +293,12 @@ internal class OfflineStorageHelper(
         }
     }
 
-    fun deleteChapterDirectory(chapterId: Int) {
-        runCatching { fileSystem.deleteRecursively(chapterDir(chapterId)) }
+    fun deleteChapterDirectory(serverId: String, chapterId: Int) {
+        runCatching { fileSystem.deleteRecursively(chapterDir(serverId, chapterId)) }
+    }
+
+    fun deleteServerDirectory(serverId: String) {
+        runCatching { fileSystem.deleteRecursively(serverDir(serverId)) }
     }
 
     fun clearAllOfflinePages() {
@@ -295,10 +309,20 @@ internal class OfflineStorageHelper(
         val root = offlineRootDir
         if (!fileSystem.exists(root)) return
         runCatching {
-            fileSystem.list(root).forEach { dir ->
-                val isDir = runCatching { fileSystem.metadata(dir).isDirectory }.getOrDefault(false)
-                if (isDir && runCatching { fileSystem.list(dir).isEmpty() }.getOrDefault(false)) {
-                    runCatching { fileSystem.delete(dir) }
+            fileSystem.list(root).forEach { serverDir ->
+                val isServerDir = runCatching { fileSystem.metadata(serverDir).isDirectory }.getOrDefault(false)
+                if (isServerDir) {
+                    runCatching {
+                        fileSystem.list(serverDir).forEach { chapterDir ->
+                            val isChapDir = runCatching { fileSystem.metadata(chapterDir).isDirectory }.getOrDefault(false)
+                            if (isChapDir && runCatching { fileSystem.list(chapterDir).isEmpty() }.getOrDefault(false)) {
+                                runCatching { fileSystem.delete(chapterDir) }
+                            }
+                        }
+                    }
+                    if (runCatching { fileSystem.list(serverDir).isEmpty() }.getOrDefault(false)) {
+                        runCatching { fileSystem.delete(serverDir) }
+                    }
                 }
             }
         }

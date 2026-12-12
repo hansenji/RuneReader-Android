@@ -1,5 +1,6 @@
 package dev.vikingsen.runereader.core.network
 
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import dev.vikingsen.runereader.core.network.dto.RefreshTokenRequest
 import dev.vikingsen.runereader.core.network.dto.TokenRefreshResponse
 import dev.vikingsen.runereader.core.preferences.JwtClaimParser
@@ -20,17 +21,20 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.hostWithPortIfSpecified
 import io.ktor.http.isSuccess
+import io.ktor.util.AttributeKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Clock
+
+val KavitaServerIdAttribute = AttributeKey<String>("KavitaServerId")
 
 class KavitaAuthConfig {
     lateinit var tokenStorage: TokenStorage
     lateinit var preferencesManager: PreferencesManager
     lateinit var authEventBus: AuthEventBus
     var nowEpochSeconds: () -> Long = { Clock.System.now().epochSeconds }
-    var refreshMutex: Mutex = Mutex()
+    var refreshMutex: Mutex? = null
 }
 
 private val UNAUTHENTICATED_SUFFIXES = listOf(
@@ -50,10 +54,20 @@ val KavitaAuthPlugin = createClientPlugin("KavitaAuth", ::KavitaAuthConfig) {
     val preferencesManager = pluginConfig.preferencesManager
     val authEventBus = pluginConfig.authEventBus
     val nowEpochSeconds = pluginConfig.nowEpochSeconds
-    val refreshMutex = pluginConfig.refreshMutex
+    val overrideMutex = pluginConfig.refreshMutex
+    val mutexMapGuard = Mutex()
+    val perServerMutexes = mutableMapOf<String, Mutex>()
+
+    suspend fun mutexFor(serverId: String): Mutex {
+        if (overrideMutex != null) return overrideMutex
+        return mutexMapGuard.withLock {
+            perServerMutexes.getOrPut(serverId) { Mutex() }
+        }
+    }
 
     suspend fun performRefresh(
         client: HttpClient,
+        serverId: String,
         latestTokens: SecureTokens,
         originalRequest: HttpRequestBuilder,
     ): RefreshOutcome {
@@ -63,12 +77,13 @@ val KavitaAuthPlugin = createClientPlugin("KavitaAuth", ::KavitaAuthConfig) {
             return RefreshOutcome.TransientFailure
         }
         if (currentAccess.isNullOrBlank() || currentRefresh.isNullOrBlank()) {
-            tokenStorage.clearAuthTokens()
-            authEventBus.emit(AuthEvent.SessionExpired)
+            tokenStorage.clearAuthTokens(serverId)
+            authEventBus.emit(AuthEvent.SessionExpired(serverId))
             return RefreshOutcome.SessionExpired
         }
 
-        val configuredBase = preferencesManager.getServerUrl()?.trimEnd('/')
+        val configuredBase = (preferencesManager.getServerUrl(serverId) ?: preferencesManager.getServerUrl())
+            ?.trimEnd('/')
         val builtOriginalUrl = originalRequest.url.build()
         val fallbackOrigin = "${builtOriginalUrl.protocol.name}://${builtOriginalUrl.hostWithPortIfSpecified}"
         val baseUrl = if (!configuredBase.isNullOrBlank()) configuredBase else fallbackOrigin
@@ -82,6 +97,7 @@ val KavitaAuthPlugin = createClientPlugin("KavitaAuth", ::KavitaAuthConfig) {
             if (response.status.isSuccess()) {
                 val refreshed = response.body<TokenRefreshResponse>()
                 tokenStorage.saveTokens(
+                    serverId,
                     latestTokens.copy(
                         accessToken = refreshed.token,
                         refreshToken = refreshed.refreshToken,
@@ -89,8 +105,8 @@ val KavitaAuthPlugin = createClientPlugin("KavitaAuth", ::KavitaAuthConfig) {
                 )
                 RefreshOutcome.Success(refreshed.token)
             } else if (response.status.value in 400..499) {
-                tokenStorage.clearAuthTokens()
-                authEventBus.emit(AuthEvent.SessionExpired)
+                tokenStorage.clearAuthTokens(serverId)
+                authEventBus.emit(AuthEvent.SessionExpired(serverId))
                 RefreshOutcome.SessionExpired
             } else {
                 RefreshOutcome.TransientFailure
@@ -108,18 +124,23 @@ val KavitaAuthPlugin = createClientPlugin("KavitaAuth", ::KavitaAuthConfig) {
             return@on proceed(request)
         }
 
-        val initialTokens = tokenStorage.getTokens()
+        val serverId = request.attributes.getOrNull(KavitaServerIdAttribute)
+            ?: preferencesManager.getPreferences().activeServerProfile?.id
+            ?: DEFAULT_LEGACY_SERVER_ID
+        val serverMutex = mutexFor(serverId)
+
+        val initialTokens = tokenStorage.getTokens(serverId)
         var activeAccessToken = initialTokens.accessToken
         var sessionExpiredInLayer1 = false
 
         if (!activeAccessToken.isNullOrBlank() && JwtClaimParser.shouldRefresh(activeAccessToken, nowEpochSeconds())) {
-            refreshMutex.withLock {
-                val latestTokens = tokenStorage.getTokens()
+            serverMutex.withLock {
+                val latestTokens = tokenStorage.getTokens(serverId)
                 val latestAccess = latestTokens.accessToken
                 if (!latestAccess.isNullOrBlank() && !JwtClaimParser.shouldRefresh(latestAccess, nowEpochSeconds())) {
                     activeAccessToken = latestAccess
                 } else if (!latestAccess.isNullOrBlank() || !latestTokens.refreshToken.isNullOrBlank()) {
-                    when (val outcome = performRefresh(client, latestTokens, request)) {
+                    when (val outcome = performRefresh(client, serverId, latestTokens, request)) {
                         is RefreshOutcome.Success -> activeAccessToken = outcome.accessToken
                         RefreshOutcome.SessionExpired -> {
                             activeAccessToken = null
@@ -146,8 +167,8 @@ val KavitaAuthPlugin = createClientPlugin("KavitaAuth", ::KavitaAuthConfig) {
         val failedWithToken = activeAccessToken
         var retryToken: String? = null
 
-        refreshMutex.withLock {
-            val latestTokens = tokenStorage.getTokens()
+        serverMutex.withLock {
+            val latestTokens = tokenStorage.getTokens(serverId)
             val latestAccess = latestTokens.accessToken
             if (!latestAccess.isNullOrBlank() &&
                 latestAccess != failedWithToken &&
@@ -155,7 +176,7 @@ val KavitaAuthPlugin = createClientPlugin("KavitaAuth", ::KavitaAuthConfig) {
             ) {
                 retryToken = latestAccess
             } else if (!latestAccess.isNullOrBlank() || !latestTokens.refreshToken.isNullOrBlank()) {
-                when (val outcome = performRefresh(client, latestTokens, request)) {
+                when (val outcome = performRefresh(client, serverId, latestTokens, request)) {
                     is RefreshOutcome.Success -> retryToken = outcome.accessToken
                     RefreshOutcome.SessionExpired, RefreshOutcome.TransientFailure -> retryToken = null
                 }

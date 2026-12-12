@@ -5,6 +5,7 @@ import dev.vikingsen.runereader.composeapp.resources.error_open_cbz_failed
 
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.LocalComic
+import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.LocalComicRepository
 import dev.vikingsen.runereader.feature.reader.api.ReaderRoute
@@ -70,8 +71,15 @@ class AppNavViewModelTest {
         assertEquals(AuthState.LocalOnly, viewModel.authState.value)
 
         val authenticated = AuthState.Authenticated(
-            serverUrl = "https://kavita.example.com",
-            username = "reader",
+            profiles = listOf(
+                ServerProfile(
+                    id = "default",
+                    name = "Home Kavita",
+                    serverUrl = "https://kavita.example.com",
+                    username = "reader",
+                ),
+            ),
+            activeServerId = "default",
         )
         repoAuthState.value = authenticated
         advanceUntilIdle()
@@ -144,25 +152,34 @@ class AppNavViewModelTest {
 
     @Test
     fun `sessionExpiredEvents forwards repository events`() = runTest {
-        val expiredFlow = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val expiredFlow = MutableSharedFlow<String>(extraBufferCapacity = 1)
+        val profile = ServerProfile(
+            id = "default",
+            name = "Home Kavita",
+            serverUrl = "https://kavita.example.com",
+            username = "reader",
+        )
         val authRepository = mockk<AuthRepository> {
             every { authState } returns MutableStateFlow(
-                AuthState.Authenticated("https://kavita.example.com", "reader", sessionExpired = true),
+                AuthState.Authenticated(
+                    profiles = listOf(profile),
+                    activeServerId = "default",
+                    expiredServerIds = setOf("default"),
+                ),
             )
             every { sessionExpiredEvents } returns expiredFlow
         }
         val localComicRepository = mockk<LocalComicRepository>(relaxed = true)
         val viewModel = AppNavViewModel(authRepository, localComicRepository)
 
-        var received = false
+        var receivedServerId: String? = null
         val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            viewModel.sessionExpiredEvents.first()
-            received = true
+            receivedServerId = viewModel.sessionExpiredEvents.first()
         }
 
-        expiredFlow.emit(Unit)
+        expiredFlow.emit("default")
         advanceUntilIdle()
-        assertEquals(true, received)
+        assertEquals("default", receivedServerId)
         job.cancel()
     }
 }

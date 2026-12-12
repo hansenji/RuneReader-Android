@@ -34,7 +34,7 @@ Domain models (`ContentFormat.EPUB`, `ContentFormat.PDF`, `ReadingProgress.locat
 
 ## Track 4: Multi-Server & OPDS Support
 
-- [ ] **Multi-Server Profiles & Switching** — Support configuring multiple server profiles with quick switching, isolated per-server credentials/tokens, and server-scoped caches, downloads, and reading state.
+- [x] **Multi-Server Profiles & Switching** — Support configuring multiple Kavita server profiles (deduplicated by `(serverUrl, username)`) with quick switching in Library, combined Home feed with optional top-bar server filter, isolated per-server Tink credentials (`SecureTokenStore`) and Ktor token refresh mutexes, Room v5 `serverId`-scoped caches/downloads/progress/overrides (`MIGRATION_4_5`), per-server `offline_pages/<serverId>/<chapterId>` storage with seamless legacy upgrade, and full profile management & server-grouped downloads in Settings.
 - [ ] **OPDS Catalog Client (OPDS 1.2 / 2.0)** — Browse, search, and paginate OPDS feeds (Atom XML and OPDS 2.0 JSON), support authenticated catalogs, and stream or download acquisitions into the reader and offline library.
 - [ ] **KOSync Progress Sync** — Integrate the KOSync protocol (KOReader / Kobo reader sync, e.g., via Calibre-Web-Automated) to sync reading progress across devices for OPDS and local books.
 - [ ] **CrossPoint Sync** — Integrate CrossPoint Sync (`sync.crosspointreader.com` and self-hosted `crosspoint-sync` instances), building on KOSync progress sync with the extended `/api/v1` API for cross-device reading progress, bookmarks, highlights/notes, and reading stats.

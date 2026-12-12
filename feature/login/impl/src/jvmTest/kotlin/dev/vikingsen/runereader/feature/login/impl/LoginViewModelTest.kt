@@ -3,9 +3,11 @@ package dev.vikingsen.runereader.feature.login.impl
 import dev.vikingsen.runereader.feature.login.impl.resources.*
 
 import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.usecase.LoginUseCase
 import dev.vikingsen.runereader.domain.usecase.NormalizeServerUrlUseCase
+import dev.vikingsen.runereader.feature.login.api.LoginRoute
 import dev.vikingsen.runereader.feature.login.impl.di.featureLoginModule
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -51,13 +53,14 @@ class LoginViewModelTest {
         val mutableAuthState = MutableStateFlow(initialAuthState)
         override val authState: StateFlow<AuthState> = mutableAuthState
 
-        private val _sessionExpiredEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
-        override val sessionExpiredEvents: Flow<Unit> = _sessionExpiredEvents
+        private val _sessionExpiredEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+        override val sessionExpiredEvents: Flow<String> = _sessionExpiredEvents
 
         var nextLoginResult: Result<Unit> = Result.success(Unit)
         var lastLoginServerUrl: String? = null
         var lastLoginUsername: String? = null
         var lastLoginPassword: String? = null
+        var lastLoginDisplayName: String? = null
         var loginCallCount = 0
         var enterLocalOnlyCount = 0
 
@@ -65,20 +68,34 @@ class LoginViewModelTest {
             serverUrl: String,
             username: String,
             password: String,
+            displayName: String?,
         ): Result<Unit> {
             loginCallCount++
             lastLoginServerUrl = serverUrl
             lastLoginUsername = username
             lastLoginPassword = password
+            lastLoginDisplayName = displayName
             if (nextLoginResult.isSuccess) {
-                mutableAuthState.value = AuthState.Authenticated(
+                val profile = ServerProfile(
+                    id = "default",
+                    name = displayName?.takeIf { it.isNotBlank() } ?: "Kavita",
                     serverUrl = serverUrl,
                     username = username,
-                    sessionExpired = false,
+                )
+                mutableAuthState.value = AuthState.Authenticated(
+                    profiles = listOf(profile),
+                    activeServerId = profile.id,
+                    expiredServerIds = emptySet(),
                 )
             }
             return nextLoginResult
         }
+
+        override suspend fun switchActiveServer(serverId: String) = Unit
+
+        override suspend fun renameServerProfile(serverId: String, newName: String) = Unit
+
+        override suspend fun removeServerProfile(serverId: String) = Unit
 
         override suspend fun enterLocalOnlyMode() {
             enterLocalOnlyCount++
@@ -92,6 +109,8 @@ class LoginViewModelTest {
 
     private fun createViewModel(
         isReauth: Boolean = false,
+        reauthServerId: String? = null,
+        isAddingServer: Boolean = false,
         authRepository: AuthRepository = FakeAuthRepository(),
     ): LoginViewModel {
         val normalizeServerUrlUseCase = NormalizeServerUrlUseCase()
@@ -100,7 +119,11 @@ class LoginViewModelTest {
             authRepository = authRepository,
         )
         return LoginViewModel(
-            isReauth = isReauth,
+            route = LoginRoute(
+                isReauth = isReauth,
+                reauthServerId = reauthServerId,
+                isAddingServer = isAddingServer,
+            ),
             authRepository = authRepository,
             loginUseCase = loginUseCase,
             normalizeServerUrlUseCase = normalizeServerUrlUseCase,
@@ -182,7 +205,7 @@ class LoginViewModelTest {
         viewModel.submitLogin()
 
         val event = viewModel.events.first()
-        assertEquals(LoginEvent.LoginSuccess(isReauth = false), event)
+        assertEquals(LoginEvent.LoginSuccess(shouldPop = false), event)
         assertEquals("https://kavita.example.com", authRepository.lastLoginServerUrl)
         assertEquals("alice", authRepository.lastLoginUsername)
         assertEquals("hunter2", authRepository.lastLoginPassword)
@@ -224,14 +247,20 @@ class LoginViewModelTest {
 
     @Test
     fun `isReauth prefills serverUrl and username from AuthState and emits isReauth on success`() = runTest {
+        val profile = ServerProfile(
+            id = "default",
+            name = "Home Kavita",
+            serverUrl = "https://comics.lan:5000",
+            username = "reader",
+        )
         val authRepository = FakeAuthRepository(
             initialAuthState = AuthState.Authenticated(
-                serverUrl = "https://comics.lan:5000",
-                username = "reader",
-                sessionExpired = true,
+                profiles = listOf(profile),
+                activeServerId = "default",
+                expiredServerIds = setOf("default"),
             ),
         )
-        val viewModel = createViewModel(isReauth = true, authRepository = authRepository)
+        val viewModel = createViewModel(isReauth = true, reauthServerId = "default", authRepository = authRepository)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect {}
         }
@@ -243,7 +272,7 @@ class LoginViewModelTest {
         viewModel.onPasswordChanged("new-pass")
         viewModel.submitLogin()
 
-        assertEquals(LoginEvent.LoginSuccess(isReauth = true), viewModel.events.first())
+        assertEquals(LoginEvent.LoginSuccess(shouldPop = true), viewModel.events.first())
     }
 
     @Test
@@ -257,9 +286,16 @@ class LoginViewModelTest {
         assertEquals("", viewModel.uiState.value.serverUrl)
 
         authRepository.mutableAuthState.value = AuthState.Authenticated(
-            serverUrl = "https://delayed.example.com",
-            username = "bob",
-            sessionExpired = true,
+            profiles = listOf(
+                ServerProfile(
+                    id = "default",
+                    name = "Delayed",
+                    serverUrl = "https://delayed.example.com",
+                    username = "bob",
+                ),
+            ),
+            activeServerId = "default",
+            expiredServerIds = setOf("default"),
         )
 
         assertEquals("https://delayed.example.com", viewModel.uiState.value.serverUrl)
@@ -313,7 +349,7 @@ class LoginViewModelTest {
                 featureLoginModule,
             )
         }
-        val viewModel = app.koin.get<LoginViewModel> { parametersOf(true) }
+        val viewModel = app.koin.get<LoginViewModel> { parametersOf(LoginRoute(isReauth = true)) }
         assertTrue(viewModel.uiState.value.isReauth)
         coVerify(atLeast = 1) { authRepository.authState }
         app.close()

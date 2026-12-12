@@ -21,6 +21,7 @@ import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.OfflineStorageStats
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
+import dev.vikingsen.runereader.core.model.ServerProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -39,25 +40,35 @@ class SettingsScreenTest {
 
     @Test
     fun authenticatedExpiredSessionShowsWarningAndTriggersActions() {
-        var reauthClicked = false
+        var reauthServerId: String? = null
         var syncClicked = false
-        var disconnectClicked = false
+        var disconnectServerId: String? = null
+        val profile = ServerProfile(
+            id = "default",
+            name = "Home Kavita",
+            serverUrl = "https://example.invalid",
+            username = "reader_one",
+        )
 
         composeRule.setContent {
             MaterialTheme {
                 SettingsScreen(
                     uiState = SettingsUiState(
                         authState = AuthState.Authenticated(
-                            serverUrl = "https://example.invalid",
-                            username = "reader_one",
-                            sessionExpired = true,
+                            profiles = listOf(profile),
+                            activeServerId = "default",
+                            expiredServerIds = setOf("default"),
                         ),
                     ),
                     onSyncProgressNow = { syncClicked = true },
-                    onReauthenticateClick = { reauthClicked = true },
-                    onSwitchServerClick = {},
+                    onReauthenticateClick = { reauthServerId = it },
+                    onAddServerClick = {},
+                    onSelectActiveServer = {},
+                    onRequestRenameServer = {},
+                    onDismissRenameDialog = {},
+                    onConfirmRenameServer = { _, _ -> },
                     onConnectServerClick = {},
-                    onRequestDisconnect = { disconnectClicked = true },
+                    onRequestDisconnect = { disconnectServerId = it },
                     onDismissDisconnectDialog = {},
                     onConfirmDisconnect = {},
                     onReaderModeSelected = {},
@@ -71,24 +82,24 @@ class SettingsScreenTest {
                     onPrefetchWifiOnlyChanged = {},
                     onPrefetchCacheLimitSelected = {},
                     onClearPrefetchCache = {},
-                    onRemovePinnedChapter = {},
-                    onCancelChapterDownload = {},
+                    onRemovePinnedChapter = { _, _ -> },
+                    onCancelChapterDownload = { _, _ -> },
                     onStatusMessageConsumed = {},
                 )
             }
         }
 
-        composeRule.onNodeWithText("reader_one").assertIsDisplayed()
-        composeRule.onNodeWithText("https://example.invalid").assertIsDisplayed()
+        composeRule.onNodeWithText("Home Kavita").assertIsDisplayed()
+        composeRule.onNodeWithText("reader_one · https://example.invalid").assertIsDisplayed()
         composeRule.onNodeWithText(runBlocking { getString(Res.string.settings_account_session_expired) }).assertIsDisplayed()
 
         composeRule.onNodeWithText(runBlocking { getString(Res.string.settings_action_reauthenticate) }).performClick()
         composeRule.onNodeWithText(runBlocking { getString(Res.string.settings_action_sync_progress) }).performClick()
         composeRule.onNodeWithText(runBlocking { getString(Res.string.settings_action_disconnect) }).performClick()
 
-        assertTrue(reauthClicked)
+        assertEquals("default", reauthServerId)
         assertTrue(syncClicked)
-        assertTrue(disconnectClicked)
+        assertEquals("default", disconnectServerId)
     }
 
     @Test
@@ -101,7 +112,11 @@ class SettingsScreenTest {
                     uiState = SettingsUiState(authState = AuthState.LocalOnly),
                     onSyncProgressNow = {},
                     onReauthenticateClick = {},
-                    onSwitchServerClick = {},
+                    onAddServerClick = {},
+                    onSelectActiveServer = {},
+                    onRequestRenameServer = {},
+                    onDismissRenameDialog = {},
+                    onConfirmRenameServer = { _, _ -> },
                     onConnectServerClick = { connectClicked = true },
                     onRequestDisconnect = {},
                     onDismissDisconnectDialog = {},
@@ -117,8 +132,8 @@ class SettingsScreenTest {
                     onPrefetchWifiOnlyChanged = {},
                     onPrefetchCacheLimitSelected = {},
                     onClearPrefetchCache = {},
-                    onRemovePinnedChapter = {},
-                    onCancelChapterDownload = {},
+                    onRemovePinnedChapter = { _, _ -> },
+                    onCancelChapterDownload = { _, _ -> },
                     onStatusMessageConsumed = {},
                 )
             }
@@ -130,8 +145,8 @@ class SettingsScreenTest {
 
     @Test
     fun pinnedChaptersRenderAndTriggerRemoveOrCancel() {
-        val removedIds = mutableListOf<Int>()
-        val cancelledIds = mutableListOf<Int>()
+        val removedChapters = mutableListOf<Pair<String, Int>>()
+        val cancelledChapters = mutableListOf<Pair<String, Int>>()
 
         composeRule.setContent {
             MaterialTheme {
@@ -146,6 +161,7 @@ class SettingsScreenTest {
                         ),
                         pinnedChapters = listOf(
                             PinnedChapterSummary(
+                                serverId = "default",
                                 chapterId = 11,
                                 seriesId = 1,
                                 volumeId = 1,
@@ -157,6 +173,7 @@ class SettingsScreenTest {
                                 status = DownloadStatus.DOWNLOADED,
                             ),
                             PinnedChapterSummary(
+                                serverId = "default",
                                 chapterId = 12,
                                 seriesId = 1,
                                 volumeId = 1,
@@ -171,7 +188,11 @@ class SettingsScreenTest {
                     ),
                     onSyncProgressNow = {},
                     onReauthenticateClick = {},
-                    onSwitchServerClick = {},
+                    onAddServerClick = {},
+                    onSelectActiveServer = {},
+                    onRequestRenameServer = {},
+                    onDismissRenameDialog = {},
+                    onConfirmRenameServer = { _, _ -> },
                     onConnectServerClick = {},
                     onRequestDisconnect = {},
                     onDismissDisconnectDialog = {},
@@ -187,8 +208,8 @@ class SettingsScreenTest {
                     onPrefetchWifiOnlyChanged = {},
                     onPrefetchCacheLimitSelected = {},
                     onClearPrefetchCache = {},
-                    onRemovePinnedChapter = { removedIds += it },
-                    onCancelChapterDownload = { cancelledIds += it },
+                    onRemovePinnedChapter = { serverId, chapterId -> removedChapters += serverId to chapterId },
+                    onCancelChapterDownload = { serverId, chapterId -> cancelledChapters += serverId to chapterId },
                     onStatusMessageConsumed = {},
                 )
             }
@@ -204,8 +225,8 @@ class SettingsScreenTest {
         composeRule.onNodeWithContentDescription(runBlocking { getString(Res.string.settings_cd_cancel_download) })
             .performClick()
 
-        assertEquals(listOf(11), removedIds)
-        assertEquals(listOf(12), cancelledIds)
+        assertEquals(listOf("default" to 11), removedChapters)
+        assertEquals(listOf("default" to 12), cancelledChapters)
     }
 
     @Test
@@ -218,7 +239,11 @@ class SettingsScreenTest {
                     uiState = SettingsUiState(authState = AuthState.LocalOnly),
                     onSyncProgressNow = {},
                     onReauthenticateClick = {},
-                    onSwitchServerClick = {},
+                    onAddServerClick = {},
+                    onSelectActiveServer = {},
+                    onRequestRenameServer = {},
+                    onDismissRenameDialog = {},
+                    onConfirmRenameServer = { _, _ -> },
                     onConnectServerClick = {},
                     onRequestDisconnect = {},
                     onDismissDisconnectDialog = {},
@@ -235,8 +260,8 @@ class SettingsScreenTest {
                     onPrefetchWifiOnlyChanged = {},
                     onPrefetchCacheLimitSelected = {},
                     onClearPrefetchCache = {},
-                    onRemovePinnedChapter = {},
-                    onCancelChapterDownload = {},
+                    onRemovePinnedChapter = { _, _ -> },
+                    onCancelChapterDownload = { _, _ -> },
                     onStatusMessageConsumed = {},
                 )
             }
@@ -260,7 +285,11 @@ class SettingsScreenTest {
                     uiState = SettingsUiState(authState = AuthState.LocalOnly),
                     onSyncProgressNow = {},
                     onReauthenticateClick = {},
-                    onSwitchServerClick = {},
+                    onAddServerClick = {},
+                    onSelectActiveServer = {},
+                    onRequestRenameServer = {},
+                    onDismissRenameDialog = {},
+                    onConfirmRenameServer = { _, _ -> },
                     onConnectServerClick = {},
                     onRequestDisconnect = {},
                     onDismissDisconnectDialog = {},
@@ -277,8 +306,8 @@ class SettingsScreenTest {
                     onDownloadsWifiOnlyChanged = { downloadsWifiValues += it },
                     onPrefetchCacheLimitSelected = {},
                     onClearPrefetchCache = {},
-                    onRemovePinnedChapter = {},
-                    onCancelChapterDownload = {},
+                    onRemovePinnedChapter = { _, _ -> },
+                    onCancelChapterDownload = { _, _ -> },
                     onStatusMessageConsumed = {},
                 )
             }

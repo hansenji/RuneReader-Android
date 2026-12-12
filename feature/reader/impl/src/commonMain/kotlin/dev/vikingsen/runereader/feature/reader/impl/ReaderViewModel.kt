@@ -202,8 +202,10 @@ internal class ReaderViewModel(
             )
         }
         targetToClear?.let { (seriesId, localComicId) ->
+            val targetServerId = (route as? ReaderRoute.KavitaChapter)?.serverId
             enqueueOverrideWrite {
                 readerRepository.clearSeriesReaderOverride(
+                    serverId = targetServerId,
                     seriesId = seriesId,
                     localComicId = localComicId,
                 )
@@ -678,6 +680,7 @@ internal class ReaderViewModel(
                     libraryId = info.libraryId,
                     startPosition = startPosition,
                     showTransitionBanner = showTransitionBanner,
+                    serverId = info.serverId,
                 ),
             )
         }
@@ -703,6 +706,7 @@ internal class ReaderViewModel(
                     libraryId = info.libraryId,
                     startPosition = startPosition,
                     showTransitionBanner = showTransitionBanner,
+                    serverId = info.serverId,
                 ),
             )
         }
@@ -791,6 +795,7 @@ internal class ReaderViewModel(
 
             val result = when (route) {
                 is ReaderRoute.KavitaChapter -> readerRepository.loadKavitaChapter(
+                    serverId = route.serverId,
                     chapterId = route.chapterId,
                     seriesId = route.seriesId,
                     volumeId = route.volumeId,
@@ -827,6 +832,7 @@ internal class ReaderViewModel(
                         ChapterStartPosition.RESUME -> {
                             val savedProgress = runCatching {
                                 readerRepository.observeProgress(
+                                    serverId = if (info.isLocal) null else info.serverId,
                                     chapterId = if (info.isLocal) null else info.chapterId,
                                     localComicId = info.localComicId,
                                 ).firstOrNull()
@@ -839,6 +845,7 @@ internal class ReaderViewModel(
                     } else {
                         runCatching {
                             readerRepository.getSeriesReaderOverride(
+                                serverId = if (info.isLocal) null else info.serverId,
                                 seriesId = if (info.isLocal) null else info.seriesId.takeIf { it > 0 },
                                 localComicId = info.localComicId,
                             )
@@ -944,6 +951,7 @@ internal class ReaderViewModel(
             ChapterStartPosition.RESUME -> {
                 val savedProgress = runCatching {
                     readerRepository.observeProgress(
+                        serverId = if (info.isLocal) null else info.serverId,
                         chapterId = if (info.isLocal) null else info.chapterId,
                         localComicId = info.localComicId,
                     ).firstOrNull()
@@ -1066,8 +1074,9 @@ internal class ReaderViewModel(
                 id = if (info.isLocal) {
                     "local_${info.localComicId}"
                 } else {
-                    "kavita_${info.chapterId}"
+                    "kavita_${info.serverId}_${info.chapterId}"
                 },
+                serverId = if (info.isLocal) null else info.serverId,
                 chapterId = if (info.isLocal) null else info.chapterId,
                 localComicId = info.localComicId,
                 seriesId = info.seriesId.takeIf { it > 0 },
@@ -1103,8 +1112,9 @@ internal class ReaderViewModel(
             id = if (info.isLocal) {
                 "local_${info.localComicId}"
             } else {
-                "kavita_${info.chapterId}"
+                "kavita_${info.serverId}_${info.chapterId}"
             },
+            serverId = if (info.isLocal) null else info.serverId,
             chapterId = if (info.isLocal) null else info.chapterId,
             localComicId = info.localComicId,
             seriesId = info.seriesId.takeIf { it > 0 },
@@ -1188,18 +1198,25 @@ internal class ReaderViewModel(
         var toPersist: SeriesReaderOverride? = null
         internalState.update { state ->
             val (seriesId, localComicId) = resolveOverrideTarget(state.chapterInfo)
+            val overrideServerId = if (seriesId != null) {
+                state.chapterInfo?.serverId ?: (route as? ReaderRoute.KavitaChapter)?.serverId
+            } else {
+                null
+            }
             val overrideId = when {
-                seriesId != null -> "kavita_series_$seriesId"
+                seriesId != null -> "kavita_${overrideServerId}_series_$seriesId"
                 localComicId != null -> "local_$localComicId"
                 else -> ""
             }
             val base = state.seriesOverride ?: SeriesReaderOverride(
                 id = overrideId,
+                serverId = overrideServerId,
                 seriesId = seriesId,
                 localComicId = localComicId,
             )
             val updated = transform(base).copy(
                 id = overrideId,
+                serverId = overrideServerId,
                 seriesId = seriesId,
                 localComicId = localComicId,
                 updatedAtEpochMs = clock(),

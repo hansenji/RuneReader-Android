@@ -41,6 +41,7 @@ class CollectionAndReadingListViewModelTest {
         val networkMonitor: NetworkMonitor = mockk(relaxed = true)
 
         val series = Series(
+            serverId = "default",
             id = 7,
             libraryId = 1,
             name = "Collected Series",
@@ -49,14 +50,15 @@ class CollectionAndReadingListViewModelTest {
             pagesRead = 10,
         )
         val seriesFlow = MutableStateFlow<List<Series>>(emptyList())
-        every { libraryRepository.observeSeriesInCollection(11) } returns seriesFlow
-        coEvery { libraryRepository.getSeriesInCollection(11) } coAnswers {
+        every { libraryRepository.observeSeriesInCollection("default", 11) } returns seriesFlow
+        coEvery { libraryRepository.getSeriesInCollection("default", 11) } coAnswers {
             seriesFlow.value = listOf(series)
             Result.success(listOf(series))
         }
         every { offlineRepository.observePinnedChapters() } returns MutableStateFlow(
             listOf(
                 PinnedChapterSummary(
+                    serverId = "default",
                     chapterId = 701,
                     seriesId = 7,
                     volumeId = 70,
@@ -73,6 +75,7 @@ class CollectionAndReadingListViewModelTest {
         every { networkMonitor.isOnline } returns MutableStateFlow(true)
 
         val viewModel = CollectionDetailViewModel(
+            serverId = "default",
             collectionId = 11,
             title = "Favorites",
             libraryRepository = libraryRepository,
@@ -96,6 +99,7 @@ class CollectionAndReadingListViewModelTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
         val items = listOf(
             ReadingListItem(
+                serverId = "default",
                 id = 1,
                 readingListId = 22,
                 seriesId = 5,
@@ -109,9 +113,9 @@ class CollectionAndReadingListViewModelTest {
             ),
         )
         val itemsFlow = MutableStateFlow<List<ReadingListItem>>(emptyList())
-        every { libraryRepository.observeReadingListItems(22) } returns itemsFlow
+        every { libraryRepository.observeReadingListItems("default", 22) } returns itemsFlow
         var attempt = 0
-        coEvery { libraryRepository.getReadingListItems(22) } coAnswers {
+        coEvery { libraryRepository.getReadingListItems("default", 22) } coAnswers {
             attempt++
             if (attempt == 1) {
                 Result.failure(RuntimeException("offline"))
@@ -122,6 +126,7 @@ class CollectionAndReadingListViewModelTest {
         }
 
         val viewModel = ReadingListDetailViewModel(
+            serverId = "default",
             readingListId = 22,
             title = "Event Order",
             libraryRepository = libraryRepository,
@@ -147,10 +152,11 @@ class CollectionAndReadingListViewModelTest {
         val networkMonitor: NetworkMonitor = mockk(relaxed = true)
 
         val cachedSeries = listOf(
-            Series(id = 7, libraryId = 1, name = "Cached Series", format = ContentFormat.ARCHIVE, pages = 50, pagesRead = 5),
+            Series(serverId = "default", id = 7, libraryId = 1, name = "Cached Series", format = ContentFormat.ARCHIVE, pages = 50, pagesRead = 5),
         )
         val cachedItems = listOf(
             ReadingListItem(
+                serverId = "default",
                 id = 1,
                 readingListId = 22,
                 seriesId = 7,
@@ -160,15 +166,16 @@ class CollectionAndReadingListViewModelTest {
                 sortOrder = 0,
             ),
         )
-        every { libraryRepository.observeSeriesInCollection(11) } returns MutableStateFlow(cachedSeries)
-        every { libraryRepository.observeReadingListItems(22) } returns MutableStateFlow(cachedItems)
-        coEvery { libraryRepository.getSeriesInCollection(11) } returns Result.failure(RuntimeException("offline"))
-        coEvery { libraryRepository.getReadingListItems(22) } returns Result.failure(RuntimeException("offline"))
+        every { libraryRepository.observeSeriesInCollection("default", 11) } returns MutableStateFlow(cachedSeries)
+        every { libraryRepository.observeReadingListItems("default", 22) } returns MutableStateFlow(cachedItems)
+        coEvery { libraryRepository.getSeriesInCollection("default", 11) } returns Result.failure(RuntimeException("offline"))
+        coEvery { libraryRepository.getReadingListItems("default", 22) } returns Result.failure(RuntimeException("offline"))
         every { offlineRepository.observePinnedChapters() } returns MutableStateFlow(emptyList())
         every { settingsRepository.observePreferences() } returns MutableStateFlow(AppPreferences())
         every { networkMonitor.isOnline } returns MutableStateFlow(false)
 
         val collectionVm = CollectionDetailViewModel(
+            serverId = "default",
             collectionId = 11,
             title = "Favorites",
             libraryRepository = libraryRepository,
@@ -177,6 +184,7 @@ class CollectionAndReadingListViewModelTest {
             networkMonitor = networkMonitor,
         )
         val readingListVm = ReadingListDetailViewModel(
+            serverId = "default",
             readingListId = 22,
             title = "Event Order",
             libraryRepository = libraryRepository,

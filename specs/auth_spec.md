@@ -7,8 +7,8 @@ This specification defines how **Rune Reader** authenticates against a self-host
 ## 1. Overview & Modes
 
 Rune Reader supports two operating modes:
-1. **Connected Mode (Kavita Server)**: Single active Kavita server connection using username/password login. Acquires a JWT **Access Token**, a **Refresh Token**, and the user's **API Key** (used by Kavita's image and reader endpoints).
-2. **Local-Only Mode**: Users may skip login on the welcome screen ("Use Local Only") to read local CBZ files from device storage without a Kavita server. A Kavita server can be connected later at any time from Settings.
+1. **Connected Mode (Kavita Servers)**: One or more saved Kavita server profiles (`ServerProfile`), each using username/password login. Each profile acquires its own JWT **Access Token**, **Refresh Token**, and **API Key** (used by Kavita's image and reader endpoints). Profiles are deduplicated by `(normalizedServerUrl, username)` so multiple accounts on the same server URL are supported as separate profiles, while re-authenticating the same URL + username updates that existing profile in place.
+2. **Local-Only Mode**: Users may skip login on the welcome screen ("Use Local Only") to read local CBZ/PDF/EPUB files from device storage without a Kavita server. One or more Kavita servers can be connected later at any time from Settings or the Library server switcher.
 
 ---
 
@@ -59,13 +59,22 @@ Mirrors Skald's encrypted DataStore architecture:
 - **Encryption**: Tink AEAD (`AES256_GCM`) via `AeadSerializer` backed by `AndroidKeysetManager` (`android-keystore://runereader_datastore_master_key`).
 - **Associated Data**: `"runereader_auth_tokens".encodeToByteArray()`
 - **File**: `secure_tokens.pb`
-- **Schema**:
+- **Schema (`SecureTokenStore`)**:
   ```kotlin
   @Serializable
   data class SecureTokens(
       val accessToken: String? = null,
       val refreshToken: String? = null,
-      val apiKey: String? = null
+      val apiKey: String? = null,
+  )
+
+  @Serializable
+  data class SecureTokenStore(
+      val tokensByServer: Map<String, SecureTokens> = emptyMap(),
+      // Legacy top-level fields retained for seamless single-server upgrade to serverId = "default"
+      val accessToken: String? = null,
+      val refreshToken: String? = null,
+      val apiKey: String? = null,
   )
   ```
 
@@ -83,9 +92,9 @@ Authorization: Bearer <access_token>
 1. **Layer 1 — Proactive Preemptive Refresh**:
    - Parse the JWT `exp` and `iat` claims locally without network calls.
    - Calculate `threshold = exp - ((exp - iat) * 0.05)`.
-   - If `currentTimeSeconds >= threshold`, pause outgoing requests and refresh before dispatching.
+   - If `currentTimeSeconds >= threshold`, pause outgoing requests for that `serverId` and refresh before dispatching.
 2. **Layer 2 — Reactive `401 Unauthorized` Interceptor**:
-   - If Kavita returns `401 Unauthorized` (clock drift, revocation, server restart), catch it in the Ktor plugin, acquire a mutex so only **one** refresh executes concurrently, refresh the token, and retry queued requests.
+   - If Kavita returns `401 Unauthorized` (clock drift, revocation, server restart), catch it in the Ktor plugin, acquire a per-`serverId` mutex so only **one** refresh executes concurrently per server, refresh the token, and retry queued requests.
 
 ### C. Refresh Handshake
 *   **Endpoint**: `POST /api/Account/refresh-token`
@@ -96,15 +105,16 @@ Authorization: Bearer <access_token>
       "refreshToken": "<stored_refresh_token>"
     }
     ```
-*   **Response (`200 OK`)**: Returns new `{ "token": "...", "refreshToken": "..." }`, which are saved atomically to `SecureTokens`.
+*   **Response (`200 OK`)**: Returns new `{ "token": "...", "refreshToken": "..." }`, which are saved atomically to `SecureTokenStore` under that `serverId`.
 
-### D. Session Expiry & Same-User Cache Retention Policy
-If refresh fails with `401` or the refresh token is invalid:
-1. Clear `accessToken` and `refreshToken` from `SecureTokens` (do **not** immediately wipe Room caches or downloaded comics).
-2. Prompt the user to re-authenticate (while still allowing offline reading of downloaded comics and local CBZ files).
-3. Upon re-login, compare the authenticated `serverUrl` + `username` with the previous session:
-   - **Same Server & Same User**: Keep all Room caches, downloaded chapters, and queued offline progress intact; flush pending progress sync.
-   - **Different Server or Different User**: Wipe Kavita-scoped Room tables and Kavita offline downloads (preserving standalone user-imported local CBZ entries), reset sync state, and sync the new account's libraries.
+### D. Session Expiry, Profile Deduplication & Scoped Removal
+If refresh fails with `401` or the refresh token is invalid for a given `serverId`:
+1. Clear `accessToken` and `refreshToken` for that `serverId` only (do **not** immediately wipe Room caches or downloaded comics, and do not disturb other connected servers).
+2. Emit `AuthEvent.SessionExpired(serverId)`. If the expired server is the active server and the user is not actively reading, prompt to re-authenticate; secondary server expirations surface a badge in Settings without interrupting active reading.
+3. Upon login, compare `(normalizedServerUrl, username)` against saved profiles:
+   - **Existing Profile Match**: Update that profile's credentials in place, keep all Room caches, downloaded chapters, and queued offline progress intact, and flush pending progress sync for that `serverId`.
+   - **New Server or Different User**: Create a new `ServerProfile` with a UUID `serverId`, store its isolated tokens, and set it as active without wiping existing profiles.
+4. **Removing a Profile**: Removing a single server profile cancels its pending downloads, clears only its `serverId`-scoped Room rows, Tink tokens, and `filesDir/offline_pages/<serverId>/` directory, and leaves all other server profiles and standalone local comics untouched.
 
 ---
 
@@ -114,6 +124,6 @@ Kavita's image and page streaming endpoints (`/api/Image/series-cover`, `/api/Im
 
 To avoid leaking credentials into Room caches, logs, or UI models:
 - **Never store `apiKey` or `token` inside persisted cover URLs or UI models.**
-- Domain/UI models reference logical image keys (e.g., `KavitaImage.SeriesCover(seriesId)`, `KavitaImage.ReaderPage(chapterId, page)`).
-- A custom Coil 3 `Fetcher.Factory` backed by the authenticated Ktor `HttpClient` resolves the server base URL, attaches `Authorization: Bearer <token>` and the `apiKey` from `SecureTokens` at request time, and strips sensitive query parameters from HTTP logs.
-- Coil disk cache keys are derived from the logical `(serverUrl, entityType, id, page)` tuple—never the raw secret `apiKey`.
+- Domain/UI models reference logical image keys with `serverId` (e.g., `KavitaImage.SeriesCover(serverId, seriesId)`, `KavitaImage.ReaderPage(serverId, chapterId, page)`).
+- A custom Coil 3 `Fetcher.Factory` backed by the authenticated Ktor `HttpClient` resolves the profile's server base URL, attaches `KavitaServerIdAttribute`, `Authorization: Bearer <token>`, and the profile's `apiKey` from `SecureTokenStore` at request time, and strips sensitive query parameters from HTTP logs.
+- Coil disk/memory cache keys are derived from `"$serverId|${image.cacheId}"`—never the raw secret `apiKey`, and isolated per server profile.

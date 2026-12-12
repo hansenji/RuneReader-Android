@@ -53,8 +53,8 @@ import dev.vikingsen.runereader.feature.library.impl.ui.components.CoverArtwork
 @Composable
 fun ReadingListDetailScreen(
     viewModel: ReadingListDetailViewModel,
-    onOpenSeries: (Int) -> Unit,
-    onOpenChapter: (chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
+    onOpenSeries: (serverId: String, seriesId: Int) -> Unit,
+    onOpenChapter: (serverId: String, chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -76,8 +76,8 @@ internal fun ReadingListDetailContent(
     uiState: ReadingListDetailUiState,
     onNavigateBack: () -> Unit,
     onRefresh: () -> Unit,
-    onOpenSeries: (Int) -> Unit,
-    onOpenChapter: (chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
+    onOpenSeries: (serverId: String, seriesId: Int) -> Unit,
+    onOpenChapter: (serverId: String, chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -171,9 +171,9 @@ internal fun ReadingListDetailContent(
                             ReadingListItemRow(
                                 item = item,
                                 onOpenChapter = {
-                                    onOpenChapter(item.chapterId, item.seriesId, item.volumeId, 0)
+                                    onOpenChapter(item.serverId, item.chapterId, item.seriesId, item.volumeId, 0)
                                 },
-                                onOpenSeries = { onOpenSeries(item.seriesId) },
+                                onOpenSeries = { onOpenSeries(item.serverId, item.seriesId) },
                             )
                         }
                     }
@@ -205,7 +205,7 @@ private fun ReadingListItemRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CoverArtwork(
-                model = KavitaImage.ChapterCover(item.chapterId),
+                model = KavitaImage.ChapterCover(item.chapterId, item.serverId),
                 title = item.seriesName,
                 contentDescription = item.seriesName,
                 fallbackFontSize = 20.sp,

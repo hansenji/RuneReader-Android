@@ -27,44 +27,44 @@ internal class OfflineRepositoryImpl(
         prefetchEngine.startPrefetch(chapterInfo, currentPage)
     }
 
-    override suspend fun pinChapter(chapterId: Int, seriesId: Int, volumeId: Int): Result<Unit> =
-        downloadManager.pinChapter(chapterId, seriesId, volumeId)
+    override suspend fun pinChapter(serverId: String, chapterId: Int, seriesId: Int, volumeId: Int): Result<Unit> =
+        downloadManager.pinChapter(serverId, chapterId, seriesId, volumeId)
 
-    override suspend fun pinVolume(volumeId: Int, seriesId: Int): Result<Unit> =
-        downloadManager.pinVolume(volumeId, seriesId)
+    override suspend fun pinVolume(serverId: String, volumeId: Int, seriesId: Int): Result<Unit> =
+        downloadManager.pinVolume(serverId, volumeId, seriesId)
 
-    override suspend fun pinSeries(seriesId: Int): Result<Unit> =
-        downloadManager.pinSeries(seriesId)
+    override suspend fun pinSeries(serverId: String, seriesId: Int): Result<Unit> =
+        downloadManager.pinSeries(serverId, seriesId)
 
-    override suspend fun removeChapterDownload(chapterId: Int) {
-        downloadManager.removeChapterDownload(chapterId)
+    override suspend fun removeChapterDownload(serverId: String, chapterId: Int) {
+        downloadManager.removeChapterDownload(serverId, chapterId)
     }
 
-    override suspend fun removeVolumeDownload(volumeId: Int) {
-        downloadManager.removeVolumeDownload(volumeId)
+    override suspend fun removeVolumeDownload(serverId: String, volumeId: Int) {
+        downloadManager.removeVolumeDownload(serverId, volumeId)
     }
 
-    override suspend fun removeSeriesDownload(seriesId: Int) {
-        downloadManager.removeSeriesDownload(seriesId)
+    override suspend fun removeSeriesDownload(serverId: String, seriesId: Int) {
+        downloadManager.removeSeriesDownload(serverId, seriesId)
     }
 
-    override suspend fun cancelDownload(chapterId: Int) {
-        downloadManager.cancelDownload(chapterId)
+    override suspend fun cancelDownload(serverId: String, chapterId: Int) {
+        downloadManager.cancelDownload(serverId, chapterId)
     }
 
     override suspend fun reschedulePendingDownloads() {
         downloadManager.reschedulePendingDownloads()
     }
 
-    override fun observeDownloadStates(): Flow<Map<Int, DownloadStatus>> =
-        offlineCacheDao.observeAllChapterDownloads().map { downloads ->
+    override fun observeDownloadStates(serverId: String): Flow<Map<Int, DownloadStatus>> =
+        offlineCacheDao.observeChapterDownloadsByServerId(serverId).map { downloads ->
             downloads.associate { it.chapterId to it.toDownloadStatus() }
         }
 
     override fun observePinnedChapters(): Flow<List<PinnedChapterSummary>> =
         offlineCacheDao.observeAllChapterDownloads().map { downloads ->
             downloads.map { entity ->
-                val bytes = offlineCacheDao.sumPinnedBytesForChapter(entity.chapterId)
+                val bytes = offlineCacheDao.sumPinnedBytesForChapter(entity.serverId, entity.chapterId)
                 PinnedChapterSummary(
                     chapterId = entity.chapterId,
                     seriesId = entity.seriesId,
@@ -75,6 +75,7 @@ internal class OfflineRepositoryImpl(
                     downloadedPages = entity.downloadedPages,
                     totalBytes = bytes,
                     status = entity.toDownloadStatus(),
+                    serverId = entity.serverId,
                 )
             }
         }

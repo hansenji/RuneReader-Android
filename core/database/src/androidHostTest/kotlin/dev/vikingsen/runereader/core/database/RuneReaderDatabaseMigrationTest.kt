@@ -12,6 +12,7 @@ import dev.vikingsen.runereader.core.database.entity.OfflineChapterArchiveEntity
 import dev.vikingsen.runereader.core.database.entity.ReadingListEntity
 import dev.vikingsen.runereader.core.database.entity.ReadingListItemEntity
 import dev.vikingsen.runereader.core.database.entity.SeriesReaderOverrideEntity
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
@@ -43,8 +44,8 @@ class RuneReaderDatabaseMigrationTest {
     }
 
     @Test
-    fun `exported schema snapshots exist for versions 1 through 4`() {
-        for (version in 1..4) {
+    fun `exported schema snapshots exist for versions 1 through 5`() {
+        for (version in 1..5) {
             val schema = loadSchemaJson(version)
             assertEquals(version, schema.getJSONObject("database").getInt("version"))
         }
@@ -133,27 +134,30 @@ class RuneReaderDatabaseMigrationTest {
                 RuneReaderDatabase.MIGRATION_1_2,
                 RuneReaderDatabase.MIGRATION_2_3,
                 RuneReaderDatabase.MIGRATION_3_4,
+                RuneReaderDatabase.MIGRATION_4_5,
             )
             .allowMainThreadQueries()
             .build()
 
         try {
-            // Existing v1 data must survive intact after 1 -> 2 -> 3 migration
-            assertEquals("Manga", migratedDb.libraryDao().getAll().single().name)
-            val series = migratedDb.seriesDao().getById(10)
+            val s = DEFAULT_LEGACY_SERVER_ID
+            // Existing v1 data must survive intact after 1 -> 2 -> 3 -> 4 -> 5 migration
+            assertEquals("Manga", migratedDb.libraryDao().getAll(s).single().name)
+            val series = migratedDb.seriesDao().getById(s, 10)
             assertNotNull(series)
             assertEquals("Berserk", series?.name)
             assertEquals(42, series?.pagesRead)
-            assertEquals(1, migratedDb.volumeDao().getBySeriesId(10).size)
-            assertEquals("The Black Swordsman", migratedDb.chapterDao().getById(1000)?.title)
-            assertEquals(12, migratedDb.readingProgressDao().getByChapterId(1000)?.pageNum)
-            assertTrue(migratedDb.readingProgressDao().getByChapterId(1000)?.isDirty == true)
-            assertNotNull(migratedDb.offlineCacheDao().getPage(1000, 0))
-            assertNotNull(migratedDb.offlineCacheDao().getChapterDownload(1000))
+            assertEquals(1, migratedDb.volumeDao().getBySeriesId(s, 10).size)
+            assertEquals("The Black Swordsman", migratedDb.chapterDao().getById(s, 1000)?.title)
+            assertEquals(12, migratedDb.readingProgressDao().getByChapterId(s, 1000)?.pageNum)
+            assertTrue(migratedDb.readingProgressDao().getByChapterId(s, 1000)?.isDirty == true)
+            assertNotNull(migratedDb.offlineCacheDao().getPage(s, 1000, 0))
+            assertNotNull(migratedDb.offlineCacheDao().getChapterDownload(s, 1000))
             assertEquals("Local Issue", migratedDb.localComicDao().getById(7)?.title)
 
             // New v2 table (offline_chapter_archive) must be usable
             val archive = OfflineChapterArchiveEntity(
+                serverId = s,
                 chapterId = 1000,
                 seriesId = 10,
                 volumeId = 100,
@@ -164,11 +168,12 @@ class RuneReaderDatabaseMigrationTest {
                 isPinned = true,
             )
             migratedDb.offlineCacheDao().upsertChapterArchive(archive)
-            assertEquals(archive, migratedDb.offlineCacheDao().getChapterArchive(1000))
+            assertEquals(archive, migratedDb.offlineCacheDao().getChapterArchive(s, 1000))
 
             // New v3 table (series_reader_override) must be usable
             val override = SeriesReaderOverrideEntity(
-                id = SeriesReaderOverrideEntity.kavitaKey(10),
+                id = SeriesReaderOverrideEntity.kavitaKey(s, 10),
+                serverId = s,
                 seriesId = 10,
                 readerModeValue = "RTL",
                 fitModeValue = "WIDTH",
@@ -177,7 +182,7 @@ class RuneReaderDatabaseMigrationTest {
                 updatedAtEpochMs = 1700000006000L,
             )
             migratedDb.seriesReaderOverrideDao().upsert(override)
-            assertEquals(override, migratedDb.seriesReaderOverrideDao().getBySeriesId(10))
+            assertEquals(override, migratedDb.seriesReaderOverrideDao().getBySeriesId(s, 10))
         } finally {
             migratedDb.close()
         }
@@ -203,12 +208,13 @@ class RuneReaderDatabaseMigrationTest {
             .addMigrations(
                 RuneReaderDatabase.MIGRATION_2_3,
                 RuneReaderDatabase.MIGRATION_3_4,
+                RuneReaderDatabase.MIGRATION_4_5,
             )
             .allowMainThreadQueries()
             .build()
 
         try {
-            val archive = migratedDb.offlineCacheDao().getChapterArchive(2000)
+            val archive = migratedDb.offlineCacheDao().getChapterArchive(DEFAULT_LEGACY_SERVER_ID, 2000)
             assertNotNull(archive)
             assertEquals("/files/archives/2000.cbz", archive?.filePath)
             assertEquals(24, archive?.pageCount)
@@ -247,31 +253,41 @@ class RuneReaderDatabaseMigrationTest {
         }
 
         val migratedDb = Room.databaseBuilder(context, RuneReaderDatabase::class.java, dbName)
-            .addMigrations(RuneReaderDatabase.MIGRATION_3_4)
+            .addMigrations(
+                RuneReaderDatabase.MIGRATION_3_4,
+                RuneReaderDatabase.MIGRATION_4_5,
+            )
             .allowMainThreadQueries()
             .build()
 
         try {
-            assertEquals("Saga", migratedDb.seriesDao().getById(30)?.name)
+            val s = DEFAULT_LEGACY_SERVER_ID
+            assertEquals("Saga", migratedDb.seriesDao().getById(s, 30)?.name)
 
             migratedDb.homeShelfDao().replaceShelf(
+                s,
                 HomeShelfSeriesEntity.SHELF_ON_DECK,
-                listOf(HomeShelfSeriesEntity(HomeShelfSeriesEntity.SHELF_ON_DECK, seriesId = 30, position = 0)),
+                listOf(HomeShelfSeriesEntity(s, HomeShelfSeriesEntity.SHELF_ON_DECK, seriesId = 30, position = 0)),
             )
             migratedDb.homeShelfDao().replaceCollections(
-                listOf(CollectionEntity(id = 1, title = "Sci-Fi", summary = null, seriesCount = 5, promoted = true, sortIndex = 0)),
+                s,
+                listOf(CollectionEntity(s, id = 1, title = "Sci-Fi", summary = null, seriesCount = 5, promoted = true, sortIndex = 0)),
             )
             migratedDb.homeShelfDao().replaceReadingLists(
-                listOf(ReadingListEntity(id = 2, title = "Must Read", summary = null, itemCount = 3, promoted = false, sortIndex = 0)),
+                s,
+                listOf(ReadingListEntity(s, id = 2, title = "Must Read", summary = null, itemCount = 3, promoted = false, sortIndex = 0)),
             )
             migratedDb.homeShelfDao().replaceCollectionSeries(
+                s,
                 collectionId = 1,
-                entries = listOf(CollectionSeriesEntity(collectionId = 1, seriesId = 30, position = 0)),
+                entries = listOf(CollectionSeriesEntity(s, collectionId = 1, seriesId = 30, position = 0)),
             )
             migratedDb.homeShelfDao().replaceReadingListItems(
+                s,
                 readingListId = 2,
                 items = listOf(
                     ReadingListItemEntity(
+                        serverId = s,
                         id = 100,
                         readingListId = 2,
                         seriesId = 30,
@@ -289,8 +305,66 @@ class RuneReaderDatabaseMigrationTest {
             assertEquals(listOf(30), migratedDb.homeShelfDao().observeShelfSeries(HomeShelfSeriesEntity.SHELF_ON_DECK).first().map { it.id })
             assertEquals(listOf("Sci-Fi"), migratedDb.homeShelfDao().observeCollections().first().map { it.title })
             assertEquals(listOf("Must Read"), migratedDb.homeShelfDao().observeReadingLists().first().map { it.title })
-            assertEquals(listOf(30), migratedDb.homeShelfDao().observeCollectionSeries(1).first().map { it.id })
-            assertEquals(listOf(100), migratedDb.homeShelfDao().observeReadingListItems(2).first().map { it.id })
+            assertEquals(listOf(30), migratedDb.homeShelfDao().observeCollectionSeries(s, 1).first().map { it.id })
+            assertEquals(listOf(100), migratedDb.homeShelfDao().observeReadingListItems(s, 2).first().map { it.id })
+        } finally {
+            migratedDb.close()
+        }
+    }
+
+    @Test
+    fun `migrate 4 to 5 assigns default serverId and preserves shelves, overrides, and local comics`() = runTest {
+        val dbName = "migration_test_4_to_5.db"
+        createDatabaseFromSchema(dbName, version = 4) { db ->
+            db.execSQL("INSERT INTO libraries (id, name, typeValue) VALUES (1, 'Manga', 0)")
+            db.execSQL(
+                """
+                INSERT INTO series (
+                    id, libraryId, libraryName, name, localizedName, sortName, summary,
+                    formatValue, pages, pagesRead, minNumber, maxNumber, publicationStatus,
+                    genresJson, tagsJson, writersJson, isWantToRead, lastModifiedEpochMs, sortIndex
+                ) VALUES (
+                    42, 1, 'Manga', 'Monster', NULL, 'monster', 'Thriller',
+                    1, 100, 10, 1.0, 18.0, 0,
+                    '[]', '[]', '[]', 1, 1700000000000, 0
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("INSERT INTO home_shelf_series (shelfType, seriesId, position) VALUES ('ON_DECK', 42, 0)")
+            db.execSQL(
+                """
+                INSERT INTO reading_progress (
+                    id, chapterId, localComicId, seriesId, volumeId, libraryId,
+                    pageNum, totalPages, locator, updatedAtEpochMs, isDirty, isCompleted
+                ) VALUES ('kavita_500', 500, NULL, 42, 1, 1, 8, 20, NULL, 1700000001000, 1, 0)
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO series_reader_override (
+                    id, seriesId, localComicId, readerModeValue, fitModeValue,
+                    doublePageModeValue, coverOffsetEnabled, updatedAtEpochMs
+                ) VALUES ('kavita_series_42', 42, NULL, 'RTL', NULL, NULL, NULL, 1700000001000)
+                """.trimIndent(),
+            )
+        }
+
+        val migratedDb = Room.databaseBuilder(context, RuneReaderDatabase::class.java, dbName)
+            .addMigrations(RuneReaderDatabase.MIGRATION_4_5)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val s = DEFAULT_LEGACY_SERVER_ID
+            assertEquals("Monster", migratedDb.seriesDao().getById(s, 42)?.name)
+            assertEquals(listOf(42), migratedDb.homeShelfDao().observeShelfSeries(HomeShelfSeriesEntity.SHELF_ON_DECK, s).first().map { it.id })
+            val progress = migratedDb.readingProgressDao().getByChapterId(s, 500)
+            assertEquals("kavita_default_500", progress?.id)
+            assertEquals(s, progress?.serverId)
+            assertEquals(8, progress?.pageNum)
+            val override = migratedDb.seriesReaderOverrideDao().getBySeriesId(s, 42)
+            assertEquals("kavita_default_series_42", override?.id)
+            assertEquals("RTL", override?.readerModeValue)
         } finally {
             migratedDb.close()
         }

@@ -6,6 +6,7 @@ import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.usecase.LoginUseCase
 import dev.vikingsen.runereader.domain.usecase.NormalizeServerUrlUseCase
+import dev.vikingsen.runereader.feature.login.api.LoginRoute
 import dev.vikingsen.runereader.feature.login.impl.resources.Res
 import dev.vikingsen.runereader.feature.login.impl.resources.login_error_connection_refused
 import dev.vikingsen.runereader.feature.login.impl.resources.login_error_generic
@@ -35,12 +36,16 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 
 class LoginViewModel(
-    private val isReauth: Boolean,
+    private val route: LoginRoute,
     private val authRepository: AuthRepository,
     private val loginUseCase: LoginUseCase,
     private val normalizeServerUrlUseCase: NormalizeServerUrlUseCase,
 ) : ViewModel() {
 
+    private val isReauth: Boolean get() = route.isReauth
+    private val isAddingServer: Boolean get() = route.isAddingServer
+
+    private var hasUserEditedServerName = false
     private var hasUserEditedServerUrl = false
     private var hasUserEditedUsername = false
 
@@ -62,18 +67,26 @@ class LoginViewModel(
             viewModelScope.launch {
                 authRepository.authState.collect { authState ->
                     if (authState is AuthState.Authenticated) {
+                        val targetProfile = route.reauthServerId?.let { authState.profileFor(it) }
+                            ?: authState.activeProfile
                         _uiState.update { current ->
+                            val updatedServerName = if (!hasUserEditedServerName && current.serverName.isBlank()) {
+                                targetProfile.name
+                            } else {
+                                current.serverName
+                            }
                             val updatedServerUrl = if (!hasUserEditedServerUrl && current.serverUrl.isBlank()) {
-                                authState.serverUrl
+                                targetProfile.serverUrl
                             } else {
                                 current.serverUrl
                             }
                             val updatedUsername = if (!hasUserEditedUsername && current.username.isBlank()) {
-                                authState.username
+                                targetProfile.username
                             } else {
                                 current.username
                             }
                             current.copy(
+                                serverName = updatedServerName,
                                 serverUrl = updatedServerUrl,
                                 normalizedServerUrl = computeNormalizedPreview(updatedServerUrl),
                                 username = updatedUsername,
@@ -82,6 +95,16 @@ class LoginViewModel(
                     }
                 }
             }
+        }
+    }
+
+    fun onServerNameChanged(value: String) {
+        hasUserEditedServerName = true
+        _uiState.update { current ->
+            current.copy(
+                serverName = value,
+                generalErrorRes = null,
+            )
         }
     }
 
@@ -172,11 +195,12 @@ class LoginViewModel(
                 serverUrl = normalizedUrl,
                 username = current.username,
                 password = current.password,
+                displayName = current.serverName,
             )
             result.fold(
                 onSuccess = {
                     _uiState.update { it.copy(isLoading = false, password = "") }
-                    _events.send(LoginEvent.LoginSuccess(isReauth = isReauth))
+                    _events.send(LoginEvent.LoginSuccess(shouldPop = isReauth || isAddingServer))
                 },
                 onFailure = { throwable ->
                     _uiState.update {
@@ -202,21 +226,19 @@ class LoginViewModel(
 
     private fun createInitialUiState(): LoginUiState {
         val currentAuth = authRepository.authState.value
-        val prefilledUrl = if (isReauth && currentAuth is AuthState.Authenticated) {
-            currentAuth.serverUrl
+        val targetProfile = if (isReauth && currentAuth is AuthState.Authenticated) {
+            route.reauthServerId?.let { currentAuth.profileFor(it) } ?: currentAuth.activeProfile
         } else {
-            ""
+            null
         }
-        val prefilledUsername = if (isReauth && currentAuth is AuthState.Authenticated) {
-            currentAuth.username
-        } else {
-            ""
-        }
+        val prefilledUrl = targetProfile?.serverUrl.orEmpty()
         return LoginUiState(
             isReauth = isReauth,
+            isAddingServer = isAddingServer,
+            serverName = targetProfile?.name.orEmpty(),
             serverUrl = prefilledUrl,
             normalizedServerUrl = computeNormalizedPreview(prefilledUrl),
-            username = prefilledUsername,
+            username = targetProfile?.username.orEmpty(),
         )
     }
 

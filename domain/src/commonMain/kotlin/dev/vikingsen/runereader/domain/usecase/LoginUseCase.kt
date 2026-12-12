@@ -10,6 +10,7 @@ class LoginUseCase(
         serverUrl: String,
         username: String,
         password: String,
+        displayName: String? = null,
     ): Result<Unit> {
         val normalizedUrl = normalizeServerUrlUseCase(serverUrl).getOrElse {
             return Result.failure(it)
@@ -25,6 +26,7 @@ class LoginUseCase(
             serverUrl = normalizedUrl,
             username = trimmedUsername,
             password = password,
+            displayName = displayName?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 }

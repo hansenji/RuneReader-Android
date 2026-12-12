@@ -7,13 +7,15 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 fun EntryProviderScope<NavKey>.loginEntries(
-    onLoginSuccess: (isReauth: Boolean) -> Unit,
+    onLoginSuccess: (shouldPop: Boolean) -> Unit,
     onLocalOnly: () -> Unit,
     onNavigateBack: () -> Unit,
 ) {
     entry<LoginRoute> { route ->
-        val viewModel: LoginViewModel = koinViewModel {
-            parametersOf(route.isReauth)
+        val viewModel: LoginViewModel = koinViewModel(
+            key = "login_${route.isReauth}_${route.reauthServerId}_${route.isAddingServer}",
+        ) {
+            parametersOf(route)
         }
         LoginRouteScreen(
             viewModel = viewModel,

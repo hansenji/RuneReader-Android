@@ -1,6 +1,7 @@
 package dev.vikingsen.runereader.domain.model
 
 import dev.vikingsen.runereader.core.model.Chapter
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.core.model.Volume
 
@@ -37,4 +38,5 @@ data class QuickLaunchTarget(
     val seriesId: Int,
     val volumeId: Int,
     val libraryId: Int,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
 )

@@ -32,12 +32,15 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkRemove
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
@@ -110,10 +113,11 @@ import okio.Path.Companion.toPath
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel,
-    onOpenSeries: (Int) -> Unit,
-    onOpenChapter: (chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
+    onOpenSeries: (serverId: String, seriesId: Int) -> Unit,
+    onOpenChapter: (serverId: String, chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
     onOpenLocalComic: (Long) -> Unit,
     onOpenSettings: () -> Unit,
+    onAddServer: () -> Unit = onOpenSettings,
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -133,6 +137,7 @@ fun LibraryScreen(
         viewModel.events.collect { event ->
             when (event) {
                 is LibraryEvent.OpenChapter -> onOpenChapter(
+                    event.serverId,
                     event.chapterId,
                     event.seriesId,
                     event.volumeId,
@@ -155,6 +160,8 @@ fun LibraryScreen(
         uiState = uiState,
         pagedSeries = pagedSeries,
         snackbarHostState = snackbarHostState,
+        onSwitchServer = viewModel::switchServer,
+        onAddServer = onAddServer,
         onSelectLibrary = viewModel::selectLibrary,
         onSelectLocalDownloads = viewModel::selectLocalDownloadsSegment,
         onSearchQueryChange = viewModel::updateSearchQuery,
@@ -172,8 +179,8 @@ fun LibraryScreen(
         onOpenSettings = onOpenSettings,
         onToggleWantToRead = viewModel::toggleWantToRead,
         onMarkSeriesRead = viewModel::markSeriesRead,
-        onDownloadSeries = { seriesId ->
-            runWithNotificationPrompt { viewModel.downloadSeries(seriesId) }
+        onDownloadSeries = { serverId, seriesId ->
+            runWithNotificationPrompt { viewModel.downloadSeries(serverId, seriesId) }
         },
         onRemoveSeriesDownload = viewModel::removeSeriesDownload,
         onResetSeriesProgress = viewModel::resetSeriesProgress,
@@ -196,21 +203,24 @@ internal fun LibraryContent(
     onReadFilterChange: (ReadStatusFilter) -> Unit,
     onRefresh: () -> Unit,
     onImportCbzClick: () -> Unit,
-    onOpenSeries: (Int) -> Unit,
+    onOpenSeries: (serverId: String, seriesId: Int) -> Unit,
     onOpenLocalComic: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onToggleWantToRead: (Series) -> Unit,
-    onMarkSeriesRead: (Int, Boolean) -> Unit,
-    onDownloadSeries: (Int) -> Unit,
-    onRemoveSeriesDownload: (Int) -> Unit,
-    onResetSeriesProgress: (Int) -> Unit,
+    onMarkSeriesRead: (serverId: String, seriesId: Int, read: Boolean) -> Unit,
+    onDownloadSeries: (serverId: String, seriesId: Int) -> Unit,
+    onRemoveSeriesDownload: (serverId: String, seriesId: Int) -> Unit,
+    onResetSeriesProgress: (serverId: String, seriesId: Int) -> Unit,
     onDeleteLocalComic: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    onQuickLaunchSeries: (Int) -> Unit = {},
+    onSwitchServer: (String) -> Unit = {},
+    onAddServer: () -> Unit = onOpenSettings,
+    onQuickLaunchSeries: (serverId: String, seriesId: Int) -> Unit = { _, _ -> },
 ) {
     var sheetSeries by remember { mutableStateOf<Series?>(null) }
     var sheetLocalComic by remember { mutableStateOf<LocalComic?>(null) }
     var sheetDownloadedGroup by remember { mutableStateOf<DownloadedSeriesGroup?>(null) }
+    var serverMenuExpanded by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -226,6 +236,75 @@ internal fun LibraryContent(
                     )
                 },
                 actions = {
+                    if (uiState.serverProfiles.isNotEmpty()) {
+                        Box(modifier = Modifier.padding(end = 4.dp)) {
+                            FilterChip(
+                                selected = uiState.selectedSegment == LibrarySegment.KAVITA,
+                                onClick = { serverMenuExpanded = true },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Dns,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = uiState.activeServerName ?: stringResource(Res.string.library_title),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                            )
+                            DropdownMenu(
+                                expanded = serverMenuExpanded,
+                                onDismissRequest = { serverMenuExpanded = false },
+                            ) {
+                                uiState.serverProfiles.forEach { profile ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(
+                                                    text = profile.name,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = profile.username,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        },
+                                        trailingIcon = if (profile.id == uiState.activeServerId) {
+                                            { Icon(Icons.Default.Check, contentDescription = null) }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            serverMenuExpanded = false
+                                            onSwitchServer(profile.id)
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Add Server") },
+                                    leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                                    onClick = {
+                                        serverMenuExpanded = false
+                                        onAddServer()
+                                    },
+                                )
+                            }
+                        }
+                    }
                     if (uiState.selectedSegment == LibrarySegment.LOCAL_DOWNLOADS) {
                         TextButton(onClick = onImportCbzClick) {
                             Icon(
@@ -341,7 +420,7 @@ internal fun LibraryContent(
                     label = stringResource(Res.string.action_sheet_open_series),
                     icon = Icons.Default.Info,
                     isHighlighted = true,
-                    onClick = { onOpenSeries(series.id) },
+                    onClick = { onOpenSeries(series.serverId, series.id) },
                 ),
             )
             add(
@@ -350,7 +429,7 @@ internal fun LibraryContent(
                         if (isCompleted) Res.string.action_sheet_mark_unread else Res.string.action_sheet_mark_read,
                     ),
                     icon = if (isCompleted) Icons.Default.RemoveDone else Icons.Default.DoneAll,
-                    onClick = { onMarkSeriesRead(series.id, !isCompleted) },
+                    onClick = { onMarkSeriesRead(series.serverId, series.id, !isCompleted) },
                 ),
             )
             if (!isDownloaded) {
@@ -358,7 +437,7 @@ internal fun LibraryContent(
                     SheetActionItem(
                         label = stringResource(Res.string.action_sheet_download),
                         icon = Icons.Default.Download,
-                        onClick = { onDownloadSeries(series.id) },
+                        onClick = { onDownloadSeries(series.serverId, series.id) },
                     ),
                 )
             }
@@ -377,7 +456,7 @@ internal fun LibraryContent(
                         label = stringResource(Res.string.action_sheet_remove_download),
                         icon = Icons.Default.DeleteOutline,
                         isDestructive = true,
-                        onClick = { onRemoveSeriesDownload(series.id) },
+                        onClick = { onRemoveSeriesDownload(series.serverId, series.id) },
                     ),
                 )
             }
@@ -387,7 +466,7 @@ internal fun LibraryContent(
                         label = stringResource(Res.string.action_sheet_reset_progress),
                         icon = Icons.Default.RestartAlt,
                         isDestructive = true,
-                        onClick = { onResetSeriesProgress(series.id) },
+                        onClick = { onResetSeriesProgress(series.serverId, series.id) },
                     ),
                 )
             }
@@ -437,13 +516,13 @@ internal fun LibraryContent(
                 label = stringResource(Res.string.action_sheet_open_series),
                 icon = Icons.Default.Info,
                 isHighlighted = true,
-                onClick = { onOpenSeries(group.seriesId) },
+                onClick = { onOpenSeries(group.serverId, group.seriesId) },
             ),
             SheetActionItem(
                 label = stringResource(Res.string.action_sheet_remove_download),
                 icon = Icons.Default.DeleteOutline,
                 isDestructive = true,
-                onClick = { onRemoveSeriesDownload(group.seriesId) },
+                onClick = { onRemoveSeriesDownload(group.serverId, group.seriesId) },
             ),
         )
         ItemActionBottomSheet(
@@ -714,8 +793,8 @@ private fun KavitaSeriesGrid(
     isRefreshing: Boolean,
     quickLaunchingSeriesId: Int?,
     onRefresh: () -> Unit,
-    onSeriesClick: (Int) -> Unit,
-    onQuickLaunchSeries: (Int) -> Unit,
+    onSeriesClick: (serverId: String, seriesId: Int) -> Unit,
+    onQuickLaunchSeries: (serverId: String, seriesId: Int) -> Unit,
     onSeriesLongClick: (Series) -> Unit,
 ) {
     val refreshState = pagedSeries.loadState.refresh
@@ -761,7 +840,10 @@ private fun KavitaSeriesGrid(
                 ) {
                     items(
                         count = pagedSeries.itemCount,
-                        key = { index -> pagedSeries.peek(index)?.id ?: "placeholder_$index" },
+                        key = { index ->
+                            val item = pagedSeries.peek(index)
+                            if (item != null) "${item.serverId}_${item.id}" else "placeholder_$index"
+                        },
                     ) { index ->
                         val series = pagedSeries[index]
                         if (series != null) {
@@ -775,14 +857,14 @@ private fun KavitaSeriesGrid(
                             ComicCard(
                                 title = series.name,
                                 subtitle = subtitle,
-                                coverModel = KavitaImage.SeriesCover(series.id),
+                                coverModel = KavitaImage.SeriesCover(series.id, series.serverId),
                                 pages = series.pages,
                                 pagesRead = series.pagesRead,
                                 downloadStatus = series.downloadStatus,
                                 format = series.format,
-                                onClick = { onSeriesClick(series.id) },
+                                onClick = { onSeriesClick(series.serverId, series.id) },
                                 onLongClick = { onSeriesLongClick(series) },
-                                onQuickLaunch = { onQuickLaunchSeries(series.id) },
+                                onQuickLaunch = { onQuickLaunchSeries(series.serverId, series.id) },
                                 isQuickLaunching = quickLaunchingSeriesId == series.id,
                             )
                         }
@@ -818,8 +900,8 @@ private fun LocalAndDownloadsView(
     onImportCbzClick: () -> Unit,
     onOpenLocalComic: (Long) -> Unit,
     onLocalComicLongClick: (LocalComic) -> Unit,
-    onOpenSeries: (Int) -> Unit,
-    onQuickLaunchSeries: (Int) -> Unit,
+    onOpenSeries: (serverId: String, seriesId: Int) -> Unit,
+    onQuickLaunchSeries: (serverId: String, seriesId: Int) -> Unit,
     onDownloadedGroupLongClick: (DownloadedSeriesGroup) -> Unit,
 ) {
     if (localComics.isEmpty() && downloadedSeries.isEmpty() && !isImporting) {
@@ -904,12 +986,12 @@ private fun LocalAndDownloadsView(
             items(
                 items = downloadedSeries,
                 span = { GridItemSpan(maxLineSpan) },
-                key = { "dl_series_${it.seriesId}" },
+                key = { "dl_series_${it.serverId}_${it.seriesId}" },
             ) { group ->
                 DownloadedSeriesRow(
                     group = group,
-                    onClick = { onOpenSeries(group.seriesId) },
-                    onQuickLaunch = { onQuickLaunchSeries(group.seriesId) },
+                    onClick = { onOpenSeries(group.serverId, group.seriesId) },
+                    onQuickLaunch = { onQuickLaunchSeries(group.serverId, group.seriesId) },
                     isQuickLaunching = quickLaunchingSeriesId == group.seriesId,
                     onLongClick = { onDownloadedGroupLongClick(group) },
                 )
@@ -946,7 +1028,7 @@ private fun DownloadedSeriesRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CoverArtwork(
-                model = KavitaImage.SeriesCover(group.seriesId),
+                model = KavitaImage.SeriesCover(group.seriesId, group.serverId),
                 title = group.seriesName,
                 contentDescription = group.seriesName,
                 fallbackFontSize = 24.sp,

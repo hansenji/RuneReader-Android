@@ -97,11 +97,12 @@ class ProgressSyncEngineAndReaderTest {
 
     @Test
     fun `offline saveProgress keeps isDirty true and flushDirtyProgress clears it on reconnect`() = runTest {
-        coEvery { remoteDataSource.saveProgress(any()) } throws IOException("Offline")
+        coEvery { remoteDataSource.saveProgress("default", any()) } throws IOException("Offline")
 
         readerRepo.saveProgress(
             ReadingProgress(
-                id = ReadingProgressEntity.kavitaKey(201),
+                id = ReadingProgressEntity.kavitaKey("default", 201),
+                serverId = "default",
                 chapterId = 201,
                 seriesId = 20,
                 volumeId = 2,
@@ -113,18 +114,62 @@ class ProgressSyncEngineAndReaderTest {
             immediate = true,
         )
 
-        val dirtyRow = db.readingProgressDao().getByChapterId(201)!!
+        val dirtyRow = db.readingProgressDao().getByChapterId("default", 201)!!
         assertTrue(dirtyRow.isDirty)
         assertEquals(9, dirtyRow.pageNum)
 
         // Come back online
-        coEvery { remoteDataSource.saveProgress(any()) } returns Unit
+        coEvery { remoteDataSource.saveProgress("default", any()) } returns Unit
         val flushResult = readerRepo.flushDirtyProgress()
         assertEquals(Result.success(1), flushResult)
 
-        val cleaned = db.readingProgressDao().getByChapterId(201)!!
+        val cleaned = db.readingProgressDao().getByChapterId("default", 201)!!
         assertFalse(cleaned.isDirty)
         assertEquals(9, cleaned.pageNum)
+    }
+
+    @Test
+    fun `multi-server flushDirtyProgress routes each row to its own serverId and isolates failures`() = runTest {
+        db.readingProgressDao().upsert(
+            ReadingProgressEntity(
+                id = ReadingProgressEntity.kavitaKey("server-a", 10),
+                serverId = "server-a",
+                chapterId = 10,
+                seriesId = 1,
+                volumeId = 1,
+                libraryId = 1,
+                pageNum = 5,
+                totalPages = 20,
+                updatedAtEpochMs = nowMs,
+                isDirty = true,
+            ),
+        )
+        db.readingProgressDao().upsert(
+            ReadingProgressEntity(
+                id = ReadingProgressEntity.kavitaKey("server-b", 10),
+                serverId = "server-b",
+                chapterId = 10,
+                seriesId = 1,
+                volumeId = 1,
+                libraryId = 1,
+                pageNum = 12,
+                totalPages = 20,
+                updatedAtEpochMs = nowMs,
+                isDirty = true,
+            ),
+        )
+
+        coEvery { remoteDataSource.saveProgress("server-a", any()) } throws IOException("Server A offline")
+        coEvery { remoteDataSource.saveProgress("server-b", any()) } returns Unit
+
+        val flushResult = readerRepo.flushDirtyProgress()
+        assertEquals(Result.success(1), flushResult)
+
+        // Server A remains dirty, Server B flushed cleanly!
+        assertTrue(db.readingProgressDao().getByChapterId("server-a", 10)!!.isDirty)
+        assertFalse(db.readingProgressDao().getByChapterId("server-b", 10)!!.isDirty)
+        coVerify(exactly = 1) { remoteDataSource.saveProgress("server-a", match { it.chapterId == 10 && it.pageNum == 5 }) }
+        coVerify(exactly = 1) { remoteDataSource.saveProgress("server-b", match { it.chapterId == 10 && it.pageNum == 12 }) }
     }
 
     @Test
@@ -148,11 +193,12 @@ class ProgressSyncEngineAndReaderTest {
                 ),
             ),
         )
-        coEvery { remoteDataSource.saveProgress(any()) } returns Unit
+        coEvery { remoteDataSource.saveProgress("default", any()) } returns Unit
 
         readerRepo.saveProgress(
             ReadingProgress(
-                id = ReadingProgressEntity.kavitaKey(205),
+                id = ReadingProgressEntity.kavitaKey("default", 205),
+                serverId = "default",
                 chapterId = 205,
                 seriesId = 20,
                 volumeId = 2,
@@ -165,13 +211,14 @@ class ProgressSyncEngineAndReaderTest {
             immediate = true,
         )
 
-        assertEquals(20, db.chapterDao().getById(205)?.pagesRead)
+        assertEquals(20, db.chapterDao().getById("default", 205)?.pagesRead)
         coVerify(exactly = 1) {
             remoteDataSource.saveProgress(
+                "default",
                 match { it.chapterId == 205 && it.pageNum == 20 },
             )
         }
-        val row = db.readingProgressDao().getByChapterId(205)!!
+        val row = db.readingProgressDao().getByChapterId("default", 205)!!
         assertTrue(row.isCompleted)
         assertFalse(row.isDirty)
     }
@@ -197,11 +244,12 @@ class ProgressSyncEngineAndReaderTest {
                 ),
             ),
         )
-        coEvery { remoteDataSource.saveProgress(any()) } throws IOException("Offline")
+        coEvery { remoteDataSource.saveProgress("default", any()) } throws IOException("Offline")
 
         readerRepo.saveProgress(
             ReadingProgress(
-                id = ReadingProgressEntity.kavitaKey(206),
+                id = ReadingProgressEntity.kavitaKey("default", 206),
+                serverId = "default",
                 chapterId = 206,
                 seriesId = 20,
                 volumeId = 2,
@@ -214,17 +262,18 @@ class ProgressSyncEngineAndReaderTest {
             immediate = true,
         )
 
-        assertEquals(15, db.chapterDao().getById(206)?.pagesRead)
-        assertTrue(db.readingProgressDao().getByChapterId(206)!!.isDirty)
+        assertEquals(15, db.chapterDao().getById("default", 206)?.pagesRead)
+        assertTrue(db.readingProgressDao().getByChapterId("default", 206)!!.isDirty)
 
-        coEvery { remoteDataSource.saveProgress(any()) } returns Unit
+        coEvery { remoteDataSource.saveProgress("default", any()) } returns Unit
         assertEquals(Result.success(1), readerRepo.flushDirtyProgress())
         coVerify(exactly = 2) {
             remoteDataSource.saveProgress(
+                "default",
                 match { it.chapterId == 206 && it.pageNum == 15 },
             )
         }
-        assertFalse(db.readingProgressDao().getByChapterId(206)!!.isDirty)
+        assertFalse(db.readingProgressDao().getByChapterId("default", 206)!!.isDirty)
     }
 
     @Test
@@ -233,7 +282,8 @@ class ProgressSyncEngineAndReaderTest {
         val localTs = 1_704_153_600_000L
         db.readingProgressDao().upsert(
             ReadingProgressEntity(
-                id = ReadingProgressEntity.kavitaKey(301),
+                id = ReadingProgressEntity.kavitaKey("default", 301),
+                serverId = "default",
                 chapterId = 301,
                 seriesId = 30,
                 volumeId = 3,
@@ -245,7 +295,7 @@ class ProgressSyncEngineAndReaderTest {
             ),
         )
 
-        coEvery { remoteDataSource.getChapterInfo(301, includeDimensions = true) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 301, includeDimensions = true) } returns ChapterInfoDto(
             seriesId = 30,
             volumeId = 3,
             libraryId = 1,
@@ -254,27 +304,28 @@ class ProgressSyncEngineAndReaderTest {
             seriesFormat = ContentFormat.ARCHIVE.kavitaValue,
             pages = 25,
         )
-        coEvery { remoteDataSource.getNextChapter(any(), any(), any()) } returns -1
-        coEvery { remoteDataSource.getPrevChapter(any(), any(), any()) } returns -1
+        coEvery { remoteDataSource.getNextChapter("default", any(), any(), any()) } returns -1
+        coEvery { remoteDataSource.getPrevChapter("default", any(), any(), any()) } returns -1
         // Flush fails offline, or server returns older timestamp (2024-01-01)
-        coEvery { remoteDataSource.saveProgress(any()) } throws IOException("Timeout")
-        coEvery { remoteDataSource.getProgress(301) } returns ProgressDto(
+        coEvery { remoteDataSource.saveProgress("default", any()) } throws IOException("Timeout")
+        coEvery { remoteDataSource.getProgress("default", 301) } returns ProgressDto(
             chapterId = 301,
             pageNum = 5,
             lastModifiedUtc = "2024-01-01T00:00:00Z",
         )
 
-        val loaded = readerRepo.loadKavitaChapter(301, 30, 3, 1)
+        val loaded = readerRepo.loadKavitaChapter("default", 301, 30, 3, 1)
         assertTrue(loaded.isSuccess)
         // Local dirty page 14 MUST win over older server page 5
-        assertEquals(14, db.readingProgressDao().getByChapterId(301)?.pageNum)
+        assertEquals(14, db.readingProgressDao().getByChapterId("default", 301)?.pageNum)
     }
 
     @Test
     fun `conflict resolution prefers server progress when local is clean`() = runTest {
         db.readingProgressDao().upsert(
             ReadingProgressEntity(
-                id = ReadingProgressEntity.kavitaKey(302),
+                id = ReadingProgressEntity.kavitaKey("default", 302),
+                serverId = "default",
                 chapterId = 302,
                 seriesId = 30,
                 volumeId = 3,
@@ -286,7 +337,7 @@ class ProgressSyncEngineAndReaderTest {
             ),
         )
 
-        coEvery { remoteDataSource.getChapterInfo(302, includeDimensions = true) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 302, includeDimensions = true) } returns ChapterInfoDto(
             seriesId = 30,
             volumeId = 3,
             libraryId = 1,
@@ -295,18 +346,18 @@ class ProgressSyncEngineAndReaderTest {
             seriesFormat = ContentFormat.ARCHIVE.kavitaValue,
             pages = 25,
         )
-        coEvery { remoteDataSource.getNextChapter(any(), any(), any()) } returns -1
-        coEvery { remoteDataSource.getPrevChapter(any(), any(), any()) } returns -1
-        coEvery { remoteDataSource.getProgress(302) } returns ProgressDto(
+        coEvery { remoteDataSource.getNextChapter("default", any(), any(), any()) } returns -1
+        coEvery { remoteDataSource.getPrevChapter("default", any(), any(), any()) } returns -1
+        coEvery { remoteDataSource.getProgress("default", 302) } returns ProgressDto(
             chapterId = 302,
             pageNum = 18,
             lastModifiedUtc = "2024-02-01T00:00:00Z",
         )
 
-        val loaded = readerRepo.loadKavitaChapter(302, 30, 3, 1)
+        val loaded = readerRepo.loadKavitaChapter("default", 302, 30, 3, 1)
         assertTrue(loaded.isSuccess)
-        assertEquals(18, db.readingProgressDao().getByChapterId(302)?.pageNum)
-        coVerify(exactly = 0) { remoteDataSource.saveProgress(any()) }
+        assertEquals(18, db.readingProgressDao().getByChapterId("default", 302)?.pageNum)
+        coVerify(exactly = 0) { remoteDataSource.saveProgress(any(), any()) }
     }
 
     @Test
@@ -367,9 +418,9 @@ class ProgressSyncEngineAndReaderTest {
             ),
         )
 
-        coEvery { remoteDataSource.getChapterInfo(401, includeDimensions = true) } throws IOException("No network")
+        coEvery { remoteDataSource.getChapterInfo("default", 401, includeDimensions = true) } throws IOException("No network")
 
-        val result = readerRepo.loadKavitaChapter(401, 40, 400, 1)
+        val result = readerRepo.loadKavitaChapter("default", 401, 40, 400, 1)
         assertTrue(result.isSuccess)
         val info = result.getOrThrow()
         assertEquals("Offline Manga", info.seriesName)
@@ -479,7 +530,7 @@ class ProgressSyncEngineAndReaderTest {
 
     @Test
     fun `loadKavitaChapter autodetects from explicit ReadingProfile and falls back to LibraryType on default profile`() = runTest {
-        coEvery { remoteDataSource.getChapterInfo(501, includeDimensions = true) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 501, includeDimensions = true) } returns ChapterInfoDto(
             seriesId = 50,
             volumeId = 5,
             libraryId = 1,
@@ -489,11 +540,11 @@ class ProgressSyncEngineAndReaderTest {
             seriesFormat = ContentFormat.ARCHIVE.kavitaValue,
             pages = 10,
         )
-        coEvery { remoteDataSource.getNextChapter(any(), any(), any()) } returns -1
-        coEvery { remoteDataSource.getPrevChapter(any(), any(), any()) } returns -1
-        coEvery { remoteDataSource.getProgress(501) } returns ProgressDto(chapterId = 501, pageNum = 0)
+        coEvery { remoteDataSource.getNextChapter("default", any(), any(), any()) } returns -1
+        coEvery { remoteDataSource.getPrevChapter("default", any(), any(), any()) } returns -1
+        coEvery { remoteDataSource.getProgress("default", 501) } returns ProgressDto(chapterId = 501, pageNum = 0)
         // Default profile (kind = 0) should NOT override LibraryType.MANGA
-        coEvery { remoteDataSource.getReadingProfile(1, 50) } returns ReadingProfileDto(
+        coEvery { remoteDataSource.getReadingProfile("default", 1, 50) } returns ReadingProfileDto(
             id = 1,
             name = "Default",
             kind = ReadingProfileDto.KIND_DEFAULT,
@@ -501,11 +552,11 @@ class ProgressSyncEngineAndReaderTest {
             readerMode = ReadingProfileDto.READER_MODE_LEFT_RIGHT,
         )
 
-        val defaultProfileResult = readerRepo.loadKavitaChapter(501, 50, 5, 1).getOrThrow()
+        val defaultProfileResult = readerRepo.loadKavitaChapter("default", 501, 50, 5, 1).getOrThrow()
         assertEquals(ReaderMode.RTL, defaultProfileResult.detectedReaderMode)
 
         // Explicit user profile (kind = 1) with Webtoon overrides LibraryType.MANGA
-        coEvery { remoteDataSource.getReadingProfile(1, 50) } returns ReadingProfileDto(
+        coEvery { remoteDataSource.getReadingProfile("default", 1, 50) } returns ReadingProfileDto(
             id = 2,
             name = "Webtoon Profile",
             kind = ReadingProfileDto.KIND_USER,
@@ -513,7 +564,7 @@ class ProgressSyncEngineAndReaderTest {
             readerMode = ReadingProfileDto.READER_MODE_WEBTOON,
         )
 
-        val explicitProfileResult = readerRepo.loadKavitaChapter(501, 50, 5, 1).getOrThrow()
+        val explicitProfileResult = readerRepo.loadKavitaChapter("default", 501, 50, 5, 1).getOrThrow()
         assertEquals(ReaderMode.VERTICAL, explicitProfileResult.detectedReaderMode)
     }
 
@@ -560,9 +611,9 @@ class ProgressSyncEngineAndReaderTest {
                 lastReadingProgressUtcEpochMs = 0L,
             ),
         )
-        coEvery { remoteDataSource.getChapterInfo(701, includeDimensions = true) } throws IOException("Offline")
+        coEvery { remoteDataSource.getChapterInfo("default", 701, includeDimensions = true) } throws IOException("Offline")
 
-        val offlineInfo = readerRepo.loadKavitaChapter(701, 70, 700, 7).getOrThrow()
+        val offlineInfo = readerRepo.loadKavitaChapter("default", 701, 70, 700, 7).getOrThrow()
         assertEquals(ReaderMode.RTL, offlineInfo.detectedReaderMode)
     }
 
@@ -599,10 +650,11 @@ class ProgressSyncEngineAndReaderTest {
 
     @Test
     fun `seriesReaderOverride saves, loads, updates, clears, and handles empty or unknown values`() = runTest {
-        assertNull(readerRepo.getSeriesReaderOverride(seriesId = 10))
+        assertNull(readerRepo.getSeriesReaderOverride(serverId = "default", seriesId = 10))
 
         val initial = SeriesReaderOverride(
             id = "",
+            serverId = "default",
             seriesId = 10,
             readerMode = ReaderMode.RTL,
             fitMode = FitMode.WIDTH,
@@ -611,8 +663,8 @@ class ProgressSyncEngineAndReaderTest {
         )
         readerRepo.saveSeriesReaderOverride(initial)
 
-        val loaded = readerRepo.getSeriesReaderOverride(seriesId = 10)!!
-        assertEquals(SeriesReaderOverrideEntity.kavitaKey(10), loaded.id)
+        val loaded = readerRepo.getSeriesReaderOverride(serverId = "default", seriesId = 10)!!
+        assertEquals(SeriesReaderOverrideEntity.kavitaKey("default", 10), loaded.id)
         assertEquals(10, loaded.seriesId)
         assertEquals(ReaderMode.RTL, loaded.readerMode)
         assertEquals(FitMode.WIDTH, loaded.fitMode)
@@ -622,10 +674,10 @@ class ProgressSyncEngineAndReaderTest {
 
         // Saving an override with all nullable fields cleared removes the row
         readerRepo.saveSeriesReaderOverride(
-            SeriesReaderOverride(id = loaded.id, seriesId = 10),
+            SeriesReaderOverride(id = loaded.id, serverId = "default", seriesId = 10),
         )
-        assertNull(readerRepo.getSeriesReaderOverride(seriesId = 10))
-        assertNull(db.seriesReaderOverrideDao().getBySeriesId(10))
+        assertNull(readerRepo.getSeriesReaderOverride(serverId = "default", seriesId = 10))
+        assertNull(db.seriesReaderOverrideDao().getBySeriesId("default", 10))
 
         // Local comic override round-trips and clears independently
         val localOverride = SeriesReaderOverride(
@@ -648,7 +700,8 @@ class ProgressSyncEngineAndReaderTest {
         // Unknown enum values in DB decode safely to null without throwing
         db.seriesReaderOverrideDao().upsert(
             SeriesReaderOverrideEntity(
-                id = SeriesReaderOverrideEntity.kavitaKey(99),
+                id = SeriesReaderOverrideEntity.kavitaKey("default", 99),
+                serverId = "default",
                 seriesId = 99,
                 readerModeValue = "FUTURE_MODE",
                 fitModeValue = "WIDTH",
@@ -657,7 +710,7 @@ class ProgressSyncEngineAndReaderTest {
                 updatedAtEpochMs = nowMs,
             ),
         )
-        val resilient = readerRepo.getSeriesReaderOverride(seriesId = 99)!!
+        val resilient = readerRepo.getSeriesReaderOverride(serverId = "default", seriesId = 99)!!
         assertNull(resilient.readerMode)
         assertEquals(FitMode.WIDTH, resilient.fitMode)
         assertNull(resilient.doublePageMode)

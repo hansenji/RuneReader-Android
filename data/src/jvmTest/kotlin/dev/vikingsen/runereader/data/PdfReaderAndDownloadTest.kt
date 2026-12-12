@@ -204,6 +204,7 @@ class PdfReaderAndDownloadTest {
 
         val readerRepo: ReaderRepository = koin.get()
         val chapterInfo = readerRepo.loadKavitaChapter(
+            serverId = "default",
             chapterId = 777,
             seriesId = 12,
             volumeId = 34,
@@ -217,7 +218,7 @@ class PdfReaderAndDownloadTest {
 
         val page0 = readerRepo.resolvePage(chapterInfo, 0) as PageSource.PdfPage
         assertEquals(0, page0.pageNumber)
-        assertEquals(-777L, page0.documentId)
+        assertTrue(page0.documentId < 0L)
         assertEquals(cachedPdf.absolutePath, page0.uri)
     }
 }

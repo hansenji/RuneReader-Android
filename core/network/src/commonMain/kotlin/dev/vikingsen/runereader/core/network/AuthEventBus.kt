@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 sealed interface AuthEvent {
-    data object SessionExpired : AuthEvent
+    data class SessionExpired(val serverId: String) : AuthEvent
 }
 
 class AuthEventBus {

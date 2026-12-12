@@ -12,7 +12,7 @@ fun EntryProviderScope<NavKey>.readerEntries(
 ) {
     entry<ReaderRoute.KavitaChapter> { route ->
         val viewModel: ReaderViewModel = koinViewModel(
-            key = "kavita_reader_${route.chapterId}",
+            key = "kavita_reader_${route.serverId}_${route.chapterId}",
         ) {
             parametersOf(route)
         }

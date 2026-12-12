@@ -1,11 +1,15 @@
 package dev.vikingsen.runereader.core.database.entity
 
 import androidx.room.Entity
-import androidx.room.PrimaryKey
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 
-@Entity(tableName = "collections")
+@Entity(
+    tableName = "collections",
+    primaryKeys = ["serverId", "id"],
+)
 data class CollectionEntity(
-    @PrimaryKey val id: Int,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
+    val id: Int,
     val title: String,
     val summary: String?,
     val seriesCount: Int,

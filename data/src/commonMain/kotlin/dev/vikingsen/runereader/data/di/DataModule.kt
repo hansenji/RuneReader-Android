@@ -100,8 +100,13 @@ val dataModule = module {
             database = get(),
             progressSyncEngine = get(),
             storageProvider = get(),
-            onClearKavitaDownloads = {
-                get<PinnedDownloadManager>().cancelAllPendingDownloads()
+            onClearKavitaDownloads = { serverId ->
+                val dm = get<PinnedDownloadManager>()
+                if (serverId != null) {
+                    dm.cancelPendingDownloadsForServer(serverId)
+                } else {
+                    dm.cancelAllPendingDownloads()
+                }
             },
         )
     }
@@ -121,29 +126,31 @@ val dataModule = module {
             archiveExtractor = get(),
             progressSyncEngine = get(),
             pdfPageRenderer = get(),
-            ensureKavitaPdfCached = { chapterId, seriesId, volumeId ->
+            ensureKavitaPdfCached = { serverId, chapterId, seriesId, volumeId ->
                 val outcome = downloader.downloadChapterPdf(
+                    serverId = serverId,
                     chapterId = chapterId,
                     seriesId = seriesId,
                     volumeId = volumeId,
                     isPinned = false,
                 )
                 if (outcome == dev.vikingsen.runereader.data.offline.ChapterArchiveDownloadOutcome.DOWNLOADED) {
-                    offlineCacheDao.getChapterArchive(chapterId)?.filePath
+                    offlineCacheDao.getChapterArchive(serverId, chapterId)?.filePath
                 } else {
                     null
                 }
             },
             epubParser = getOrNull(),
-            ensureKavitaEpubCached = { chapterId, seriesId, volumeId ->
+            ensureKavitaEpubCached = { serverId, chapterId, seriesId, volumeId ->
                 val outcome = downloader.downloadChapterEpub(
+                    serverId = serverId,
                     chapterId = chapterId,
                     seriesId = seriesId,
                     volumeId = volumeId,
                     isPinned = false,
                 )
                 if (outcome == dev.vikingsen.runereader.data.offline.ChapterArchiveDownloadOutcome.DOWNLOADED) {
-                    offlineCacheDao.getChapterArchive(chapterId)?.filePath
+                    offlineCacheDao.getChapterArchive(serverId, chapterId)?.filePath
                 } else {
                     null
                 }

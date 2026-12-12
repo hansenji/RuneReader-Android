@@ -2,11 +2,13 @@ package dev.vikingsen.runereader.feature.library.impl.ui
 
 import androidx.compose.runtime.Immutable
 import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.Library
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.ReadStatusFilter
 import dev.vikingsen.runereader.core.model.SeriesSortField
+import dev.vikingsen.runereader.core.model.ServerProfile
 
 enum class LibrarySegment {
     KAVITA,
@@ -21,11 +23,14 @@ data class DownloadedSeriesGroup(
     val downloadedChapters: Int,
     val totalBytes: Long,
     val status: DownloadStatus,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
 )
 
 @Immutable
 data class LibraryUiState(
     val authState: AuthState = AuthState.Loading,
+    val serverProfiles: List<ServerProfile> = emptyList(),
+    val activeServerId: String? = null,
     val selectedSegment: LibrarySegment = LibrarySegment.KAVITA,
     val libraries: List<Library> = emptyList(),
     val selectedLibraryId: Int? = null,
@@ -40,6 +45,9 @@ data class LibraryUiState(
     val isImporting: Boolean = false,
     val quickLaunchingSeriesId: Int? = null,
 ) {
+    val activeServerName: String?
+        get() = serverProfiles.firstOrNull { it.id == activeServerId }?.name
+
     val showConnectServerPrompt: Boolean
         get() = authState is AuthState.LocalOnly || authState is AuthState.Unauthenticated
 
@@ -49,6 +57,7 @@ data class LibraryUiState(
 
 sealed interface LibraryEvent {
     data class OpenChapter(
+        val serverId: String,
         val chapterId: Int,
         val seriesId: Int,
         val volumeId: Int,

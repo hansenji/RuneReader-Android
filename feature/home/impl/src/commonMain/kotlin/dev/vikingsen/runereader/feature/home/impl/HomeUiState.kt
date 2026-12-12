@@ -6,6 +6,7 @@ import dev.vikingsen.runereader.core.model.Collection
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.Series
+import dev.vikingsen.runereader.core.model.ServerProfile
 
 @Immutable
 data class HomeUiState(
@@ -14,6 +15,8 @@ data class HomeUiState(
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val hasError: Boolean = false,
+    val serverProfiles: List<ServerProfile> = emptyList(),
+    val selectedServerFilterId: String? = null,
     val onDeck: List<Series> = emptyList(),
     val recentlyUpdated: List<Series> = emptyList(),
     val recentlyAdded: List<Series> = emptyList(),
@@ -21,8 +24,8 @@ data class HomeUiState(
     val readingLists: List<ReadingList> = emptyList(),
     val collections: List<Collection> = emptyList(),
     val localComics: List<LocalComic> = emptyList(),
-    val downloadedSeriesIds: Set<Int> = emptySet(),
-    val quickLaunchingSeriesId: Int? = null,
+    val downloadedSeriesKeys: Set<Pair<String, Int>> = emptySet(),
+    val quickLaunchingSeriesKey: Pair<String, Int>? = null,
 ) {
     val isLocalOnly: Boolean
         get() = authState is AuthState.LocalOnly
@@ -31,7 +34,16 @@ data class HomeUiState(
         get() = authState is AuthState.Authenticated
 
     val isSessionExpired: Boolean
-        get() = (authState as? AuthState.Authenticated)?.sessionExpired == true
+        get() = (authState as? AuthState.Authenticated)?.let { auth ->
+            val filter = selectedServerFilterId
+            if (filter != null) auth.isExpired(filter) else auth.expiredServerIds.isNotEmpty()
+        } == true
+
+    val showServerBadges: Boolean
+        get() = selectedServerFilterId == null && serverProfiles.size > 1
+
+    val serverNamesById: Map<String, String>
+        get() = serverProfiles.associate { it.id to it.name }
 
     val hasAnyKavitaSection: Boolean
         get() = onDeck.isNotEmpty() ||
@@ -47,6 +59,7 @@ data class HomeUiState(
 
 sealed interface HomeEvent {
     data class OpenChapter(
+        val serverId: String,
         val chapterId: Int,
         val seriesId: Int,
         val volumeId: Int,

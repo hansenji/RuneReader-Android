@@ -2,17 +2,19 @@ package dev.vikingsen.runereader.core.database.entity
 
 import androidx.room.Entity
 import androidx.room.Index
-import androidx.room.PrimaryKey
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 
 @Entity(
     tableName = "chapters",
+    primaryKeys = ["serverId", "id"],
     indices = [
-        Index(value = ["volumeId"]),
-        Index(value = ["seriesId"]),
+        Index(value = ["serverId", "volumeId"]),
+        Index(value = ["serverId", "seriesId"]),
     ],
 )
 data class ChapterEntity(
-    @PrimaryKey val id: Int,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
+    val id: Int,
     val volumeId: Int,
     val seriesId: Int,
     val number: String,

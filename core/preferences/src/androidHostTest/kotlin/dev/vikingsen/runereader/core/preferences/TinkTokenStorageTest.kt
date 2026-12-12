@@ -32,53 +32,79 @@ class TinkTokenStorageTest {
     fun `initial tokens are empty`() = runTest {
         val storage = TinkTokenStorage(context)
 
-        assertEquals(SecureTokens(), storage.getTokens())
+        assertEquals(SecureTokens(), storage.getTokens("server-a"))
+        assertEquals(emptyMap<String, SecureTokens>(), storage.getAllTokens())
     }
 
     @Test
-    fun `saveTokens persists encrypted payload and emits via tokensFlow`() = runTest {
+    fun `saveTokens persists encrypted per-server payloads and emits via tokensByServerFlow`() = runTest {
         val storage = TinkTokenStorage(context)
-        val tokens = SecureTokens(
-            accessToken = "synthetic-access-jwt",
-            refreshToken = "synthetic-refresh-jwt",
-            apiKey = "synthetic-api-key",
+        val tokensA = SecureTokens(
+            accessToken = "synthetic-access-jwt-a",
+            refreshToken = "synthetic-refresh-jwt-a",
+            apiKey = "synthetic-api-key-a",
+        )
+        val tokensB = SecureTokens(
+            accessToken = "synthetic-access-jwt-b",
+            refreshToken = "synthetic-refresh-jwt-b",
+            apiKey = "synthetic-api-key-b",
         )
 
-        storage.saveTokens(tokens)
+        storage.saveTokens("server-a", tokensA)
+        storage.saveTokens("server-b", tokensB)
 
-        assertEquals(tokens, storage.tokensFlow.first())
-        assertEquals(tokens, storage.getTokens())
+        assertEquals(mapOf("server-a" to tokensA, "server-b" to tokensB), storage.tokensByServerFlow.first())
+        assertEquals(tokensA, storage.getTokens("server-a"))
+        assertEquals(tokensB, storage.getTokens("server-b"))
 
         val storedBytes = File(context.filesDir, "secure_tokens.pb").readBytes()
         val rawString = storedBytes.decodeToString()
-        assertFalse(rawString.contains("synthetic-access-jwt"))
-        assertFalse(rawString.contains("synthetic-refresh-jwt"))
-        assertFalse(rawString.contains("synthetic-api-key"))
+        assertFalse(rawString.contains("synthetic-access-jwt-a"))
+        assertFalse(rawString.contains("synthetic-refresh-jwt-b"))
+        assertFalse(rawString.contains("synthetic-api-key-a"))
     }
 
     @Test
-    fun `clearAuthTokens removes access and refresh tokens while preserving apiKey`() = runTest {
+    fun `clearAuthTokens removes access and refresh tokens for one server while preserving apiKey and other servers`() = runTest {
         val storage = TinkTokenStorage(context)
         storage.saveTokens(
+            "server-a",
             SecureTokens(
-                accessToken = "synthetic-access-jwt",
-                refreshToken = "synthetic-refresh-jwt",
-                apiKey = "synthetic-api-key",
+                accessToken = "synthetic-access-jwt-a",
+                refreshToken = "synthetic-refresh-jwt-a",
+                apiKey = "synthetic-api-key-a",
             ),
         )
+        val tokensB = SecureTokens(accessToken = "jwt-b", refreshToken = "refresh-b", apiKey = "key-b")
+        storage.saveTokens("server-b", tokensB)
 
-        storage.clearAuthTokens()
+        storage.clearAuthTokens("server-a")
 
-        val remaining = storage.getTokens()
-        assertNull(remaining.accessToken)
-        assertNull(remaining.refreshToken)
-        assertEquals("synthetic-api-key", remaining.apiKey)
+        val remainingA = storage.getTokens("server-a")
+        assertNull(remainingA.accessToken)
+        assertNull(remainingA.refreshToken)
+        assertEquals("synthetic-api-key-a", remainingA.apiKey)
+        assertEquals(tokensB, storage.getTokens("server-b"))
     }
 
     @Test
-    fun `clearAll removes all tokens including apiKey`() = runTest {
+    fun `removeServerTokens removes only the target server`() = runTest {
+        val storage = TinkTokenStorage(context)
+        val tokensB = SecureTokens(accessToken = "jwt-b", refreshToken = "refresh-b", apiKey = "key-b")
+        storage.saveTokens("server-a", SecureTokens(accessToken = "jwt-a", apiKey = "key-a"))
+        storage.saveTokens("server-b", tokensB)
+
+        storage.removeServerTokens("server-a")
+
+        assertEquals(SecureTokens(), storage.getTokens("server-a"))
+        assertEquals(tokensB, storage.getTokens("server-b"))
+    }
+
+    @Test
+    fun `clearAll removes all tokens across all servers`() = runTest {
         val storage = TinkTokenStorage(context)
         storage.saveTokens(
+            "server-a",
             SecureTokens(
                 accessToken = "synthetic-access-jwt",
                 refreshToken = "synthetic-refresh-jwt",
@@ -88,7 +114,7 @@ class TinkTokenStorageTest {
 
         storage.clearAll()
 
-        assertEquals(SecureTokens(), storage.getTokens())
+        assertEquals(emptyMap<String, SecureTokens>(), storage.getAllTokens())
     }
 
     @Test
@@ -96,7 +122,7 @@ class TinkTokenStorageTest {
         File(context.filesDir, "secure_tokens.pb").writeBytes(byteArrayOf(1, 2, 3, 4, 5))
         val storage = TinkTokenStorage(context)
 
-        assertEquals(SecureTokens(), storage.getTokens())
+        assertEquals(SecureTokens(), storage.getTokens("server-a"))
     }
 
     @Test
@@ -109,9 +135,9 @@ class TinkTokenStorageTest {
 
         val storage = TinkTokenStorage(context)
 
-        assertEquals(SecureTokens(), storage.getTokens())
+        assertEquals(SecureTokens(), storage.getTokens("server-a"))
         val fresh = SecureTokens(accessToken = "fresh-jwt", refreshToken = "fresh-refresh", apiKey = "fresh-key")
-        storage.saveTokens(fresh)
-        assertEquals(fresh, storage.getTokens())
+        storage.saveTokens("server-a", fresh)
+        assertEquals(fresh, storage.getTokens("server-a"))
     }
 }

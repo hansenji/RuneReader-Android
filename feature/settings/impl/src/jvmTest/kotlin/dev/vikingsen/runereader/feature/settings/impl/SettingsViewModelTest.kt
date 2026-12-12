@@ -15,6 +15,7 @@ import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ReadingProgress
 import dev.vikingsen.runereader.core.model.SeriesReaderOverride
+import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
@@ -78,6 +79,7 @@ class SettingsViewModelTest {
 
         val pinned = listOf(
             PinnedChapterSummary(
+                serverId = "default",
                 chapterId = 42,
                 seriesId = 10,
                 volumeId = 20,
@@ -89,11 +91,18 @@ class SettingsViewModelTest {
                 status = DownloadStatus.DOWNLOADED,
             ),
         )
-        authRepository.authStateFlow.value = AuthState.Authenticated(
+        val profile = ServerProfile(
+            id = "default",
+            name = "Home Kavita",
             serverUrl = "https://example.invalid",
             username = "reader",
-            sessionExpired = true,
         )
+        val expectedAuth = AuthState.Authenticated(
+            profiles = listOf(profile),
+            activeServerId = "default",
+            expiredServerIds = setOf("default"),
+        )
+        authRepository.authStateFlow.value = expectedAuth
         offlineRepository.storageStatsFlow.value = OfflineStorageStats(
             pinnedBytes = 4_096_000L,
             prefetchBytes = 1_024_000L,
@@ -106,14 +115,7 @@ class SettingsViewModelTest {
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
-        assertEquals(
-            AuthState.Authenticated(
-                serverUrl = "https://example.invalid",
-                username = "reader",
-                sessionExpired = true,
-            ),
-            state.authState,
-        )
+        assertEquals(expectedAuth, state.authState)
         assertEquals(pinned, state.pinnedChapters)
         assertEquals(4_096_000L, state.storageStats.pinnedBytes)
         assertEquals(1_024_000L, state.storageStats.prefetchBytes)
@@ -204,41 +206,50 @@ class SettingsViewModelTest {
     fun `remove and cancel pinned chapter call OfflineRepository`() = runTest {
         val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
 
-        viewModel.onRemovePinnedChapter(101)
+        viewModel.onRemovePinnedChapter("default", 101)
         advanceUntilIdle()
-        assertEquals(listOf(101), offlineRepository.removedChapterIds)
+        assertEquals(listOf("default" to 101), offlineRepository.removedChapters)
         assertEquals(SettingsStatusMessage.PinnedDownloadRemoved, viewModel.uiState.value.statusMessage)
 
-        viewModel.onCancelChapterDownload(202)
+        viewModel.onCancelChapterDownload("default", 202)
         advanceUntilIdle()
-        assertEquals(listOf(202), offlineRepository.cancelledChapterIds)
+        assertEquals(listOf("default" to 202), offlineRepository.cancelledChapters)
         assertEquals(SettingsStatusMessage.DownloadCancelled, viewModel.uiState.value.statusMessage)
 
         collectorJob.cancel()
     }
 
     @Test
-    fun `disconnect confirmation dialog and logout flow`() = runTest {
+    fun `disconnect confirmation dialog and remove server profile flow`() = runTest {
         val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
-        authRepository.authStateFlow.value = AuthState.Authenticated("https://example.invalid", "reader")
+        val profile = ServerProfile(
+            id = "default",
+            name = "Home Kavita",
+            serverUrl = "https://example.invalid",
+            username = "reader",
+        )
+        authRepository.authStateFlow.value = AuthState.Authenticated(
+            profiles = listOf(profile),
+            activeServerId = "default",
+        )
         advanceUntilIdle()
 
-        viewModel.onRequestDisconnect()
+        viewModel.onRequestDisconnect("default")
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.showDisconnectConfirmDialog)
 
         viewModel.onDismissDisconnectDialog()
         advanceUntilIdle()
         assertFalse(viewModel.uiState.value.showDisconnectConfirmDialog)
-        assertEquals(0, authRepository.logoutCalls.size)
+        assertTrue(authRepository.removedServerIds.isEmpty())
 
-        viewModel.onRequestDisconnect()
+        viewModel.onRequestDisconnect("default")
         advanceUntilIdle()
         viewModel.onConfirmDisconnect()
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.showDisconnectConfirmDialog)
-        assertEquals(listOf(false), authRepository.logoutCalls)
+        assertEquals(listOf("default"), authRepository.removedServerIds)
         assertEquals(AuthState.Unauthenticated, viewModel.uiState.value.authState)
         assertEquals(SettingsStatusMessage.Disconnected, viewModel.uiState.value.statusMessage)
 
@@ -249,19 +260,19 @@ class SettingsViewModelTest {
     fun `connect server, switch server, and reauthenticate emit expected navigation events`() = runTest {
         viewModel.onConnectServerClick()
         assertEquals(
-            SettingsNavigationEvent.OpenLogin(isReauth = false),
+            SettingsNavigationEvent.OpenLogin(isReauth = false, reauthServerId = null, isAddingServer = false),
             viewModel.navigationEvents.first(),
         )
 
         viewModel.onSwitchServerClick()
         assertEquals(
-            SettingsNavigationEvent.OpenLogin(isReauth = false),
+            SettingsNavigationEvent.OpenLogin(isReauth = false, reauthServerId = null, isAddingServer = true),
             viewModel.navigationEvents.first(),
         )
 
-        viewModel.onReauthenticateClick()
+        viewModel.onReauthenticateClick("default")
         assertEquals(
-            SettingsNavigationEvent.OpenLogin(isReauth = true),
+            SettingsNavigationEvent.OpenLogin(isReauth = true, reauthServerId = "default", isAddingServer = false),
             viewModel.navigationEvents.first(),
         )
     }
@@ -269,11 +280,25 @@ class SettingsViewModelTest {
     private class FakeAuthRepository : AuthRepository {
         val authStateFlow = MutableStateFlow<AuthState>(AuthState.LocalOnly)
         override val authState: StateFlow<AuthState> = authStateFlow.asStateFlow()
-        override val sessionExpiredEvents: Flow<Unit> = MutableSharedFlow()
+        override val sessionExpiredEvents: Flow<String> = MutableSharedFlow()
         val logoutCalls = mutableListOf<Boolean>()
+        val removedServerIds = mutableListOf<String>()
 
-        override suspend fun login(serverUrl: String, username: String, password: String): Result<Unit> =
-            Result.success(Unit)
+        override suspend fun login(
+            serverUrl: String,
+            username: String,
+            password: String,
+            displayName: String?,
+        ): Result<Unit> = Result.success(Unit)
+
+        override suspend fun switchActiveServer(serverId: String) = Unit
+
+        override suspend fun renameServerProfile(serverId: String, newName: String) = Unit
+
+        override suspend fun removeServerProfile(serverId: String) {
+            removedServerIds += serverId
+            authStateFlow.value = AuthState.Unauthenticated
+        }
 
         override suspend fun enterLocalOnlyMode() {
             authStateFlow.value = AuthState.LocalOnly
@@ -309,37 +334,37 @@ class SettingsViewModelTest {
         var clearPrefetchCalls = 0
         var evictToLimitCalls = 0
         var reschedulePendingDownloadsCalls = 0
-        val removedChapterIds = mutableListOf<Int>()
-        val cancelledChapterIds = mutableListOf<Int>()
+        val removedChapters = mutableListOf<Pair<String, Int>>()
+        val cancelledChapters = mutableListOf<Pair<String, Int>>()
 
         override fun startPrefetch(chapterInfo: ReaderChapterInfo, currentPage: Int) = Unit
 
-        override suspend fun pinChapter(chapterId: Int, seriesId: Int, volumeId: Int): Result<Unit> =
+        override suspend fun pinChapter(serverId: String, chapterId: Int, seriesId: Int, volumeId: Int): Result<Unit> =
             Result.success(Unit)
 
-        override suspend fun pinVolume(volumeId: Int, seriesId: Int): Result<Unit> = Result.success(Unit)
+        override suspend fun pinVolume(serverId: String, volumeId: Int, seriesId: Int): Result<Unit> = Result.success(Unit)
 
-        override suspend fun pinSeries(seriesId: Int): Result<Unit> = Result.success(Unit)
+        override suspend fun pinSeries(serverId: String, seriesId: Int): Result<Unit> = Result.success(Unit)
 
-        override suspend fun removeChapterDownload(chapterId: Int) {
-            removedChapterIds += chapterId
-            pinnedChaptersFlow.update { list -> list.filterNot { it.chapterId == chapterId } }
+        override suspend fun removeChapterDownload(serverId: String, chapterId: Int) {
+            removedChapters += serverId to chapterId
+            pinnedChaptersFlow.update { list -> list.filterNot { it.serverId == serverId && it.chapterId == chapterId } }
         }
 
-        override suspend fun removeVolumeDownload(volumeId: Int) = Unit
+        override suspend fun removeVolumeDownload(serverId: String, volumeId: Int) = Unit
 
-        override suspend fun removeSeriesDownload(seriesId: Int) = Unit
+        override suspend fun removeSeriesDownload(serverId: String, seriesId: Int) = Unit
 
-        override suspend fun cancelDownload(chapterId: Int) {
-            cancelledChapterIds += chapterId
-            pinnedChaptersFlow.update { list -> list.filterNot { it.chapterId == chapterId } }
+        override suspend fun cancelDownload(serverId: String, chapterId: Int) {
+            cancelledChapters += serverId to chapterId
+            pinnedChaptersFlow.update { list -> list.filterNot { it.serverId == serverId && it.chapterId == chapterId } }
         }
 
         override suspend fun reschedulePendingDownloads() {
             reschedulePendingDownloadsCalls++
         }
 
-        override fun observeDownloadStates(): Flow<Map<Int, DownloadStatus>> = MutableStateFlow(emptyMap())
+        override fun observeDownloadStates(serverId: String): Flow<Map<Int, DownloadStatus>> = MutableStateFlow(emptyMap())
 
         override fun observePinnedChapters(): Flow<List<PinnedChapterSummary>> = pinnedChaptersFlow
 
@@ -359,6 +384,7 @@ class SettingsViewModelTest {
         var flushResult: Result<Int> = Result.success(0)
 
         override suspend fun loadKavitaChapter(
+            serverId: String,
             chapterId: Int,
             seriesId: Int,
             volumeId: Int,
@@ -371,14 +397,15 @@ class SettingsViewModelTest {
         override suspend fun resolvePage(chapterInfo: ReaderChapterInfo, pageIndex: Int): PageSource =
             PageSource.LocalFile(pageIndex, "")
 
-        override fun observeProgress(chapterId: Int?, localComicId: Long?): Flow<ReadingProgress?> =
+        override fun observeProgress(serverId: String?, chapterId: Int?, localComicId: Long?): Flow<ReadingProgress?> =
             MutableStateFlow(null)
 
         override suspend fun saveProgress(progress: ReadingProgress, immediate: Boolean) = Unit
 
-        override suspend fun flushDirtyProgress(): Result<Int> = flushResult
+        override suspend fun flushDirtyProgress(serverId: String?): Result<Int> = flushResult
 
         override suspend fun getSeriesReaderOverride(
+            serverId: String?,
             seriesId: Int?,
             localComicId: Long?,
         ): SeriesReaderOverride? = null
@@ -386,6 +413,7 @@ class SettingsViewModelTest {
         override suspend fun saveSeriesReaderOverride(override: SeriesReaderOverride) = Unit
 
         override suspend fun clearSeriesReaderOverride(
+            serverId: String?,
             seriesId: Int?,
             localComicId: Long?,
         ) = Unit

@@ -23,7 +23,7 @@ fun AuthRepositoryImpl(
     progressSyncEngine: ProgressSyncEngine,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     storageProvider: AppStorageProvider = AndroidAppStorageProvider(context),
-    onClearKavitaDownloads: suspend () -> Unit = {},
+    onClearKavitaDownloads: suspend (serverId: String?) -> Unit = {},
 ): AuthRepositoryImpl = AuthRepositoryImpl(
     remoteDataSource = remoteDataSource,
     preferencesManager = preferencesManager,

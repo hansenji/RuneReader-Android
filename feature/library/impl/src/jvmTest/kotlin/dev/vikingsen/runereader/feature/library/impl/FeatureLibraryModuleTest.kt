@@ -43,13 +43,13 @@ class FeatureLibraryModuleTest {
         val networkMonitor: NetworkMonitor = mockk(relaxed = true)
 
         every { authRepository.authState } returns MutableStateFlow(AuthState.LocalOnly)
-        every { libraryRepository.observeLibraries() } returns emptyFlow()
-        coEvery { libraryRepository.getSeriesDetail(any()) } returns Result.failure(RuntimeException("skip"))
-        coEvery { libraryRepository.getSeriesInCollection(any()) } returns Result.success(emptyList())
-        coEvery { libraryRepository.getReadingListItems(any()) } returns Result.success(emptyList())
+        every { libraryRepository.observeLibraries(any()) } returns emptyFlow()
+        coEvery { libraryRepository.getSeriesDetail(any(), any()) } returns Result.failure(RuntimeException("skip"))
+        coEvery { libraryRepository.getSeriesInCollection(any(), any()) } returns Result.success(emptyList())
+        coEvery { libraryRepository.getReadingListItems(any(), any()) } returns Result.success(emptyList())
         every { localComicRepository.observeLocalComics() } returns emptyFlow()
         every { offlineRepository.observePinnedChapters() } returns emptyFlow()
-        every { offlineRepository.observeDownloadStates() } returns emptyFlow()
+        every { offlineRepository.observeDownloadStates(any()) } returns emptyFlow()
         every { settingsRepository.observePreferences() } returns MutableStateFlow(AppPreferences())
         every { networkMonitor.isOnline } returns MutableStateFlow(true)
 
@@ -70,9 +70,9 @@ class FeatureLibraryModuleTest {
         try {
             val koin = koinApp.koin
             assertNotNull(koin.get<LibraryViewModel> { parametersOf(true) })
-            assertNotNull(koin.get<SeriesDetailViewModel> { parametersOf(42) })
-            assertNotNull(koin.get<CollectionDetailViewModel> { parametersOf(7, "Col") })
-            assertNotNull(koin.get<ReadingListDetailViewModel> { parametersOf(9, "RL") })
+            assertNotNull(koin.get<SeriesDetailViewModel> { parametersOf("default", 42) })
+            assertNotNull(koin.get<CollectionDetailViewModel> { parametersOf("default", 7, "Col") })
+            assertNotNull(koin.get<ReadingListDetailViewModel> { parametersOf("default", 9, "RL") })
         } finally {
             stopKoin()
         }

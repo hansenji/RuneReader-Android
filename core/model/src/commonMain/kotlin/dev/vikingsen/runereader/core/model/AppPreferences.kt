@@ -1,6 +1,9 @@
 package dev.vikingsen.runereader.core.model
 
 data class AppPreferences(
+    val serverProfiles: List<ServerProfile> = emptyList(),
+    val activeServerId: String? = null,
+    val homeServerFilterId: String? = null,
     val serverUrl: String? = null,
     val username: String? = null,
     val isLocalOnlyMode: Boolean = false,
@@ -26,4 +29,7 @@ data class AppPreferences(
     val epubTheme: EpubTheme = EpubTheme.DARK,
     val epubLayoutMode: EpubLayoutMode = EpubLayoutMode.PAGINATED,
     val epubSpreadMode: DoublePageMode = DoublePageMode.AUTO,
-)
+) {
+    val activeServerProfile: ServerProfile?
+        get() = serverProfiles.firstOrNull { it.id == activeServerId } ?: serverProfiles.firstOrNull()
+}

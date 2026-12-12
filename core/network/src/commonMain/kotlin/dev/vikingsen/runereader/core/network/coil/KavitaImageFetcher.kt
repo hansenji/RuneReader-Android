@@ -9,6 +9,7 @@ import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import dev.vikingsen.runereader.core.model.KavitaImage
 import dev.vikingsen.runereader.core.network.KavitaHttpException
+import dev.vikingsen.runereader.core.network.KavitaServerIdAttribute
 import dev.vikingsen.runereader.core.preferences.PreferencesManager
 import dev.vikingsen.runereader.core.preferences.TokenStorage
 import io.ktor.client.HttpClient
@@ -28,14 +29,15 @@ class KavitaImageFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult? {
-        val serverUrl = preferencesManager.getServerUrl()?.trimEnd('/')
-        val tokens = tokenStorage.getTokens()
+        val serverUrl = preferencesManager.getServerUrl(data.serverId)?.trimEnd('/')
+        val tokens = tokenStorage.getTokens(data.serverId)
         if (serverUrl.isNullOrBlank() || tokens.accessToken.isNullOrBlank()) {
             return null
         }
 
         val apiKey = tokens.apiKey
         val response = httpClient.get(resolveEndpointUrl(serverUrl, data)) {
+            attributes.put(KavitaServerIdAttribute, data.serverId)
             when (data) {
                 is KavitaImage.SeriesCover -> parameter("seriesId", data.seriesId)
                 is KavitaImage.VolumeCover -> parameter("volumeId", data.volumeId)

@@ -14,17 +14,20 @@ interface LibraryDao {
     @Upsert
     suspend fun upsert(library: LibraryEntity)
 
-    @Query("SELECT * FROM libraries ORDER BY name ASC")
-    fun observeAll(): Flow<List<LibraryEntity>>
+    @Query("SELECT * FROM libraries WHERE serverId = :serverId ORDER BY name ASC")
+    fun observeAll(serverId: String): Flow<List<LibraryEntity>>
 
-    @Query("SELECT * FROM libraries ORDER BY name ASC")
-    suspend fun getAll(): List<LibraryEntity>
+    @Query("SELECT * FROM libraries WHERE serverId = :serverId ORDER BY name ASC")
+    suspend fun getAll(serverId: String): List<LibraryEntity>
 
-    @Query("SELECT * FROM libraries WHERE id = :id")
-    suspend fun getById(id: Int): LibraryEntity?
+    @Query("SELECT * FROM libraries WHERE serverId = :serverId AND id = :id")
+    suspend fun getById(serverId: String, id: Int): LibraryEntity?
 
-    @Query("DELETE FROM libraries WHERE id NOT IN (:ids)")
-    suspend fun deleteNotIn(ids: List<Int>)
+    @Query("DELETE FROM libraries WHERE serverId = :serverId AND id NOT IN (:ids)")
+    suspend fun deleteNotIn(serverId: String, ids: List<Int>)
+
+    @Query("DELETE FROM libraries WHERE serverId = :serverId")
+    suspend fun deleteByServerId(serverId: String)
 
     @Query("DELETE FROM libraries")
     suspend fun deleteAll()

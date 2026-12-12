@@ -61,24 +61,25 @@ class LibraryRepositoryImpl(
     private val json: Json,
 ) : LibraryRepository {
 
-    override fun observeLibraries(): Flow<List<Library>> =
-        libraryDao.observeAll().map { list -> list.map { it.toDomain() } }
+    override fun observeLibraries(serverId: String): Flow<List<Library>> =
+        libraryDao.observeAll(serverId).map { list -> list.map { it.toDomain() } }
 
-    override suspend fun refreshLibraries(): Result<List<Library>> = runCatchingCancellable {
-        val dtos = remoteDataSource.getLibraries()
-        val entities = dtos.map { it.toEntity() }
+    override suspend fun refreshLibraries(serverId: String): Result<List<Library>> = runCatchingCancellable {
+        val dtos = remoteDataSource.getLibraries(serverId)
+        val entities = dtos.map { it.toEntity(serverId) }
         libraryDao.upsertAll(entities)
         val ids = entities.map { it.id }
         if (ids.isEmpty()) {
-            libraryDao.deleteAll()
+            libraryDao.deleteByServerId(serverId)
         } else {
-            libraryDao.deleteNotIn(ids)
+            libraryDao.deleteNotIn(serverId, ids)
         }
         entities.map { it.toDomain() }
     }
 
     @OptIn(ExperimentalPagingApi::class)
     override fun observePagedSeries(
+        serverId: String,
         libraryId: Int?,
         query: String,
         sortField: SeriesSortField,
@@ -91,6 +92,7 @@ class LibraryRepositoryImpl(
                 enablePlaceholders = false,
             ),
             remoteMediator = SeriesRemoteMediator(
+                serverId = serverId,
                 libraryId = libraryId,
                 query = query,
                 sortField = sortField,
@@ -99,6 +101,7 @@ class LibraryRepositoryImpl(
             ),
             pagingSourceFactory = {
                 seriesDao.pagingSource(
+                    serverId = serverId,
                     libraryId = libraryId,
                     query = query,
                     sortField = sortField,
@@ -111,39 +114,39 @@ class LibraryRepositoryImpl(
         }
     }
 
-    override fun observeOnDeck(): Flow<List<Series>> =
-        observeSeriesShelf(HomeShelfSeriesEntity.SHELF_ON_DECK)
+    override fun observeOnDeck(serverId: String?): Flow<List<Series>> =
+        observeSeriesShelf(HomeShelfSeriesEntity.SHELF_ON_DECK, serverId)
 
-    override fun observeRecentlyUpdated(): Flow<List<Series>> =
-        observeSeriesShelf(HomeShelfSeriesEntity.SHELF_RECENTLY_UPDATED)
+    override fun observeRecentlyUpdated(serverId: String?): Flow<List<Series>> =
+        observeSeriesShelf(HomeShelfSeriesEntity.SHELF_RECENTLY_UPDATED, serverId)
 
-    override fun observeRecentlyAdded(): Flow<List<Series>> =
-        observeSeriesShelf(HomeShelfSeriesEntity.SHELF_RECENTLY_ADDED)
+    override fun observeRecentlyAdded(serverId: String?): Flow<List<Series>> =
+        observeSeriesShelf(HomeShelfSeriesEntity.SHELF_RECENTLY_ADDED, serverId)
 
-    override fun observeWantToRead(): Flow<List<Series>> =
-        observeSeriesShelf(HomeShelfSeriesEntity.SHELF_WANT_TO_READ)
+    override fun observeWantToRead(serverId: String?): Flow<List<Series>> =
+        observeSeriesShelf(HomeShelfSeriesEntity.SHELF_WANT_TO_READ, serverId)
 
-    override fun observeCollections(): Flow<List<Collection>> =
-        homeShelfDao.observeCollections().map { list -> list.map { it.toDomain() } }
+    override fun observeCollections(serverId: String?): Flow<List<Collection>> =
+        homeShelfDao.observeCollections(serverId).map { list -> list.map { it.toDomain() } }
 
-    override fun observeReadingLists(): Flow<List<ReadingList>> =
-        homeShelfDao.observeReadingLists().map { list -> list.map { it.toDomain() } }
+    override fun observeReadingLists(serverId: String?): Flow<List<ReadingList>> =
+        homeShelfDao.observeReadingLists(serverId).map { list -> list.map { it.toDomain() } }
 
-    override suspend fun getOnDeck(libraryId: Int): Result<List<Series>> = runCatchingCancellable {
-        val dtos = remoteDataSource.getOnDeck(libraryId = libraryId, pageNumber = 1, pageSize = 20)
-        val series = cacheSeriesList(dtos)
-        replaceSeriesShelf(HomeShelfSeriesEntity.SHELF_ON_DECK, series.map { it.id })
+    override suspend fun getOnDeck(serverId: String, libraryId: Int): Result<List<Series>> = runCatchingCancellable {
+        val dtos = remoteDataSource.getOnDeck(serverId = serverId, libraryId = libraryId, pageNumber = 1, pageSize = 20)
+        val series = cacheSeriesList(serverId, dtos)
+        replaceSeriesShelf(serverId, HomeShelfSeriesEntity.SHELF_ON_DECK, series.map { it.id })
         series
     }
 
-    override suspend fun getRecentlyUpdated(): Result<List<Series>> = runCatchingCancellable {
-        val dtos = remoteDataSource.getRecentlyUpdatedSeries(pageNumber = 1, pageSize = 20)
+    override suspend fun getRecentlyUpdated(serverId: String): Result<List<Series>> = runCatchingCancellable {
+        val dtos = remoteDataSource.getRecentlyUpdatedSeries(serverId = serverId, pageNumber = 1, pageSize = 20)
         if (dtos.isEmpty()) {
-            replaceSeriesShelf(HomeShelfSeriesEntity.SHELF_RECENTLY_UPDATED, emptyList())
+            replaceSeriesShelf(serverId, HomeShelfSeriesEntity.SHELF_RECENTLY_UPDATED, emptyList())
             return@runCatchingCancellable emptyList()
         }
         val entities = dtos.mapIndexed { idx, dto ->
-            val existing = seriesDao.getById(dto.id)
+            val existing = seriesDao.getById(serverId, dto.id)
             if (existing != null) {
                 val dtoModifiedMs = parseKavitaIsoEpochMs(dto.created)
                 existing.copy(
@@ -154,41 +157,42 @@ class LibraryRepositoryImpl(
                     lastModifiedEpochMs = maxOf(existing.lastModifiedEpochMs, dtoModifiedMs),
                 )
             } else {
-                dto.toEntity(json = json, sortIndex = idx, existing = null)
+                dto.toEntity(serverId = serverId, json = json, sortIndex = idx, existing = null)
             }
         }
-        val series = persistAndMapSeriesEntities(entities)
-        replaceSeriesShelf(HomeShelfSeriesEntity.SHELF_RECENTLY_UPDATED, series.map { it.id })
+        val series = persistAndMapSeriesEntities(serverId, entities)
+        replaceSeriesShelf(serverId, HomeShelfSeriesEntity.SHELF_RECENTLY_UPDATED, series.map { it.id })
         series
     }
 
-    override suspend fun getRecentlyAdded(libraryId: Int): Result<List<Series>> = runCatchingCancellable {
-        val dtos = remoteDataSource.getRecentlyAddedSeries(libraryId = libraryId, pageNumber = 1, pageSize = 20)
-        val series = cacheSeriesList(dtos)
-        replaceSeriesShelf(HomeShelfSeriesEntity.SHELF_RECENTLY_ADDED, series.map { it.id })
+    override suspend fun getRecentlyAdded(serverId: String, libraryId: Int): Result<List<Series>> = runCatchingCancellable {
+        val dtos = remoteDataSource.getRecentlyAddedSeries(serverId = serverId, libraryId = libraryId, pageNumber = 1, pageSize = 20)
+        val series = cacheSeriesList(serverId, dtos)
+        replaceSeriesShelf(serverId, HomeShelfSeriesEntity.SHELF_RECENTLY_ADDED, series.map { it.id })
         series
     }
 
-    override suspend fun getWantToRead(): Result<List<Series>> = runCatchingCancellable {
-        val dtos = remoteDataSource.getWantToRead(pageNumber = 1, pageSize = 50)
-        val series = cacheSeriesList(dtos, forceWantToRead = true)
-        replaceSeriesShelf(HomeShelfSeriesEntity.SHELF_WANT_TO_READ, series.map { it.id })
+    override suspend fun getWantToRead(serverId: String): Result<List<Series>> = runCatchingCancellable {
+        val dtos = remoteDataSource.getWantToRead(serverId = serverId, pageNumber = 1, pageSize = 50)
+        val series = cacheSeriesList(serverId, dtos, forceWantToRead = true)
+        replaceSeriesShelf(serverId, HomeShelfSeriesEntity.SHELF_WANT_TO_READ, series.map { it.id })
         series
     }
 
-    override suspend fun setWantToRead(seriesId: Int, wantToRead: Boolean): Result<Unit> =
+    override suspend fun setWantToRead(serverId: String, seriesId: Int, wantToRead: Boolean): Result<Unit> =
         runCatchingCancellable {
             if (wantToRead) {
-                remoteDataSource.addWantToRead(listOf(seriesId))
+                remoteDataSource.addWantToRead(serverId, listOf(seriesId))
             } else {
-                remoteDataSource.removeWantToRead(listOf(seriesId))
+                remoteDataSource.removeWantToRead(serverId, listOf(seriesId))
             }
-            seriesDao.updateWantToRead(seriesId, wantToRead)
+            seriesDao.updateWantToRead(serverId, seriesId, wantToRead)
             if (wantToRead) {
-                if (seriesDao.getById(seriesId) != null) {
-                    val position = homeShelfDao.nextShelfPosition(HomeShelfSeriesEntity.SHELF_WANT_TO_READ)
+                if (seriesDao.getById(serverId, seriesId) != null) {
+                    val position = homeShelfDao.nextShelfPosition(serverId, HomeShelfSeriesEntity.SHELF_WANT_TO_READ)
                     homeShelfDao.upsertShelfEntry(
                         HomeShelfSeriesEntity(
+                            serverId = serverId,
                             shelfType = HomeShelfSeriesEntity.SHELF_WANT_TO_READ,
                             seriesId = seriesId,
                             position = position,
@@ -196,22 +200,22 @@ class LibraryRepositoryImpl(
                     )
                 }
             } else {
-                homeShelfDao.deleteShelfEntry(HomeShelfSeriesEntity.SHELF_WANT_TO_READ, seriesId)
+                homeShelfDao.deleteShelfEntry(serverId, HomeShelfSeriesEntity.SHELF_WANT_TO_READ, seriesId)
             }
         }
 
-    override suspend fun getCollections(): Result<List<Collection>> = runCatchingCancellable {
-        val entities = remoteDataSource.getCollections(ownedOnly = false)
-            .mapIndexed { idx, dto -> dto.toEntity(sortIndex = idx) }
-        homeShelfDao.replaceCollections(entities)
+    override suspend fun getCollections(serverId: String): Result<List<Collection>> = runCatchingCancellable {
+        val entities = remoteDataSource.getCollections(serverId = serverId, ownedOnly = false)
+            .mapIndexed { idx, dto -> dto.toEntity(serverId = serverId, sortIndex = idx) }
+        homeShelfDao.replaceCollections(serverId, entities)
         entities.map { it.toDomain() }
     }
 
-    override fun observeSeriesInCollection(collectionId: Int): Flow<List<Series>> = combine(
-        homeShelfDao.observeCollectionSeries(collectionId),
-        offlineCacheDao.observeAllChapterDownloads(),
-    ) { seriesEntities, allDownloads ->
-        val downloadsBySeries = allDownloads.groupBy { it.seriesId }
+    override fun observeSeriesInCollection(serverId: String, collectionId: Int): Flow<List<Series>> = combine(
+        homeShelfDao.observeCollectionSeries(serverId, collectionId),
+        offlineCacheDao.observeChapterDownloadsByServerId(serverId),
+    ) { seriesEntities, serverDownloads ->
+        val downloadsBySeries = serverDownloads.groupBy { it.seriesId }
         seriesEntities.map { entity ->
             val status = aggregateDownloadStatus(
                 downloadsBySeries[entity.id].orEmpty().map { it.toDownloadStatus() },
@@ -220,7 +224,7 @@ class LibraryRepositoryImpl(
         }
     }
 
-    override suspend fun getSeriesInCollection(collectionId: Int): Result<List<Series>> =
+    override suspend fun getSeriesInCollection(serverId: String, collectionId: Int): Result<List<Series>> =
         runCatchingCancellable {
             val filter = FilterV2Dto(
                 statements = listOf(
@@ -232,48 +236,50 @@ class LibraryRepositoryImpl(
                 ),
             )
             val response = remoteDataSource.getSeriesAllV2(
+                serverId = serverId,
                 pageNumber = 1,
                 pageSize = 100,
                 filter = filter,
             )
-            val series = cacheSeriesList(response.items)
+            val series = cacheSeriesList(serverId, response.items)
             val entries = series.map { it.id }.distinct().mapIndexed { idx, seriesId ->
                 CollectionSeriesEntity(
+                    serverId = serverId,
                     collectionId = collectionId,
                     seriesId = seriesId,
                     position = idx,
                 )
             }
-            homeShelfDao.replaceCollectionSeries(collectionId, entries)
+            homeShelfDao.replaceCollectionSeries(serverId, collectionId, entries)
             series
         }
 
-    override suspend fun getReadingLists(): Result<List<ReadingList>> = runCatchingCancellable {
-        val entities = remoteDataSource.getReadingLists()
-            .mapIndexed { idx, dto -> dto.toEntity(sortIndex = idx) }
-        homeShelfDao.replaceReadingLists(entities)
+    override suspend fun getReadingLists(serverId: String): Result<List<ReadingList>> = runCatchingCancellable {
+        val entities = remoteDataSource.getReadingLists(serverId = serverId)
+            .mapIndexed { idx, dto -> dto.toEntity(serverId = serverId, sortIndex = idx) }
+        homeShelfDao.replaceReadingLists(serverId, entities)
         entities.map { it.toDomain() }
     }
 
-    override fun observeReadingListItems(readingListId: Int): Flow<List<ReadingListItem>> =
-        homeShelfDao.observeReadingListItems(readingListId).map { list ->
+    override fun observeReadingListItems(serverId: String, readingListId: Int): Flow<List<ReadingListItem>> =
+        homeShelfDao.observeReadingListItems(serverId, readingListId).map { list ->
             list.map { it.toDomain() }
         }
 
-    override suspend fun getReadingListItems(readingListId: Int): Result<List<ReadingListItem>> =
+    override suspend fun getReadingListItems(serverId: String, readingListId: Int): Result<List<ReadingListItem>> =
         runCatchingCancellable {
-            val entities = remoteDataSource.getReadingListItems(readingListId)
-                .map { it.toEntity(fallbackReadingListId = readingListId) }
+            val entities = remoteDataSource.getReadingListItems(serverId, readingListId)
+                .map { it.toEntity(serverId = serverId, fallbackReadingListId = readingListId) }
                 .sortedBy { it.sortOrder }
-            homeShelfDao.replaceReadingListItems(readingListId, entities)
+            homeShelfDao.replaceReadingListItems(serverId, readingListId, entities)
             entities.map { it.toDomain() }
         }
 
-    override fun observeSeriesDetail(seriesId: Int): Flow<SeriesDetail?> = combine(
-        seriesDao.observeById(seriesId),
-        volumeDao.observeBySeriesId(seriesId),
-        chapterDao.observeBySeriesId(seriesId),
-        offlineCacheDao.observeDownloadsBySeriesId(seriesId),
+    override fun observeSeriesDetail(serverId: String, seriesId: Int): Flow<SeriesDetail?> = combine(
+        seriesDao.observeById(serverId, seriesId),
+        volumeDao.observeBySeriesId(serverId, seriesId),
+        chapterDao.observeBySeriesId(serverId, seriesId),
+        offlineCacheDao.observeDownloadsBySeriesId(serverId, seriesId),
     ) { seriesEntity, volumeEntities, chapterEntities, downloads ->
         seriesEntity?.let {
             assembleSeriesDetail(
@@ -285,41 +291,42 @@ class LibraryRepositoryImpl(
         }
     }
 
-    override suspend fun getSeriesDetail(seriesId: Int): Result<SeriesDetail> =
+    override suspend fun getSeriesDetail(serverId: String, seriesId: Int): Result<SeriesDetail> =
         try {
             val (seriesDto, metadataDto, detailDto) = coroutineScope {
-                val seriesDeferred = async { remoteDataSource.getSeries(seriesId) }
+                val seriesDeferred = async { remoteDataSource.getSeries(serverId, seriesId) }
                 val metadataDeferred = async {
-                    runCatching { remoteDataSource.getSeriesMetadata(seriesId) }.getOrNull()
+                    runCatching { remoteDataSource.getSeriesMetadata(serverId, seriesId) }.getOrNull()
                 }
-                val detailDeferred = async { remoteDataSource.getSeriesDetail(seriesId) }
+                val detailDeferred = async { remoteDataSource.getSeriesDetail(serverId, seriesId) }
                 Triple(seriesDeferred.await(), metadataDeferred.await(), detailDeferred.await())
             }
 
-            val existingSeries = seriesDao.getById(seriesId)
+            val existingSeries = seriesDao.getById(serverId, seriesId)
             val seriesEntity = seriesDto.toEntity(
+                serverId = serverId,
                 metadata = metadataDto,
                 json = json,
                 existing = existingSeries,
             )
             seriesDao.upsert(seriesEntity)
 
-            val volumeEntities = detailDto.volumes.map { it.toEntity(seriesId) }
+            val volumeEntities = detailDto.volumes.map { it.toEntity(serverId, seriesId) }
             if (volumeEntities.isNotEmpty()) {
                 volumeDao.upsertAll(volumeEntities)
             }
 
             val volumeChapters = detailDto.volumes.flatMap { vol ->
-                vol.chapters.map { it.toEntity(fallbackVolumeId = vol.id, fallbackSeriesId = seriesId) }
+                vol.chapters.map { it.toEntity(serverId = serverId, fallbackVolumeId = vol.id, fallbackSeriesId = seriesId) }
             }
             val looseChapters = detailDto.chapters.map {
-                it.toEntity(fallbackVolumeId = it.volumeId, fallbackSeriesId = seriesId)
+                it.toEntity(serverId = serverId, fallbackVolumeId = it.volumeId, fallbackSeriesId = seriesId)
             }
             val specials = detailDto.specials.map {
-                it.toEntity(fallbackVolumeId = it.volumeId, fallbackSeriesId = seriesId)
+                it.toEntity(serverId = serverId, fallbackVolumeId = it.volumeId, fallbackSeriesId = seriesId)
             }
             val storylineChapters = detailDto.storylineChapters.map {
-                it.toEntity(fallbackVolumeId = it.volumeId, fallbackSeriesId = seriesId)
+                it.toEntity(serverId = serverId, fallbackVolumeId = it.volumeId, fallbackSeriesId = seriesId)
             }
 
             val allChapters = (volumeChapters + looseChapters + specials + storylineChapters)
@@ -328,7 +335,7 @@ class LibraryRepositoryImpl(
                 chapterDao.upsertAll(allChapters)
             }
 
-            val downloadsByChapter = offlineCacheDao.getDownloadsBySeriesId(seriesId)
+            val downloadsByChapter = offlineCacheDao.getDownloadsBySeriesId(serverId, seriesId)
                 .associateBy { it.chapterId }
 
             val domainVolumes = volumeEntities.map { volEntity ->
@@ -337,7 +344,7 @@ class LibraryRepositoryImpl(
                     ?.chapters
                     .orEmpty()
                     .map { chDto ->
-                        val chEntity = chDto.toEntity(volEntity.id, seriesId)
+                        val chEntity = chDto.toEntity(serverId, volEntity.id, seriesId)
                         val dl = downloadsByChapter[chEntity.id]
                         chEntity.toDomain(
                             downloadStatus = dl.toDownloadStatus(),
@@ -376,11 +383,11 @@ class LibraryRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            buildOfflineSeriesDetail(seriesId)?.let { Result.success(it) } ?: Result.failure(t)
+            buildOfflineSeriesDetail(serverId, seriesId)?.let { Result.success(it) } ?: Result.failure(t)
         }
 
-    override suspend fun resolveQuickLaunchTarget(seriesId: Int): Result<QuickLaunchTarget?> {
-        val localDetail = buildOfflineSeriesDetail(seriesId)
+    override suspend fun resolveQuickLaunchTarget(serverId: String, seriesId: Int): Result<QuickLaunchTarget?> {
+        val localDetail = buildOfflineSeriesDetail(serverId, seriesId)
         val localChapter = localDetail?.resolvePrimaryChapter()
         if (localDetail != null && localChapter != null) {
             return Result.success(
@@ -389,78 +396,83 @@ class LibraryRepositoryImpl(
                     seriesId = localDetail.series.id,
                     volumeId = localChapter.volumeId,
                     libraryId = localDetail.series.libraryId,
+                    serverId = serverId,
                 ),
             )
         }
 
         val continuePoint = try {
-            remoteDataSource.getContinuePoint(seriesId)
+            remoteDataSource.getContinuePoint(serverId, seriesId)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
             null
         }
         if (continuePoint != null && continuePoint.id > 0) {
-            val cachedSeries = seriesDao.getById(seriesId)
+            val cachedSeries = seriesDao.getById(serverId, seriesId)
             return Result.success(
                 QuickLaunchTarget(
                     chapterId = continuePoint.id,
                     seriesId = seriesId,
                     volumeId = continuePoint.volumeId,
                     libraryId = cachedSeries?.libraryId ?: 0,
+                    serverId = serverId,
                 ),
             )
         }
 
-        return getSeriesDetail(seriesId).map { detail ->
+        return getSeriesDetail(serverId, seriesId).map { detail ->
             detail.resolvePrimaryChapter()?.let { chapter ->
                 QuickLaunchTarget(
                     chapterId = chapter.id,
                     seriesId = detail.series.id,
                     volumeId = chapter.volumeId,
                     libraryId = detail.series.libraryId,
+                    serverId = serverId,
                 )
             }
         }
     }
 
-    override suspend fun markSeriesRead(seriesId: Int, read: Boolean): Result<Unit> =
+    override suspend fun markSeriesRead(serverId: String, seriesId: Int, read: Boolean): Result<Unit> =
         runCatchingCancellable {
             if (read) {
-                remoteDataSource.markSeriesRead(seriesId)
+                remoteDataSource.markSeriesRead(serverId, seriesId)
             } else {
-                remoteDataSource.markSeriesUnread(seriesId)
+                remoteDataSource.markSeriesUnread(serverId, seriesId)
             }
-            val series = seriesDao.getById(seriesId)
+            val series = seriesDao.getById(serverId, seriesId)
             if (series != null) {
-                seriesDao.updatePagesRead(seriesId, if (read) series.pages else 0)
+                seriesDao.updatePagesRead(serverId, seriesId, if (read) series.pages else 0)
             }
-            val chapters = chapterDao.getBySeriesId(seriesId)
+            val chapters = chapterDao.getBySeriesId(serverId, seriesId)
             val now = Clock.System.now().toEpochMilliseconds()
             chapters.forEach { ch ->
-                chapterDao.updatePagesRead(ch.id, if (read) ch.pages else 0, now)
+                chapterDao.updatePagesRead(serverId, ch.id, if (read) ch.pages else 0, now)
             }
         }
 
     override suspend fun markVolumeRead(
+        serverId: String,
         seriesId: Int,
         volumeId: Int,
         read: Boolean,
     ): Result<Unit> = runCatchingCancellable {
         val request = MarkMultipleDto(seriesId = seriesId, volumeIds = listOf(volumeId))
         if (read) {
-            remoteDataSource.markMultipleRead(request)
+            remoteDataSource.markMultipleRead(serverId, request)
         } else {
-            remoteDataSource.markMultipleUnread(request)
+            remoteDataSource.markMultipleUnread(serverId, request)
         }
-        val chapters = chapterDao.getByVolumeId(volumeId)
+        val chapters = chapterDao.getByVolumeId(serverId, volumeId)
         val now = Clock.System.now().toEpochMilliseconds()
         chapters.forEach { ch ->
-            chapterDao.updatePagesRead(ch.id, if (read) ch.pages else 0, now)
+            chapterDao.updatePagesRead(serverId, ch.id, if (read) ch.pages else 0, now)
         }
     }
 
     override suspend fun markChapterRead(
+        serverId: String,
         seriesId: Int,
         volumeId: Int,
         chapterId: Int,
@@ -468,13 +480,14 @@ class LibraryRepositoryImpl(
     ): Result<Unit> = runCatchingCancellable {
         val request = MarkMultipleDto(seriesId = seriesId, chapterIds = listOf(chapterId))
         if (read) {
-            remoteDataSource.markMultipleRead(request)
+            remoteDataSource.markMultipleRead(serverId, request)
         } else {
-            remoteDataSource.markMultipleUnread(request)
+            remoteDataSource.markMultipleUnread(serverId, request)
         }
-        val chapter = chapterDao.getById(chapterId)
+        val chapter = chapterDao.getById(serverId, chapterId)
         if (chapter != null) {
             chapterDao.updatePagesRead(
+                serverId = serverId,
                 chapterId = chapterId,
                 pagesRead = if (read) chapter.pages else 0,
                 updatedAtEpochMs = Clock.System.now().toEpochMilliseconds(),
@@ -483,6 +496,7 @@ class LibraryRepositoryImpl(
     }
 
     override suspend fun resetProgress(
+        serverId: String,
         seriesId: Int,
         volumeId: Int?,
         chapterId: Int?,
@@ -490,6 +504,7 @@ class LibraryRepositoryImpl(
         when {
             chapterId != null -> {
                 remoteDataSource.saveProgress(
+                    serverId,
                     ProgressDto(
                         chapterId = chapterId,
                         pageNum = 0,
@@ -497,69 +512,75 @@ class LibraryRepositoryImpl(
                         seriesId = seriesId,
                     ),
                 )
-                chapterDao.updatePagesRead(chapterId, 0, Clock.System.now().toEpochMilliseconds())
+                chapterDao.updatePagesRead(serverId, chapterId, 0, Clock.System.now().toEpochMilliseconds())
             }
             volumeId != null -> {
                 remoteDataSource.markMultipleUnread(
+                    serverId,
                     MarkMultipleDto(seriesId = seriesId, volumeIds = listOf(volumeId)),
                 )
                 val now = Clock.System.now().toEpochMilliseconds()
-                chapterDao.getByVolumeId(volumeId).forEach { ch ->
-                    chapterDao.updatePagesRead(ch.id, 0, now)
+                chapterDao.getByVolumeId(serverId, volumeId).forEach { ch ->
+                    chapterDao.updatePagesRead(serverId, ch.id, 0, now)
                 }
             }
             else -> {
-                remoteDataSource.markSeriesUnread(seriesId)
-                seriesDao.updatePagesRead(seriesId, 0)
+                remoteDataSource.markSeriesUnread(serverId, seriesId)
+                seriesDao.updatePagesRead(serverId, seriesId, 0)
                 val now = Clock.System.now().toEpochMilliseconds()
-                chapterDao.getBySeriesId(seriesId).forEach { ch ->
-                    chapterDao.updatePagesRead(ch.id, 0, now)
+                chapterDao.getBySeriesId(serverId, seriesId).forEach { ch ->
+                    chapterDao.updatePagesRead(serverId, ch.id, 0, now)
                 }
             }
         }
     }
 
-    private fun observeSeriesShelf(shelfType: String): Flow<List<Series>> = combine(
-        homeShelfDao.observeShelfSeries(shelfType),
+    private fun observeSeriesShelf(shelfType: String, serverId: String?): Flow<List<Series>> = combine(
+        homeShelfDao.observeShelfSeries(shelfType, serverId),
         offlineCacheDao.observeAllChapterDownloads(),
     ) { seriesEntities, allDownloads ->
-        val downloadsBySeries = allDownloads.groupBy { it.seriesId }
+        val downloadsByKey = allDownloads.groupBy { it.serverId to it.seriesId }
         seriesEntities.map { entity ->
             val status = aggregateDownloadStatus(
-                downloadsBySeries[entity.id].orEmpty().map { it.toDownloadStatus() },
+                downloadsByKey[entity.serverId to entity.id].orEmpty().map { it.toDownloadStatus() },
             )
             entity.toDomain(json = json, downloadStatus = status)
         }
     }
 
-    private suspend fun replaceSeriesShelf(shelfType: String, seriesIds: List<Int>) {
+    private suspend fun replaceSeriesShelf(serverId: String, shelfType: String, seriesIds: List<Int>) {
         val entries = seriesIds.distinct().mapIndexed { idx, seriesId ->
             HomeShelfSeriesEntity(
+                serverId = serverId,
                 shelfType = shelfType,
                 seriesId = seriesId,
                 position = idx,
             )
         }
-        homeShelfDao.replaceShelf(shelfType, entries)
+        homeShelfDao.replaceShelf(serverId, shelfType, entries)
     }
 
     private suspend fun cacheSeriesList(
+        serverId: String,
         dtos: List<SeriesDto>,
         forceWantToRead: Boolean = false,
     ): List<Series> {
         if (dtos.isEmpty()) return emptyList()
         val entities = dtos.mapIndexed { idx, dto ->
-            val existing = seriesDao.getById(dto.id)
-            dto.toEntity(json = json, sortIndex = idx, existing = existing).let {
+            val existing = seriesDao.getById(serverId, dto.id)
+            dto.toEntity(serverId = serverId, json = json, sortIndex = idx, existing = existing).let {
                 if (forceWantToRead) it.copy(isWantToRead = true) else it
             }
         }
-        return persistAndMapSeriesEntities(entities)
+        return persistAndMapSeriesEntities(serverId, entities)
     }
 
-    private suspend fun persistAndMapSeriesEntities(entities: List<SeriesEntity>): List<Series> {
+    private suspend fun persistAndMapSeriesEntities(
+        serverId: String,
+        entities: List<SeriesEntity>,
+    ): List<Series> {
         seriesDao.upsertAll(entities)
-        val allDownloads = offlineCacheDao.getDownloadsBySeriesIdListOrEmpty(entities.map { it.id })
+        val allDownloads = offlineCacheDao.getDownloadsBySeriesIdListOrEmpty(serverId, entities.map { it.id })
         return entities.map { entity ->
             val status = aggregateDownloadStatus(
                 allDownloads[entity.id].orEmpty().map { it.toDownloadStatus() },
@@ -569,15 +590,16 @@ class LibraryRepositoryImpl(
     }
 
     private suspend fun OfflineCacheDao.getDownloadsBySeriesIdListOrEmpty(
+        serverId: String,
         seriesIds: List<Int>,
     ): Map<Int, List<ChapterDownloadEntity>> =
-        seriesIds.associateWith { id -> getDownloadsBySeriesId(id) }
+        seriesIds.associateWith { id -> getDownloadsBySeriesId(serverId, id) }
 
-    private suspend fun buildOfflineSeriesDetail(seriesId: Int): SeriesDetail? {
-        val seriesEntity = seriesDao.getById(seriesId) ?: return null
-        val volumeEntities = volumeDao.getBySeriesId(seriesId)
-        val chapterEntities = chapterDao.getBySeriesId(seriesId)
-        val downloads = offlineCacheDao.getDownloadsBySeriesId(seriesId)
+    private suspend fun buildOfflineSeriesDetail(serverId: String, seriesId: Int): SeriesDetail? {
+        val seriesEntity = seriesDao.getById(serverId, seriesId) ?: return null
+        val volumeEntities = volumeDao.getBySeriesId(serverId, seriesId)
+        val chapterEntities = chapterDao.getBySeriesId(serverId, seriesId)
+        val downloads = offlineCacheDao.getDownloadsBySeriesId(serverId, seriesId)
         return assembleSeriesDetail(
             seriesEntity = seriesEntity,
             volumeEntities = volumeEntities,
@@ -632,6 +654,7 @@ class LibraryRepositoryImpl(
 
     @OptIn(ExperimentalPagingApi::class)
     private inner class SeriesRemoteMediator(
+        private val serverId: String,
         private val libraryId: Int?,
         private val query: String,
         private val sortField: SeriesSortField,
@@ -660,6 +683,7 @@ class LibraryRepositoryImpl(
                     readFilter = readFilter,
                 )
                 val response = remoteDataSource.getSeriesAllV2(
+                    serverId = serverId,
                     pageNumber = page,
                     pageSize = state.config.pageSize,
                     filter = filter,
@@ -667,8 +691,9 @@ class LibraryRepositoryImpl(
 
                 val baseSortIndex = (page - 1) * state.config.pageSize
                 val entities = response.items.mapIndexed { index, dto ->
-                    val existing = seriesDao.getById(dto.id)
+                    val existing = seriesDao.getById(serverId, dto.id)
                     dto.toEntity(
+                        serverId = serverId,
                         json = json,
                         sortIndex = baseSortIndex + index,
                         existing = existing,

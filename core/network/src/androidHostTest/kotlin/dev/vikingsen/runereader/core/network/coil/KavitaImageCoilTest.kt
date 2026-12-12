@@ -6,6 +6,7 @@ import coil3.decode.DataSource
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import dev.vikingsen.runereader.core.model.AppPreferences
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import dev.vikingsen.runereader.core.model.KavitaImage
 import dev.vikingsen.runereader.core.network.AuthEventBus
 import dev.vikingsen.runereader.core.network.FakePreferencesManager
@@ -38,25 +39,24 @@ class KavitaImageCoilTest {
     private val options: Options = Options(context = context, fileSystem = FileSystem.SYSTEM)
 
     @Test
-    fun `KavitaImageKeyer includes serverUrl and cacheId but never apiKey or token`() {
-        val prefs = FakePreferencesManager(AppPreferences(serverUrl = "https://kavita.example"))
-        val keyer = KavitaImageKeyer(prefs)
+    fun `KavitaImageKeyer includes serverId and cacheId but never apiKey or token`() {
+        val keyer = KavitaImageKeyer()
 
-        val seriesKey = keyer.key(KavitaImage.SeriesCover(42), options)
-        assertEquals("https://kavita.example|series_42", seriesKey)
+        val seriesKey = keyer.key(KavitaImage.SeriesCover(42, "server-a"), options)
+        assertEquals("server-a|series_42", seriesKey)
         assertFalse(seriesKey.contains("apiKey", ignoreCase = true))
         assertFalse(seriesKey.contains("token", ignoreCase = true))
 
-        val pageKey = keyer.key(KavitaImage.ReaderPage(chapterId = 7, page = 3), options)
-        assertEquals("https://kavita.example|page_7_3", pageKey)
+        val pageKey = keyer.key(KavitaImage.ReaderPage(chapterId = 7, page = 3, serverId = "server-b"), options)
+        assertEquals("server-b|page_7_3", pageKey)
     }
 
     @Test
-    fun `KavitaImageKeyer handles null serverUrl cleanly`() {
-        val prefs = FakePreferencesManager(AppPreferences(serverUrl = null))
-        val keyer = KavitaImageKeyer(prefs)
+    fun `KavitaImageKeyer distinguishes identical IDs across servers`() {
+        val keyer = KavitaImageKeyer()
 
-        assertEquals("|thumb_9_4", keyer.key(KavitaImage.ReaderThumbnail(9, 4), options))
+        assertEquals("server-a|thumb_9_4", keyer.key(KavitaImage.ReaderThumbnail(9, 4, "server-a"), options))
+        assertEquals("server-b|thumb_9_4", keyer.key(KavitaImage.ReaderThumbnail(9, 4, "server-b"), options))
     }
 
     @Test
@@ -72,7 +72,7 @@ class KavitaImageCoilTest {
         ).create(engine = engine, logLevel = LogLevel.NONE)
 
         val factory = KavitaImageFetcher.Factory(client, prefs, tokenStorage)
-        val result = factory.create(KavitaImage.SeriesCover(1), options, imageLoader).fetch()
+        val result = factory.create(KavitaImage.SeriesCover(1, DEFAULT_LEGACY_SERVER_ID), options, imageLoader).fetch()
         assertNull(result)
     }
 
@@ -103,14 +103,15 @@ class KavitaImageCoilTest {
 
         val factory = KavitaImageFetcher.Factory(client, prefs, tokenStorage)
 
+        val s = DEFAULT_LEGACY_SERVER_ID
         val cases = listOf(
-            KavitaImage.SeriesCover(1) to "/sub/api/Image/series-cover?seriesId=1&apiKey=img-key",
-            KavitaImage.VolumeCover(2) to "/sub/api/Image/volume-cover?volumeId=2&apiKey=img-key",
-            KavitaImage.ChapterCover(3) to "/sub/api/Image/chapter-cover?chapterId=3&apiKey=img-key",
-            KavitaImage.CollectionCover(4) to "/sub/api/Image/collection-cover?collectionTagId=4&apiKey=img-key",
-            KavitaImage.ReadingListCover(5) to "/sub/api/Image/readinglist-cover?readingListId=5&apiKey=img-key",
-            KavitaImage.ReaderPage(6, 0) to "/sub/api/Reader/image?chapterId=6&page=0&extractPdf=false&apiKey=img-key",
-            KavitaImage.ReaderThumbnail(6, 1) to "/sub/api/Reader/thumbnail?chapterId=6&page=1&extractPdf=false&apiKey=img-key",
+            KavitaImage.SeriesCover(1, s) to "/sub/api/Image/series-cover?seriesId=1&apiKey=img-key",
+            KavitaImage.VolumeCover(2, s) to "/sub/api/Image/volume-cover?volumeId=2&apiKey=img-key",
+            KavitaImage.ChapterCover(3, s) to "/sub/api/Image/chapter-cover?chapterId=3&apiKey=img-key",
+            KavitaImage.CollectionCover(4, s) to "/sub/api/Image/collection-cover?collectionTagId=4&apiKey=img-key",
+            KavitaImage.ReadingListCover(5, s) to "/sub/api/Image/readinglist-cover?readingListId=5&apiKey=img-key",
+            KavitaImage.ReaderPage(6, 0, s) to "/sub/api/Reader/image?chapterId=6&page=0&extractPdf=false&apiKey=img-key",
+            KavitaImage.ReaderThumbnail(6, 1, s) to "/sub/api/Reader/thumbnail?chapterId=6&page=1&extractPdf=false&apiKey=img-key",
         )
 
         for ((image, expectedSuffix) in cases) {

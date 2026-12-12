@@ -107,7 +107,7 @@ import dev.vikingsen.runereader.feature.library.impl.ui.components.rememberDownl
 @Composable
 fun SeriesDetailScreen(
     viewModel: SeriesDetailViewModel,
-    onOpenChapter: (chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
+    onOpenChapter: (serverId: String, chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -180,7 +180,7 @@ internal fun SeriesDetailContent(
     onMarkVolumeRead: (Int, Boolean) -> Unit,
     onMarkChapterRead: (volumeId: Int, chapterId: Int, read: Boolean) -> Unit,
     onResetProgress: (volumeId: Int?, chapterId: Int?) -> Unit,
-    onOpenChapter: (chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
+    onOpenChapter: (serverId: String, chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showSeriesSheet by remember { mutableStateOf(false) }
@@ -274,6 +274,7 @@ internal fun SeriesDetailContent(
                                             onRemoveSeriesDownload = onRemoveSeriesDownload,
                                             onPrimaryCtaClick = { chapter ->
                                                 onOpenChapter(
+                                                    series.serverId,
                                                     chapter.id,
                                                     series.id,
                                                     chapter.volumeId,
@@ -313,6 +314,7 @@ internal fun SeriesDetailContent(
                                                 expandedVolumes = expandedVolumes,
                                                 onOpenChapter = { chapter ->
                                                     onOpenChapter(
+                                                        series.serverId,
                                                         chapter.id,
                                                         series.id,
                                                         chapter.volumeId,
@@ -348,6 +350,7 @@ internal fun SeriesDetailContent(
                                             onRemoveSeriesDownload = onRemoveSeriesDownload,
                                             onPrimaryCtaClick = { chapter ->
                                                 onOpenChapter(
+                                                    series.serverId,
                                                     chapter.id,
                                                     series.id,
                                                     chapter.volumeId,
@@ -379,6 +382,7 @@ internal fun SeriesDetailContent(
                                         horizontalPadding = 16.dp,
                                         onOpenChapter = { chapter ->
                                             onOpenChapter(
+                                                series.serverId,
                                                 chapter.id,
                                                 series.id,
                                                 chapter.volumeId,
@@ -430,7 +434,7 @@ internal fun SeriesDetailContent(
                         icon = Icons.AutoMirrored.Filled.MenuBook,
                         isHighlighted = true,
                         onClick = {
-                            onOpenChapter(primary.id, series.id, primary.volumeId, series.libraryId)
+                            onOpenChapter(series.serverId, primary.id, series.id, primary.volumeId, series.libraryId)
                         },
                     ),
                 )
@@ -573,7 +577,7 @@ internal fun SeriesDetailContent(
                         icon = Icons.AutoMirrored.Filled.MenuBook,
                         isHighlighted = true,
                         onClick = {
-                            onOpenChapter(chapter.id, series.id, chapter.volumeId, series.libraryId)
+                            onOpenChapter(series.serverId, chapter.id, series.id, chapter.volumeId, series.libraryId)
                         },
                     ),
                 )
@@ -699,7 +703,7 @@ private fun SeriesHeaderSection(
                 .height(260.dp),
         ) {
             CoverArtwork(
-                model = KavitaImage.SeriesCover(series.id),
+                model = KavitaImage.SeriesCover(series.id, series.serverId),
                 title = series.name,
                 contentDescription = null,
                 fallbackFontSize = 48.sp,
@@ -733,7 +737,7 @@ private fun SeriesHeaderSection(
                 verticalAlignment = Alignment.Bottom,
             ) {
                 CoverArtwork(
-                    model = KavitaImage.SeriesCover(series.id),
+                    model = KavitaImage.SeriesCover(series.id, series.serverId),
                     title = series.name,
                     contentDescription = series.name,
                     fallbackFontSize = 32.sp,
@@ -1196,7 +1200,7 @@ private fun VolumeCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CoverArtwork(
-                    model = KavitaImage.VolumeCover(volume.id),
+                    model = KavitaImage.VolumeCover(volume.id, volume.serverId),
                     title = volumeTitle,
                     contentDescription = volumeTitle,
                     fallbackFontSize = 22.sp,
@@ -1351,7 +1355,7 @@ private fun ChapterRowCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CoverArtwork(
-                model = KavitaImage.ChapterCover(chapter.id),
+                model = KavitaImage.ChapterCover(chapter.id, chapter.serverId),
                 title = chapterTitle,
                 contentDescription = chapterTitle,
                 fallbackFontSize = 18.sp,

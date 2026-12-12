@@ -12,6 +12,7 @@ import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.ReadStatusFilter
 import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.core.model.SeriesSortField
+import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.domain.model.QuickLaunchTarget
 import dev.vikingsen.runereader.domain.network.NetworkMonitor
 import dev.vikingsen.runereader.domain.repository.AuthRepository
@@ -47,13 +48,19 @@ class LibraryViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
 
+    private val defaultProfile = ServerProfile(
+        id = "default",
+        name = "Home Kavita",
+        serverUrl = "https://example.com",
+        username = "reader",
+    )
     private val authStateFlow = MutableStateFlow<AuthState>(
-        AuthState.Authenticated(serverUrl = "https://example.com", username = "reader"),
+        AuthState.Authenticated(profiles = listOf(defaultProfile), activeServerId = "default"),
     )
     private val librariesFlow = MutableStateFlow(
         listOf(
-            Library(id = 1, name = "Manga", type = LibraryType.MANGA),
-            Library(id = 2, name = "Comics", type = LibraryType.COMIC),
+            Library(serverId = "default", id = 1, name = "Manga", type = LibraryType.MANGA),
+            Library(serverId = "default", id = 2, name = "Comics", type = LibraryType.COMIC),
         ),
     )
     private val localComicsFlow = MutableStateFlow(
@@ -71,6 +78,7 @@ class LibraryViewModelTest {
     private val pinnedChaptersFlow = MutableStateFlow(
         listOf(
             PinnedChapterSummary(
+                serverId = "default",
                 chapterId = 101,
                 seriesId = 5,
                 volumeId = 50,
@@ -83,7 +91,12 @@ class LibraryViewModelTest {
             ),
         ),
     )
-    private val prefsFlow = MutableStateFlow(AppPreferences())
+    private val prefsFlow = MutableStateFlow(
+        AppPreferences(
+            serverProfiles = listOf(defaultProfile),
+            activeServerId = "default",
+        ),
+    )
     private val isOnlineFlow = MutableStateFlow(true)
 
     private fun createViewModel(
@@ -96,10 +109,10 @@ class LibraryViewModelTest {
         networkMonitor: NetworkMonitor = mockk(relaxed = true),
     ): LibraryViewModel {
         every { authRepository.authState } returns authStateFlow
-        every { libraryRepository.observeLibraries() } returns librariesFlow
-        coEvery { libraryRepository.refreshLibraries() } returns Result.success(librariesFlow.value)
+        every { libraryRepository.observeLibraries("default") } returns librariesFlow
+        coEvery { libraryRepository.refreshLibraries("default") } returns Result.success(librariesFlow.value)
         every {
-            libraryRepository.observePagedSeries(any(), any(), any(), any(), any())
+            libraryRepository.observePagedSeries(any(), any(), any(), any(), any(), any())
         } returns MutableStateFlow(PagingData.empty())
         every { localComicRepository.observeLocalComics() } returns localComicsFlow
         every { offlineRepository.observePinnedChapters() } returns pinnedChaptersFlow
@@ -159,7 +172,7 @@ class LibraryViewModelTest {
 
         assertEquals(LibrarySegment.KAVITA, viewModel.uiState.value.selectedSegment)
         assertEquals(2, viewModel.uiState.value.selectedLibraryId)
-        assertEquals(2, prefsFlow.value.selectedLibraryId)
+        assertEquals(2, prefsFlow.value.activeServerProfile?.selectedLibraryId)
         collectJob.cancel()
     }
 
@@ -181,6 +194,7 @@ class LibraryViewModelTest {
 
         verify {
             libraryRepository.observePagedSeries(
+                serverId = "default",
                 libraryId = null,
                 query = "one piece",
                 sortField = SeriesSortField.LAST_MODIFIED_DATE,
@@ -229,16 +243,17 @@ class LibraryViewModelTest {
     fun `series actions delegate to library and offline repositories`() = runTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
         val offlineRepository: OfflineRepository = mockk(relaxed = true)
-        coEvery { libraryRepository.setWantToRead(any(), any()) } returns Result.success(Unit)
-        coEvery { libraryRepository.markSeriesRead(any(), any()) } returns Result.success(Unit)
-        coEvery { libraryRepository.resetProgress(any(), any(), any()) } returns Result.success(Unit)
-        coEvery { offlineRepository.pinSeries(any()) } returns Result.success(Unit)
+        coEvery { libraryRepository.setWantToRead(any(), any(), any()) } returns Result.success(Unit)
+        coEvery { libraryRepository.markSeriesRead(any(), any(), any()) } returns Result.success(Unit)
+        coEvery { libraryRepository.resetProgress(any(), any(), any(), any()) } returns Result.success(Unit)
+        coEvery { offlineRepository.pinSeries(any(), any()) } returns Result.success(Unit)
 
         val viewModel = createViewModel(
             libraryRepository = libraryRepository,
             offlineRepository = offlineRepository,
         )
         val series = Series(
+            serverId = "default",
             id = 99,
             libraryId = 1,
             name = "Test Series",
@@ -249,46 +264,48 @@ class LibraryViewModelTest {
         )
 
         viewModel.toggleWantToRead(series)
-        viewModel.markSeriesRead(99, true)
-        viewModel.downloadSeries(99)
-        viewModel.removeSeriesDownload(99)
-        viewModel.resetSeriesProgress(99)
+        viewModel.markSeriesRead("default", 99, true)
+        viewModel.downloadSeries("default", 99)
+        viewModel.removeSeriesDownload("default", 99)
+        viewModel.resetSeriesProgress("default", 99)
         viewModel.deleteLocalComic(10L)
         advanceUntilIdle()
 
-        coVerify { libraryRepository.setWantToRead(99, true) }
-        coVerify { libraryRepository.markSeriesRead(99, true) }
-        coVerify { offlineRepository.pinSeries(99) }
-        coVerify { offlineRepository.removeSeriesDownload(99) }
-        coVerify { libraryRepository.resetProgress(seriesId = 99, volumeId = null, chapterId = null) }
+        coVerify { libraryRepository.setWantToRead("default", 99, true) }
+        coVerify { libraryRepository.markSeriesRead("default", 99, true) }
+        coVerify { offlineRepository.pinSeries("default", 99) }
+        coVerify { offlineRepository.removeSeriesDownload("default", 99) }
+        coVerify { libraryRepository.resetProgress(serverId = "default", seriesId = 99, volumeId = null, chapterId = null) }
     }
 
     @Test
     fun `quickLaunchSeries resolves primary chapter and emits OpenChapter or ActionFailed`() = runTest {
         val libraryRepository: LibraryRepository = mockk(relaxed = true)
-        coEvery { libraryRepository.resolveQuickLaunchTarget(77) } returns Result.success(
+        coEvery { libraryRepository.resolveQuickLaunchTarget("default", 77) } returns Result.success(
             QuickLaunchTarget(
+                serverId = "default",
                 chapterId = 301,
                 seriesId = 77,
                 volumeId = 20,
                 libraryId = 3,
             ),
         )
-        coEvery { libraryRepository.resolveQuickLaunchTarget(88) } returns Result.failure(RuntimeException("boom"))
+        coEvery { libraryRepository.resolveQuickLaunchTarget("default", 88) } returns Result.failure(RuntimeException("boom"))
 
         val viewModel = createViewModel(libraryRepository = libraryRepository)
         val events = mutableListOf<LibraryEvent>()
         val eventJob = launch { viewModel.events.collect { events += it } }
         advanceUntilIdle()
 
-        viewModel.quickLaunchSeries(77)
+        viewModel.quickLaunchSeries("default", 77)
         advanceUntilIdle()
-        viewModel.quickLaunchSeries(88)
+        viewModel.quickLaunchSeries("default", 88)
         advanceUntilIdle()
 
         assertEquals(
             listOf(
                 LibraryEvent.OpenChapter(
+                    serverId = "default",
                     chapterId = 301,
                     seriesId = 77,
                     volumeId = 20,

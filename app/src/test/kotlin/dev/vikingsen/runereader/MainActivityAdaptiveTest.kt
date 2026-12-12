@@ -74,31 +74,31 @@ class MainActivityAdaptiveTest {
             every { sessionExpiredEvents } returns MutableSharedFlow()
         }
         val libraryRepository = mockk<LibraryRepository>(relaxed = true) {
-            every { observeLibraries() } returns flowOf(emptyList())
-            every { observeOnDeck() } returns flowOf(emptyList())
-            every { observeRecentlyUpdated() } returns flowOf(emptyList())
-            every { observeRecentlyAdded() } returns flowOf(emptyList())
-            every { observeWantToRead() } returns flowOf(emptyList())
-            every { observeCollections() } returns flowOf(emptyList())
-            every { observeReadingLists() } returns flowOf(emptyList())
-            every { observeSeriesInCollection(any()) } returns flowOf(emptyList())
-            every { observeReadingListItems(any()) } returns flowOf(emptyList())
-            every { observeSeriesDetail(any()) } returns flowOf(null)
-            coEvery { getOnDeck(any()) } returns Result.success(emptyList())
-            coEvery { getRecentlyUpdated() } returns Result.success(emptyList())
-            coEvery { getRecentlyAdded(any()) } returns Result.success(emptyList())
-            coEvery { getWantToRead() } returns Result.success(emptyList())
-            coEvery { getCollections() } returns Result.success(emptyList())
-            coEvery { getReadingLists() } returns Result.success(emptyList())
-            coEvery { getSeriesDetail(any()) } returns Result.failure(IllegalStateException("Test stub"))
-            coEvery { getSeriesInCollection(any()) } returns Result.success(emptyList())
-            coEvery { getReadingListItems(any()) } returns Result.success(emptyList())
+            every { observeLibraries(any()) } returns flowOf(emptyList())
+            every { observeOnDeck(any()) } returns flowOf(emptyList())
+            every { observeRecentlyUpdated(any()) } returns flowOf(emptyList())
+            every { observeRecentlyAdded(any()) } returns flowOf(emptyList())
+            every { observeWantToRead(any()) } returns flowOf(emptyList())
+            every { observeCollections(any()) } returns flowOf(emptyList())
+            every { observeReadingLists(any()) } returns flowOf(emptyList())
+            every { observeSeriesInCollection(any(), any()) } returns flowOf(emptyList())
+            every { observeReadingListItems(any(), any()) } returns flowOf(emptyList())
+            every { observeSeriesDetail(any(), any()) } returns flowOf(null)
+            coEvery { getOnDeck(any(), any()) } returns Result.success(emptyList())
+            coEvery { getRecentlyUpdated(any()) } returns Result.success(emptyList())
+            coEvery { getRecentlyAdded(any(), any()) } returns Result.success(emptyList())
+            coEvery { getWantToRead(any()) } returns Result.success(emptyList())
+            coEvery { getCollections(any()) } returns Result.success(emptyList())
+            coEvery { getReadingLists(any()) } returns Result.success(emptyList())
+            coEvery { getSeriesDetail(any(), any()) } returns Result.failure(IllegalStateException("Test stub"))
+            coEvery { getSeriesInCollection(any(), any()) } returns Result.success(emptyList())
+            coEvery { getReadingListItems(any(), any()) } returns Result.success(emptyList())
         }
         val localComicRepository = mockk<LocalComicRepository>(relaxed = true) {
             every { observeLocalComics() } returns flowOf(emptyList())
         }
         val offlineRepository = mockk<OfflineRepository>(relaxed = true) {
-            every { observeDownloadStates() } returns flowOf(emptyMap())
+            every { observeDownloadStates(any()) } returns flowOf(emptyMap())
             every { observePinnedChapters() } returns flowOf(emptyList())
             every { observeStorageStats() } returns flowOf(
                 OfflineStorageStats(
@@ -110,9 +110,9 @@ class MainActivityAdaptiveTest {
             )
         }
         val readerRepository = mockk<ReaderRepository>(relaxed = true) {
-            every { observeProgress(any(), any()) } returns emptyFlow()
+            every { observeProgress(any(), any(), any()) } returns emptyFlow()
             coEvery { loadLocalComic(any()) } returns Result.failure(IllegalStateException("Test stub"))
-            coEvery { loadKavitaChapter(any(), any(), any(), any()) } returns Result.failure(IllegalStateException("Test stub"))
+            coEvery { loadKavitaChapter(any(), any(), any(), any(), any()) } returns Result.failure(IllegalStateException("Test stub"))
         }
         val settingsRepository = mockk<SettingsRepository>(relaxed = true) {
             every { observePreferences() } returns MutableStateFlow(AppPreferences(isLocalOnlyMode = true))

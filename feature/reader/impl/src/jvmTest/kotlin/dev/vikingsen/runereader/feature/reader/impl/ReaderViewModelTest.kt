@@ -97,10 +97,10 @@ class ReaderViewModelTest {
         initialOverride: SeriesReaderOverride? = null,
     ) {
         every { settingsRepository.observePreferences() } returns flowOf(preferences)
-        every { readerRepository.observeProgress(any(), any()) } returns flowOf(initialProgress)
-        coEvery { readerRepository.getSeriesReaderOverride(any(), any()) } returns initialOverride
+        every { readerRepository.observeProgress(any(), any(), any()) } returns flowOf(initialProgress)
+        coEvery { readerRepository.getSeriesReaderOverride(any(), any(), any()) } returns initialOverride
         coEvery { readerRepository.saveSeriesReaderOverride(any()) } just runs
-        coEvery { readerRepository.clearSeriesReaderOverride(any(), any()) } just runs
+        coEvery { readerRepository.clearSeriesReaderOverride(any(), any(), any()) } just runs
         coEvery { readerRepository.saveProgress(any(), any()) } just runs
         every { offlineRepository.startPrefetch(any(), any()) } just runs
         coEvery { readerRepository.resolvePage(any(), any()) } answers {
@@ -114,7 +114,11 @@ class ReaderViewModelTest {
                     entryName = "page_${page + 1}.jpg",
                 )
             } else {
-                PageSource.KavitaStream(pageNumber = page, chapterId = info.chapterId)
+                PageSource.KavitaStream(
+                    pageNumber = page,
+                    serverId = info.serverId ?: "default",
+                    chapterId = info.chapterId,
+                )
             }
         }
     }
@@ -126,7 +130,9 @@ class ReaderViewModelTest {
         nextChapterId: Int? = 102,
         prevChapterId: Int? = 100,
         detectedReaderMode: ReaderMode? = null,
+        serverId: String = "default",
     ) = ReaderChapterInfo(
+        serverId = serverId,
         chapterId = chapterId,
         seriesId = 10,
         volumeId = 20,
@@ -188,7 +194,7 @@ class ReaderViewModelTest {
                 updatedAtEpochMs = 1000L,
             ),
         )
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -239,7 +245,7 @@ class ReaderViewModelTest {
     fun `UNKNOWN format is gated to Coming Soon UnsupportedFormat state`() = runTest {
         val unknownInfo = kavitaChapterInfo(chapterId = 200, format = ContentFormat.UNKNOWN, pageCount = 0)
         stubDefaults()
-        coEvery { readerRepository.loadKavitaChapter(200, 10, 20, 30) } returns Result.success(unknownInfo)
+        coEvery { readerRepository.loadKavitaChapter("default", 200, 10, 20, 30) } returns Result.success(unknownInfo)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(200, 10, 20, 30))
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -258,7 +264,7 @@ class ReaderViewModelTest {
     fun `PDF format loads into Reading state and resolves PdfPage sources`() = runTest {
         val pdfInfo = kavitaChapterInfo(chapterId = 201, format = ContentFormat.PDF, pageCount = 4)
         stubDefaults()
-        coEvery { readerRepository.loadKavitaChapter(201, 10, 20, 30) } returns Result.success(pdfInfo)
+        coEvery { readerRepository.loadKavitaChapter("default", 201, 10, 20, 30) } returns Result.success(pdfInfo)
         coEvery { readerRepository.resolvePage(any(), any()) } answers {
             val page = secondArg<Int>()
             PageSource.PdfPage(pageNumber = page, documentId = -201L, uri = "/cache/201/chapter.pdf")
@@ -289,7 +295,7 @@ class ReaderViewModelTest {
                 coverOffsetEnabled = true,
             ),
         )
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -362,7 +368,7 @@ class ReaderViewModelTest {
             nextChapterId = 102,
         )
         stubDefaults(preferences = AppPreferences(defaultDoublePageMode = DoublePageMode.OFF))
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -402,7 +408,7 @@ class ReaderViewModelTest {
             nextChapterId = 102,
         )
         stubDefaults(preferences = AppPreferences(defaultDoublePageMode = DoublePageMode.OFF))
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -441,10 +447,11 @@ class ReaderViewModelTest {
                 updatedAtEpochMs = 1000L,
             ),
         )
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val prevVm = createViewModel(
             ReaderRoute.KavitaChapter(
+                serverId = "default",
                 chapterId = 101,
                 seriesId = 10,
                 volumeId = 20,
@@ -467,6 +474,7 @@ class ReaderViewModelTest {
 
         val nextVm = createViewModel(
             ReaderRoute.KavitaChapter(
+                serverId = "default",
                 chapterId = 101,
                 seriesId = 10,
                 volumeId = 20,
@@ -515,7 +523,7 @@ class ReaderViewModelTest {
     fun `progress persists on page turn and flushes immediately on last page and stop`() = runTest {
         val info = kavitaChapterInfo(chapterId = 101, pageCount = 4)
         stubDefaults(preferences = AppPreferences(defaultDoublePageMode = DoublePageMode.OFF))
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -554,7 +562,7 @@ class ReaderViewModelTest {
     fun `session settings updates apply immediately without overwriting currentPage`() = runTest {
         val info = kavitaChapterInfo(pageCount = 4)
         stubDefaults()
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -585,8 +593,8 @@ class ReaderViewModelTest {
         val localFile = PageSource.LocalFile(pageNumber = 0, filePath = "/tmp/page0.jpg")
         assertEquals("/tmp/page0.jpg".toPath(), localFile.toCoilModel())
 
-        val kavitaStream = PageSource.KavitaStream(pageNumber = 4, chapterId = 99)
-        assertEquals(KavitaImage.ReaderPage(chapterId = 99, page = 4), kavitaStream.toCoilModel())
+        val kavitaStream = PageSource.KavitaStream(pageNumber = 4, serverId = "default", chapterId = 99)
+        assertEquals(KavitaImage.ReaderPage(serverId = "default", chapterId = 99, page = 4), kavitaStream.toCoilModel())
 
         val cbz = PageSource.LocalCbzArchive(
             pageNumber = 2,
@@ -611,7 +619,7 @@ class ReaderViewModelTest {
 
         val kavitaInfo = kavitaChapterInfo(chapterId = 99)
         assertEquals(
-            KavitaImage.ReaderThumbnail(chapterId = 99, page = 1),
+            KavitaImage.ReaderThumbnail(serverId = "default", chapterId = 99, page = 1),
             resolveScrubberPreviewModel(kavitaInfo, 1, emptyMap()),
         )
 
@@ -625,7 +633,7 @@ class ReaderViewModelTest {
     @Test
     fun `featureReaderModule resolves ReaderViewModel with route parameter`() = runTest {
         stubDefaults()
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(kavitaChapterInfo())
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(kavitaChapterInfo())
 
         val koinApp = koinApplication {
             modules(
@@ -647,7 +655,7 @@ class ReaderViewModelTest {
             }
             advanceUntilIdle()
             assertTrue(vm.uiState.value is ReaderUiState.Reading)
-            coVerify { readerRepository.loadKavitaChapter(101, 10, 20, 30) }
+            coVerify { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) }
             collectJob.cancel()
         } finally {
             koinApp.close()
@@ -658,7 +666,7 @@ class ReaderViewModelTest {
     fun `applies detectedReaderMode over default preference and preserves manual override on retry`() = runTest {
         val info = kavitaChapterInfo(detectedReaderMode = ReaderMode.RTL)
         stubDefaults(preferences = AppPreferences(defaultReaderMode = ReaderMode.LTR))
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -683,7 +691,7 @@ class ReaderViewModelTest {
     fun `falls back to defaultReaderMode when detectedReaderMode is null`() = runTest {
         val info = kavitaChapterInfo(detectedReaderMode = null)
         stubDefaults(preferences = AppPreferences(defaultReaderMode = ReaderMode.RTL))
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -715,7 +723,7 @@ class ReaderViewModelTest {
                 coverOffsetEnabled = false,
             ),
         )
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -749,7 +757,7 @@ class ReaderViewModelTest {
                 coverOffsetEnabled = false,
             ),
         )
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -770,7 +778,7 @@ class ReaderViewModelTest {
     fun `layout setters persist per-series override while session-only setters do not`() = runTest {
         val info = kavitaChapterInfo(detectedReaderMode = ReaderMode.LTR)
         stubDefaults()
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val savedOverrides = mutableListOf<SeriesReaderOverride>()
         coEvery { readerRepository.saveSeriesReaderOverride(capture(savedOverrides)) } just runs
@@ -800,7 +808,7 @@ class ReaderViewModelTest {
 
         assertEquals(4, savedOverrides.size)
         val latest = savedOverrides.last()
-        assertEquals("kavita_series_10", latest.id)
+        assertEquals("kavita_default_series_10", latest.id)
         assertEquals(10, latest.seriesId)
         assertEquals(null, latest.localComicId)
         assertEquals(ReaderMode.RTL, latest.readerMode)
@@ -831,7 +839,7 @@ class ReaderViewModelTest {
                 coverOffsetEnabled = false,
             ),
         )
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
         val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -851,7 +859,7 @@ class ReaderViewModelTest {
         assertTrue(state.settings.coverOffsetEnabled)
         assertEquals(ReaderBackground.DARK_BG, state.settings.background)
         coVerify(exactly = 1) {
-            readerRepository.clearSeriesReaderOverride(seriesId = 10, localComicId = null)
+            readerRepository.clearSeriesReaderOverride(serverId = "default", seriesId = 10, localComicId = null)
         }
         collectJob.cancel()
     }
@@ -882,7 +890,7 @@ class ReaderViewModelTest {
         vm.resetSeriesOverrides()
         advanceUntilIdle()
         coVerify(exactly = 1) {
-            readerRepository.clearSeriesReaderOverride(seriesId = null, localComicId = 42L)
+            readerRepository.clearSeriesReaderOverride(serverId = null, seriesId = null, localComicId = 42L)
         }
         collectJob.cancel()
     }
@@ -891,7 +899,7 @@ class ReaderViewModelTest {
     fun `autoAdvanceToNextChapter marks chapter completed even when currentPage is before last page`() = runTest {
         val info = kavitaChapterInfo(chapterId = 101, pageCount = 5, nextChapterId = 102)
         stubDefaults(preferences = AppPreferences(defaultReaderMode = ReaderMode.VERTICAL))
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
         val effects = mutableListOf<ReaderEffect>()
@@ -938,7 +946,7 @@ class ReaderViewModelTest {
     fun `manual openNextChapter mid-chapter does not mark chapter completed`() = runTest {
         val info = kavitaChapterInfo(chapterId = 101, pageCount = 5, nextChapterId = 102)
         stubDefaults(preferences = AppPreferences(defaultDoublePageMode = DoublePageMode.OFF))
-        coEvery { readerRepository.loadKavitaChapter(101, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 101, 10, 20, 30) } returns Result.success(info)
 
         val vm = createViewModel(ReaderRoute.KavitaChapter(101, 10, 20, 30))
         val stateJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -1045,7 +1053,7 @@ class ReaderViewModelTest {
                 updatedAtEpochMs = 1000L,
             ),
         )
-        coEvery { readerRepository.loadKavitaChapter(301, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 301, 10, 20, 30) } returns Result.success(info)
         coEvery { epubParser.parseBook("file:///books/novel.epub") } returns Result.success(book)
         coEvery { epubParser.loadChapter(book, 1) } returns Result.success(ch2)
 
@@ -1095,7 +1103,7 @@ class ReaderViewModelTest {
                 updatedAtEpochMs = 1000L,
             ),
         )
-        coEvery { readerRepository.loadKavitaChapter(301, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 301, 10, 20, 30) } returns Result.success(info)
         coEvery { epubParser.parseBook("file:///books/novel.epub") } returns Result.success(book)
         coEvery { epubParser.loadChapter(book, 1) } returns Result.success(ch2)
 
@@ -1118,7 +1126,7 @@ class ReaderViewModelTest {
         val ch1 = sampleEpubChapter(spineIndex = 0, href = "OEBPS/ch1.xhtml", title = "Prologue")
         val ch2 = sampleEpubChapter(spineIndex = 1, href = "OEBPS/ch2.xhtml", title = "Chapter 1")
         stubDefaults()
-        coEvery { readerRepository.loadKavitaChapter(301, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 301, 10, 20, 30) } returns Result.success(info)
         coEvery { epubParser.parseBook("file:///books/novel.epub") } returns Result.success(book)
         coEvery { epubParser.loadChapter(book, 0) } returns Result.success(ch1)
         coEvery { epubParser.loadChapter(book, 1) } returns Result.success(ch2)
@@ -1180,7 +1188,7 @@ class ReaderViewModelTest {
         val ch1 = sampleEpubChapter(spineIndex = 0, href = "OEBPS/ch1.xhtml", title = "Prologue")
         val ch2 = sampleEpubChapter(spineIndex = 1, href = "OEBPS/ch2.xhtml", title = "Chapter 1")
         stubDefaults()
-        coEvery { readerRepository.loadKavitaChapter(301, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 301, 10, 20, 30) } returns Result.success(info)
         coEvery { epubParser.parseBook("file:///books/novel.epub") } returns Result.success(book)
         coEvery { epubParser.loadChapter(book, 0) } returns Result.success(ch1)
         coEvery { epubParser.loadChapter(book, 1) } returns Result.success(ch2)
@@ -1235,7 +1243,7 @@ class ReaderViewModelTest {
         val book = sampleEpubBook()
         val ch1 = sampleEpubChapter()
         stubDefaults()
-        coEvery { readerRepository.loadKavitaChapter(301, 10, 20, 30) } returns Result.success(info)
+        coEvery { readerRepository.loadKavitaChapter("default", 301, 10, 20, 30) } returns Result.success(info)
         coEvery { epubParser.parseBook("file:///books/novel.epub") } returns Result.success(book)
         coEvery { epubParser.loadChapter(book, 0) } returns Result.success(ch1)
         coEvery { settingsRepository.updatePreferences(any()) } just runs

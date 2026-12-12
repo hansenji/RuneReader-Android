@@ -145,7 +145,7 @@ class PinnedDownloadWorkerTest {
         val cbz1 = createTestCbz(pageCount = 10)
         val cbz2 = createTestCbz(pageCount = 8)
 
-        coEvery { remoteDataSource.getVolumes(1) } returns listOf(
+        coEvery { remoteDataSource.getVolumes("default", 1) } returns listOf(
             VolumeDto(
                 id = 10,
                 number = 1,
@@ -156,14 +156,14 @@ class PinnedDownloadWorkerTest {
                 ),
             ),
         )
-        coEvery { remoteDataSource.getChapterInfo(101, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 101, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 1,
             volumeId = 10,
             seriesName = "Vinland Saga",
             chapterTitle = "Chapter 1",
             pages = 10,
         )
-        coEvery { remoteDataSource.getChapterInfo(102, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 102, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 1,
             volumeId = 10,
             seriesName = "Vinland Saga",
@@ -173,11 +173,11 @@ class PinnedDownloadWorkerTest {
         stubCbzDownload(101, cbz1, chunks = 2)
         stubCbzDownload(102, cbz2, chunks = 2)
 
-        val enqueueResult = downloadManager.pinVolume(volumeId = 10, seriesId = 1)
+        val enqueueResult = downloadManager.pinVolume(serverId = "default", volumeId = 10, seriesId = 1)
         assertTrue(enqueueResult.isSuccess)
         assertEquals(1, fakeScheduler.scheduleCalls)
-        assertEquals(DownloadStatus.QUEUED.name, db.offlineCacheDao().getChapterDownload(101)?.statusValue)
-        assertEquals(DownloadStatus.QUEUED.name, db.offlineCacheDao().getChapterDownload(102)?.statusValue)
+        assertEquals(DownloadStatus.QUEUED.name, db.offlineCacheDao().getChapterDownload("default", 101)?.statusValue)
+        assertEquals(DownloadStatus.QUEUED.name, db.offlineCacheDao().getChapterDownload("default", 102)?.statusValue)
 
         val foregroundUpdates = mutableListOf<ForegroundInfo>()
         val worker = buildWorker(foregroundUpdates)
@@ -185,10 +185,10 @@ class PinnedDownloadWorkerTest {
         val workResult = worker.doWork()
         assertEquals(ListenableWorker.Result.success(), workResult)
 
-        assertEquals(DownloadStatus.DOWNLOADED.name, db.offlineCacheDao().getChapterDownload(101)?.statusValue)
-        assertEquals(DownloadStatus.DOWNLOADED.name, db.offlineCacheDao().getChapterDownload(102)?.statusValue)
-        assertTrue(db.offlineCacheDao().getChapterArchive(101)?.isPinned == true)
-        assertTrue(db.offlineCacheDao().getChapterArchive(102)?.isPinned == true)
+        assertEquals(DownloadStatus.DOWNLOADED.name, db.offlineCacheDao().getChapterDownload("default", 101)?.statusValue)
+        assertEquals(DownloadStatus.DOWNLOADED.name, db.offlineCacheDao().getChapterDownload("default", 102)?.statusValue)
+        assertTrue(db.offlineCacheDao().getChapterArchive("default", 101)?.isPinned == true)
+        assertTrue(db.offlineCacheDao().getChapterArchive("default", 102)?.isPinned == true)
         assertTrue("Worker should emit foreground updates", foregroundUpdates.isNotEmpty())
         assertTrue(
             foregroundUpdates.all {
@@ -201,7 +201,7 @@ class PinnedDownloadWorkerTest {
     @Test
     fun `pinChapter promotes already-prefetched CBZ immediately without scheduling worker`() = runTest {
         val cbz = createTestCbz(pageCount = 6)
-        val path = storageHelper.writeChapterArchive(201) { sink -> sink.write(cbz) }
+        val path = storageHelper.writeChapterArchive("default", 201) { sink -> sink.write(cbz) }
         db.offlineCacheDao().upsertChapterArchive(
             OfflineChapterArchiveEntity(
                 chapterId = 201,
@@ -215,11 +215,11 @@ class PinnedDownloadWorkerTest {
             ),
         )
 
-        val result = downloadManager.pinChapter(chapterId = 201, seriesId = 2, volumeId = 20)
+        val result = downloadManager.pinChapter(serverId = "default", chapterId = 201, seriesId = 2, volumeId = 20)
         assertTrue(result.isSuccess)
         assertEquals(0, fakeScheduler.scheduleCalls)
-        assertEquals(DownloadStatus.DOWNLOADED.name, db.offlineCacheDao().getChapterDownload(201)?.statusValue)
-        assertTrue(db.offlineCacheDao().getChapterArchive(201)?.isPinned == true)
+        assertEquals(DownloadStatus.DOWNLOADED.name, db.offlineCacheDao().getChapterDownload("default", 201)?.statusValue)
+        assertTrue(db.offlineCacheDao().getChapterArchive("default", 201)?.isPinned == true)
     }
 
     @Test
@@ -262,14 +262,14 @@ class PinnedDownloadWorkerTest {
                 updatedAtEpochMs = 200L,
             ),
         )
-        coEvery { remoteDataSource.getChapterInfo(301, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 301, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 3,
             volumeId = 30,
             seriesName = "Berserk",
             chapterTitle = "Ch 1",
             pages = 5,
         )
-        coEvery { remoteDataSource.getChapterInfo(302, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 302, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 3,
             volumeId = 30,
             seriesName = "Berserk",
@@ -284,8 +284,8 @@ class PinnedDownloadWorkerTest {
 
         val worker = buildWorker(mutableListOf())
         assertEquals(ListenableWorker.Result.success(), worker.doWork())
-        assertEquals(DownloadStatus.DOWNLOADED.name, db.offlineCacheDao().getChapterDownload(301)?.statusValue)
-        assertEquals(DownloadStatus.DOWNLOADED.name, db.offlineCacheDao().getChapterDownload(302)?.statusValue)
+        assertEquals(DownloadStatus.DOWNLOADED.name, db.offlineCacheDao().getChapterDownload("default", 301)?.statusValue)
+        assertEquals(DownloadStatus.DOWNLOADED.name, db.offlineCacheDao().getChapterDownload("default", 302)?.statusValue)
     }
 
     @Test
@@ -293,30 +293,30 @@ class PinnedDownloadWorkerTest {
         val cbz2 = createTestCbz(pageCount = 4)
         val ch1Started = CompletableDeferred<Unit>()
 
-        coEvery { remoteDataSource.getChapterInfo(401, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 401, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 4,
             volumeId = 40,
             seriesName = "Saga",
             chapterTitle = "Issue 1",
             pages = 4,
         )
-        coEvery { remoteDataSource.getChapterInfo(402, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 402, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 4,
             volumeId = 40,
             seriesName = "Saga",
             chapterTitle = "Issue 2",
             pages = 4,
         )
-        coEvery { remoteDataSource.downloadChapterArchive(401, any(), any()) } coAnswers {
+        coEvery { remoteDataSource.downloadChapterArchive("default", 401, any(), any()) } coAnswers {
             ch1Started.complete(Unit)
             delay(10_000L)
             0L
         }
         stubCbzDownload(402, cbz2)
 
-        downloadManager.pinChapter(401, 4, 40)
+        downloadManager.pinChapter("default", 401, 4, 40)
         currentTime += 10L
-        downloadManager.pinChapter(402, 4, 40)
+        downloadManager.pinChapter("default", 402, 4, 40)
 
         val workerJob = launch {
             val worker = buildWorker(mutableListOf())
@@ -324,77 +324,77 @@ class PinnedDownloadWorkerTest {
         }
 
         ch1Started.await()
-        downloadManager.cancelDownload(401)
+        downloadManager.cancelDownload("default", 401)
         workerJob.join()
 
-        assertNull("Cancelled chapter row should be deleted", db.offlineCacheDao().getChapterDownload(401))
+        assertNull("Cancelled chapter row should be deleted", db.offlineCacheDao().getChapterDownload("default", 401))
         assertEquals(
             "Subsequent queued chapter should finish",
             DownloadStatus.DOWNLOADED.name,
-            db.offlineCacheDao().getChapterDownload(402)?.statusValue,
+            db.offlineCacheDao().getChapterDownload("default", 402)?.statusValue,
         )
     }
 
     @Test
     fun `worker handles transient IOException with retry and UnauthenticatedException with failure`() = runTest {
-        coEvery { remoteDataSource.getChapterInfo(501, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 501, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 5,
             volumeId = 50,
             seriesName = "Dune",
             chapterTitle = "Ch 1",
             pages = 3,
         )
-        coEvery { remoteDataSource.downloadChapterArchive(501, any(), any()) } throws IOException("Network down")
-        coEvery { remoteDataSource.getReaderImage(501, any()) } throws IOException("Network down")
+        coEvery { remoteDataSource.downloadChapterArchive("default", 501, any(), any()) } throws IOException("Network down")
+        coEvery { remoteDataSource.getReaderImage("default", 501, any()) } throws IOException("Network down")
 
-        downloadManager.pinChapter(501, 5, 50)
+        downloadManager.pinChapter("default", 501, 5, 50)
 
         val retryWorker = buildWorker(mutableListOf())
         assertEquals(ListenableWorker.Result.retry(), retryWorker.doWork())
         assertEquals(
             "Transient failure should keep chapter QUEUED for retry",
             DownloadStatus.QUEUED.name,
-            db.offlineCacheDao().getChapterDownload(501)?.statusValue,
+            db.offlineCacheDao().getChapterDownload("default", 501)?.statusValue,
         )
 
-        coEvery { remoteDataSource.downloadChapterArchive(501, any(), any()) } throws UnauthenticatedException()
-        coEvery { remoteDataSource.getReaderImage(501, any()) } throws UnauthenticatedException()
+        coEvery { remoteDataSource.downloadChapterArchive("default", 501, any(), any()) } throws UnauthenticatedException()
+        coEvery { remoteDataSource.getReaderImage("default", 501, any()) } throws UnauthenticatedException()
 
         val authFailWorker = buildWorker(mutableListOf())
         assertEquals(ListenableWorker.Result.failure(), authFailWorker.doWork())
         assertEquals(
             DownloadStatus.FAILED.name,
-            db.offlineCacheDao().getChapterDownload(501)?.statusValue,
+            db.offlineCacheDao().getChapterDownload("default", 501)?.statusValue,
         )
     }
 
     @Test
     fun `CBR chapter falls back to page-by-page download inside worker`() = runTest {
         val rarBytes = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00)
-        coEvery { remoteDataSource.getChapterInfo(601, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 601, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 6,
             volumeId = 60,
             seriesName = "CBR Comic",
             chapterTitle = "Issue 1",
             pages = 3,
         )
-        coEvery { remoteDataSource.downloadChapterArchive(601, any(), any()) } coAnswers {
-            val onChunk = thirdArg<suspend (ByteArray, Int) -> Unit>()
+        coEvery { remoteDataSource.downloadChapterArchive("default", 601, any(), any()) } coAnswers {
+            val onChunk = arg<suspend (ByteArray, Int) -> Unit>(3)
             onChunk(rarBytes, rarBytes.size)
             rarBytes.size.toLong()
         }
-        coEvery { remoteDataSource.getReaderImage(601, any()) } returns ByteArray(32) { 7 }
+        coEvery { remoteDataSource.getReaderImage("default", 601, any()) } returns ByteArray(32) { 7 }
 
-        downloadManager.pinChapter(601, 6, 60)
+        downloadManager.pinChapter("default", 601, 6, 60)
 
         val worker = buildWorker(mutableListOf())
         assertEquals(ListenableWorker.Result.success(), worker.doWork())
 
-        assertNull(db.offlineCacheDao().getChapterArchive(601))
-        val pages = db.offlineCacheDao().getPagesForChapter(601)
+        assertNull(db.offlineCacheDao().getChapterArchive("default", 601))
+        val pages = db.offlineCacheDao().getPagesForChapter("default", 601)
         assertEquals(3, pages.size)
         assertTrue(pages.all { it.isPinned })
-        assertEquals(DownloadStatus.DOWNLOADED.name, db.offlineCacheDao().getChapterDownload(601)?.statusValue)
+        assertEquals(DownloadStatus.DOWNLOADED.name, db.offlineCacheDao().getChapterDownload("default", 601)?.statusValue)
     }
 
     @Test
@@ -402,27 +402,27 @@ class PinnedDownloadWorkerTest {
         val cbz = createTestCbz(pageCount = 10)
         val observedDownloadedPages = mutableListOf<Int>()
 
-        coEvery { remoteDataSource.getChapterInfo(701, includeDimensions = false) } returns ChapterInfoDto(
+        coEvery { remoteDataSource.getChapterInfo("default", 701, includeDimensions = false) } returns ChapterInfoDto(
             seriesId = 7,
             volumeId = 70,
             seriesName = "Watchmen",
             chapterTitle = "Issue 1",
             pages = 10,
         )
-        coEvery { remoteDataSource.downloadChapterArchive(701, any(), any()) } coAnswers {
-            val onContentLength = secondArg<(Long?) -> Unit>()
-            val onChunk = thirdArg<suspend (ByteArray, Int) -> Unit>()
+        coEvery { remoteDataSource.downloadChapterArchive("default", 701, any(), any()) } coAnswers {
+            val onContentLength = arg<(Long?) -> Unit>(2)
+            val onChunk = arg<suspend (ByteArray, Int) -> Unit>(3)
             onContentLength(cbz.size.toLong())
             val mid = cbz.size / 2
             currentTime += 500L
             onChunk(cbz.copyOfRange(0, mid), mid)
-            db.offlineCacheDao().getChapterDownload(701)?.downloadedPages?.let { observedDownloadedPages.add(it) }
+            db.offlineCacheDao().getChapterDownload("default", 701)?.downloadedPages?.let { observedDownloadedPages.add(it) }
             currentTime += 500L
             onChunk(cbz.copyOfRange(mid, cbz.size), cbz.size - mid)
             cbz.size.toLong()
         }
 
-        downloadManager.pinChapter(701, 7, 70)
+        downloadManager.pinChapter("default", 701, 7, 70)
 
         val worker = buildWorker(mutableListOf())
         assertEquals(ListenableWorker.Result.success(), worker.doWork())
@@ -431,7 +431,7 @@ class PinnedDownloadWorkerTest {
             "Expected intermediate proportional progress before completion, got $observedDownloadedPages",
             observedDownloadedPages.any { it in 1..9 },
         )
-        val finalRow = db.offlineCacheDao().getChapterDownload(701)
+        val finalRow = db.offlineCacheDao().getChapterDownload("default", 701)
         assertEquals(DownloadStatus.DOWNLOADED.name, finalRow?.statusValue)
         assertEquals(10, finalRow?.downloadedPages)
     }
@@ -467,8 +467,8 @@ class PinnedDownloadWorkerTest {
 
         downloadManager.cancelAllPendingDownloads()
 
-        assertNotNull(db.offlineCacheDao().getChapterDownload(801))
-        assertNull(db.offlineCacheDao().getChapterDownload(802))
+        assertNotNull(db.offlineCacheDao().getChapterDownload("default", 801))
+        assertNull(db.offlineCacheDao().getChapterDownload("default", 802))
         assertEquals(1, fakeScheduler.cancelCalls)
 
         // Verify receiver ignores unrelated actions cleanly
@@ -513,7 +513,7 @@ class PinnedDownloadWorkerTest {
     @Test
     fun `pinChapter and reschedulePendingDownloads use downloadsWifiOnly independently from prefetchWifiOnly`() = runTest {
         prefs.updatePreferences { it.copy(prefetchWifiOnly = true, downloadsWifiOnly = false) }
-        downloadManager.pinChapter(chapterId = 951, seriesId = 95, volumeId = 950)
+        downloadManager.pinChapter(serverId = "default", chapterId = 951, seriesId = 95, volumeId = 950)
         assertEquals(false, fakeScheduler.lastWifiOnly)
         assertEquals(false, fakeScheduler.lastReplaceExisting)
 
@@ -522,7 +522,7 @@ class PinnedDownloadWorkerTest {
         assertEquals(true, fakeScheduler.lastWifiOnly)
         assertEquals(true, fakeScheduler.lastReplaceExisting)
 
-        downloadManager.pinChapter(chapterId = 952, seriesId = 95, volumeId = 950)
+        downloadManager.pinChapter(serverId = "default", chapterId = 952, seriesId = 95, volumeId = 950)
         assertEquals(true, fakeScheduler.lastWifiOnly)
         assertEquals(false, fakeScheduler.lastReplaceExisting)
     }
@@ -574,9 +574,9 @@ class PinnedDownloadWorkerTest {
     }
 
     private fun stubCbzDownload(chapterId: Int, cbzBytes: ByteArray, chunks: Int = 1) {
-        coEvery { remoteDataSource.downloadChapterArchive(chapterId, any(), any()) } coAnswers {
-            val onContentLength = secondArg<(Long?) -> Unit>()
-            val onChunk = thirdArg<suspend (ByteArray, Int) -> Unit>()
+        coEvery { remoteDataSource.downloadChapterArchive("default", chapterId, any(), any()) } coAnswers {
+            val onContentLength = arg<(Long?) -> Unit>(2)
+            val onChunk = arg<suspend (ByteArray, Int) -> Unit>(3)
             onContentLength(cbzBytes.size.toLong())
             val chunkSize = (cbzBytes.size / chunks).coerceAtLeast(1)
             var offset = 0

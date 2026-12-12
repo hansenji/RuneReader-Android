@@ -17,12 +17,14 @@ interface HomeShelfDao {
     @Query(
         """
         SELECT series.* FROM series
-        INNER JOIN home_shelf_series ON series.id = home_shelf_series.seriesId
+        INNER JOIN home_shelf_series
+          ON series.serverId = home_shelf_series.serverId AND series.id = home_shelf_series.seriesId
         WHERE home_shelf_series.shelfType = :shelfType
-        ORDER BY home_shelf_series.position ASC
+          AND (:serverId IS NULL OR home_shelf_series.serverId = :serverId)
+        ORDER BY home_shelf_series.position ASC, series.lastModifiedEpochMs DESC, series.serverId ASC, series.id ASC
         """,
     )
-    fun observeShelfSeries(shelfType: String): Flow<List<SeriesEntity>>
+    fun observeShelfSeries(shelfType: String, serverId: String? = null): Flow<List<SeriesEntity>>
 
     @Upsert
     suspend fun upsertShelfEntries(entries: List<HomeShelfSeriesEntity>)
@@ -30,55 +32,76 @@ interface HomeShelfDao {
     @Upsert
     suspend fun upsertShelfEntry(entry: HomeShelfSeriesEntity)
 
-    @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM home_shelf_series WHERE shelfType = :shelfType")
-    suspend fun nextShelfPosition(shelfType: String): Int
+    @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM home_shelf_series WHERE serverId = :serverId AND shelfType = :shelfType")
+    suspend fun nextShelfPosition(serverId: String, shelfType: String): Int
 
-    @Query("DELETE FROM home_shelf_series WHERE shelfType = :shelfType")
-    suspend fun deleteShelf(shelfType: String)
+    @Query("DELETE FROM home_shelf_series WHERE serverId = :serverId AND shelfType = :shelfType")
+    suspend fun deleteShelf(serverId: String, shelfType: String)
 
-    @Query("DELETE FROM home_shelf_series WHERE shelfType = :shelfType AND seriesId = :seriesId")
-    suspend fun deleteShelfEntry(shelfType: String, seriesId: Int)
+    @Query("DELETE FROM home_shelf_series WHERE serverId = :serverId AND shelfType = :shelfType AND seriesId = :seriesId")
+    suspend fun deleteShelfEntry(serverId: String, shelfType: String, seriesId: Int)
+
+    @Query("DELETE FROM home_shelf_series WHERE serverId = :serverId")
+    suspend fun deleteShelvesByServerId(serverId: String)
 
     @Query("DELETE FROM home_shelf_series")
     suspend fun deleteAllShelves()
 
     @Transaction
-    suspend fun replaceShelf(shelfType: String, entries: List<HomeShelfSeriesEntity>) {
-        deleteShelf(shelfType)
+    suspend fun replaceShelf(serverId: String, shelfType: String, entries: List<HomeShelfSeriesEntity>) {
+        deleteShelf(serverId, shelfType)
         if (entries.isNotEmpty()) {
             upsertShelfEntries(entries)
         }
     }
 
-    @Query("SELECT * FROM collections ORDER BY sortIndex ASC, id ASC")
-    fun observeCollections(): Flow<List<CollectionEntity>>
+    @Query(
+        """
+        SELECT * FROM collections
+        WHERE (:serverId IS NULL OR serverId = :serverId)
+        ORDER BY sortIndex ASC, serverId ASC, id ASC
+        """,
+    )
+    fun observeCollections(serverId: String? = null): Flow<List<CollectionEntity>>
 
     @Upsert
     suspend fun upsertCollections(collections: List<CollectionEntity>)
+
+    @Query("DELETE FROM collections WHERE serverId = :serverId")
+    suspend fun deleteCollectionsByServerId(serverId: String)
 
     @Query("DELETE FROM collections")
     suspend fun deleteAllCollections()
 
     @Transaction
-    suspend fun replaceCollections(collections: List<CollectionEntity>) {
-        deleteAllCollections()
+    suspend fun replaceCollections(serverId: String, collections: List<CollectionEntity>) {
+        deleteCollectionsByServerId(serverId)
         if (collections.isNotEmpty()) {
             upsertCollections(collections)
         }
     }
 
-    @Query("SELECT * FROM reading_lists ORDER BY sortIndex ASC, id ASC")
-    fun observeReadingLists(): Flow<List<ReadingListEntity>>
+    @Query(
+        """
+        SELECT * FROM reading_lists
+        WHERE (:serverId IS NULL OR serverId = :serverId)
+        ORDER BY sortIndex ASC, serverId ASC, id ASC
+        """,
+    )
+    fun observeReadingLists(serverId: String? = null): Flow<List<ReadingListEntity>>
 
     @Upsert
     suspend fun upsertReadingLists(readingLists: List<ReadingListEntity>)
+
+    @Query("DELETE FROM reading_lists WHERE serverId = :serverId")
+    suspend fun deleteReadingListsByServerId(serverId: String)
 
     @Query("DELETE FROM reading_lists")
     suspend fun deleteAllReadingLists()
 
     @Transaction
-    suspend fun replaceReadingLists(readingLists: List<ReadingListEntity>) {
-        deleteAllReadingLists()
+    suspend fun replaceReadingLists(serverId: String, readingLists: List<ReadingListEntity>) {
+        deleteReadingListsByServerId(serverId)
         if (readingLists.isNotEmpty()) {
             upsertReadingLists(readingLists)
         }
@@ -87,45 +110,52 @@ interface HomeShelfDao {
     @Query(
         """
         SELECT series.* FROM series
-        INNER JOIN collection_series ON series.id = collection_series.seriesId
-        WHERE collection_series.collectionId = :collectionId
+        INNER JOIN collection_series
+          ON series.serverId = collection_series.serverId AND series.id = collection_series.seriesId
+        WHERE collection_series.serverId = :serverId AND collection_series.collectionId = :collectionId
         ORDER BY collection_series.position ASC
         """,
     )
-    fun observeCollectionSeries(collectionId: Int): Flow<List<SeriesEntity>>
+    fun observeCollectionSeries(serverId: String, collectionId: Int): Flow<List<SeriesEntity>>
 
     @Upsert
     suspend fun upsertCollectionSeries(entries: List<CollectionSeriesEntity>)
 
-    @Query("DELETE FROM collection_series WHERE collectionId = :collectionId")
-    suspend fun deleteCollectionSeries(collectionId: Int)
+    @Query("DELETE FROM collection_series WHERE serverId = :serverId AND collectionId = :collectionId")
+    suspend fun deleteCollectionSeries(serverId: String, collectionId: Int)
+
+    @Query("DELETE FROM collection_series WHERE serverId = :serverId")
+    suspend fun deleteCollectionSeriesByServerId(serverId: String)
 
     @Query("DELETE FROM collection_series")
     suspend fun deleteAllCollectionSeries()
 
     @Transaction
-    suspend fun replaceCollectionSeries(collectionId: Int, entries: List<CollectionSeriesEntity>) {
-        deleteCollectionSeries(collectionId)
+    suspend fun replaceCollectionSeries(serverId: String, collectionId: Int, entries: List<CollectionSeriesEntity>) {
+        deleteCollectionSeries(serverId, collectionId)
         if (entries.isNotEmpty()) {
             upsertCollectionSeries(entries)
         }
     }
 
-    @Query("SELECT * FROM reading_list_items WHERE readingListId = :readingListId ORDER BY sortOrder ASC, id ASC")
-    fun observeReadingListItems(readingListId: Int): Flow<List<ReadingListItemEntity>>
+    @Query("SELECT * FROM reading_list_items WHERE serverId = :serverId AND readingListId = :readingListId ORDER BY sortOrder ASC, id ASC")
+    fun observeReadingListItems(serverId: String, readingListId: Int): Flow<List<ReadingListItemEntity>>
 
     @Upsert
     suspend fun upsertReadingListItems(items: List<ReadingListItemEntity>)
 
-    @Query("DELETE FROM reading_list_items WHERE readingListId = :readingListId")
-    suspend fun deleteReadingListItems(readingListId: Int)
+    @Query("DELETE FROM reading_list_items WHERE serverId = :serverId AND readingListId = :readingListId")
+    suspend fun deleteReadingListItems(serverId: String, readingListId: Int)
+
+    @Query("DELETE FROM reading_list_items WHERE serverId = :serverId")
+    suspend fun deleteReadingListItemsByServerId(serverId: String)
 
     @Query("DELETE FROM reading_list_items")
     suspend fun deleteAllReadingListItems()
 
     @Transaction
-    suspend fun replaceReadingListItems(readingListId: Int, items: List<ReadingListItemEntity>) {
-        deleteReadingListItems(readingListId)
+    suspend fun replaceReadingListItems(serverId: String, readingListId: Int, items: List<ReadingListItemEntity>) {
+        deleteReadingListItems(serverId, readingListId)
         if (items.isNotEmpty()) {
             upsertReadingListItems(items)
         }

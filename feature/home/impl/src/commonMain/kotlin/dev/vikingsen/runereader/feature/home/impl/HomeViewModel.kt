@@ -12,8 +12,11 @@ import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.LocalComicRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.domain.repository.SettingsRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -26,49 +29,63 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
     private val authRepository: AuthRepository,
     private val libraryRepository: LibraryRepository,
     private val localComicRepository: LocalComicRepository,
     private val offlineRepository: OfflineRepository,
     private val networkMonitor: NetworkMonitor,
+    private val settingsRepository: SettingsRepository? = null,
 ) : ViewModel() {
 
     private val syncState = MutableStateFlow(HomeSyncState())
-    private val quickLaunchingSeriesIdFlow = MutableStateFlow<Int?>(null)
+    private val quickLaunchingSeriesKeyFlow = MutableStateFlow<Pair<String, Int>?>(null)
+    private val localServerFilterFlow = MutableStateFlow<String?>(null)
     private var activeLoadJob: Job? = null
 
     private val _events = MutableSharedFlow<HomeEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<HomeEvent> = _events.asSharedFlow()
 
-    private val shelvesFlow: Flow<HomeShelvesSnapshot> = combine(
+    private val selectedServerFilterFlow: Flow<String?> = combine(
+        authRepository.authState,
+        settingsRepository?.observePreferences()?.map { it.homeServerFilterId } ?: localServerFilterFlow,
+    ) { authState, savedFilter ->
+        val profiles = (authState as? AuthState.Authenticated)?.profiles.orEmpty()
+        if (savedFilter != null && profiles.any { it.id == savedFilter }) savedFilter else null
+    }.distinctUntilChanged()
+
+    private val shelvesFlow: Flow<HomeShelvesSnapshot> = selectedServerFilterFlow.flatMapLatest { filterId ->
         combine(
-            libraryRepository.observeOnDeck(),
-            libraryRepository.observeRecentlyUpdated(),
-            libraryRepository.observeRecentlyAdded(),
-        ) { onDeck, recentlyUpdated, recentlyAdded ->
-            Triple(onDeck, recentlyUpdated, recentlyAdded)
-        },
-        combine(
-            libraryRepository.observeWantToRead(),
-            libraryRepository.observeReadingLists(),
-            libraryRepository.observeCollections(),
-        ) { wantToRead, readingLists, collections ->
-            Triple(wantToRead, readingLists, collections)
-        },
-    ) { (onDeck, recentlyUpdated, recentlyAdded), (wantToRead, readingLists, collections) ->
-        HomeShelvesSnapshot(
-            onDeck = onDeck,
-            recentlyUpdated = recentlyUpdated,
-            recentlyAdded = recentlyAdded,
-            wantToRead = wantToRead,
-            readingLists = readingLists,
-            collections = collections,
-        )
+            combine(
+                libraryRepository.observeOnDeck(filterId),
+                libraryRepository.observeRecentlyUpdated(filterId),
+                libraryRepository.observeRecentlyAdded(filterId),
+            ) { onDeck, recentlyUpdated, recentlyAdded ->
+                Triple(onDeck, recentlyUpdated, recentlyAdded)
+            },
+            combine(
+                libraryRepository.observeWantToRead(filterId),
+                libraryRepository.observeReadingLists(filterId),
+                libraryRepository.observeCollections(filterId),
+            ) { wantToRead, readingLists, collections ->
+                Triple(wantToRead, readingLists, collections)
+            },
+        ) { (onDeck, recentlyUpdated, recentlyAdded), (wantToRead, readingLists, collections) ->
+            HomeShelvesSnapshot(
+                onDeck = onDeck,
+                recentlyUpdated = recentlyUpdated,
+                recentlyAdded = recentlyAdded,
+                wantToRead = wantToRead,
+                readingLists = readingLists,
+                collections = collections,
+            )
+        }
     }
 
     val uiState: StateFlow<HomeUiState> = combine(
@@ -77,27 +94,30 @@ class HomeViewModel(
             networkMonitor.isOnline,
             localComicRepository.observeLocalComics(),
             offlineRepository.observePinnedChapters(),
-        ) { authState, isOnline, localComics, pinnedChapters ->
+            selectedServerFilterFlow,
+        ) { authState, isOnline, localComics, pinnedChapters, filterId ->
             HomeBaseState(
                 authState = authState,
                 isOnline = isOnline,
                 localComics = localComics,
-                downloadedSeriesIds = pinnedChapters
+                downloadedSeriesKeys = pinnedChapters
                     .asSequence()
                     .filter { it.status == DownloadStatus.DOWNLOADED }
-                    .map { it.seriesId }
+                    .map { it.serverId to it.seriesId }
                     .toSet(),
+                selectedServerFilterId = filterId,
             )
         },
         shelvesFlow,
         syncState,
-        quickLaunchingSeriesIdFlow,
-    ) { base, shelves, sync, launchingId ->
+        quickLaunchingSeriesKeyFlow,
+    ) { base, shelves, sync, launchingKey ->
         val visibleShelves = if (base.authState is AuthState.Authenticated) {
             shelves
         } else {
             HomeShelvesSnapshot()
         }
+        val profiles = (base.authState as? AuthState.Authenticated)?.profiles.orEmpty()
 
         HomeUiState(
             authState = base.authState,
@@ -105,6 +125,8 @@ class HomeViewModel(
             isLoading = sync.isLoading && !visibleShelves.hasAnyKavitaContent,
             isRefreshing = sync.isRefreshing,
             hasError = sync.hasError,
+            serverProfiles = profiles,
+            selectedServerFilterId = base.selectedServerFilterId,
             onDeck = visibleShelves.onDeck,
             recentlyUpdated = visibleShelves.recentlyUpdated,
             recentlyAdded = visibleShelves.recentlyAdded,
@@ -112,8 +134,8 @@ class HomeViewModel(
             readingLists = visibleShelves.readingLists,
             collections = visibleShelves.collections,
             localComics = base.localComics,
-            downloadedSeriesIds = base.downloadedSeriesIds,
-            quickLaunchingSeriesId = launchingId,
+            downloadedSeriesKeys = base.downloadedSeriesKeys,
+            quickLaunchingSeriesKey = launchingKey,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -132,7 +154,7 @@ class HomeViewModel(
                 .collectLatest { sessionKey ->
                     when (sessionKey) {
                         is SessionKey.Connected -> {
-                            launchLoad(isRefresh = false)
+                            launchLoad(isRefresh = false, serverIds = sessionKey.activeServerIds)
                         }
                         SessionKey.SessionExpired -> Unit
                         SessionKey.NonConnected -> {
@@ -151,34 +173,52 @@ class HomeViewModel(
                     val currentSync = syncState.value
                     if (isOnline &&
                         currentAuth is AuthState.Authenticated &&
-                        !currentAuth.sessionExpired &&
                         currentSync.hasError &&
                         !currentSync.isRefreshing
                     ) {
-                        launchLoad(isRefresh = false)
+                        val validIds = currentAuth.profiles
+                            .filterNot { currentAuth.isExpired(it.id) }
+                            .map { it.id }
+                        if (validIds.isNotEmpty()) {
+                            launchLoad(isRefresh = false, serverIds = validIds)
+                        }
                     }
                 }
         }
     }
 
-    fun refresh() {
-        val currentAuth = authRepository.authState.value
-        if (currentAuth !is AuthState.Authenticated || currentAuth.sessionExpired) {
-            return
+    fun selectServerFilter(serverId: String?) {
+        localServerFilterFlow.value = serverId
+        settingsRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.updatePreferences { it.copy(homeServerFilterId = serverId) }
+            }
         }
-        launchLoad(isRefresh = true)
     }
 
-    fun quickLaunchSeries(seriesId: Int) {
-        if (quickLaunchingSeriesIdFlow.value != null) return
+    fun refresh() {
+        val currentAuth = authRepository.authState.value
+        if (currentAuth !is AuthState.Authenticated) return
+        val filterId = uiState.value.selectedServerFilterId
+        val targetIds = currentAuth.profiles
+            .filter { filterId == null || it.id == filterId }
+            .filterNot { currentAuth.isExpired(it.id) }
+            .map { it.id }
+        if (targetIds.isEmpty()) return
+        launchLoad(isRefresh = true, serverIds = targetIds)
+    }
+
+    fun quickLaunchSeries(serverId: String, seriesId: Int) {
+        if (quickLaunchingSeriesKeyFlow.value != null) return
         viewModelScope.launch {
-            quickLaunchingSeriesIdFlow.value = seriesId
+            quickLaunchingSeriesKeyFlow.value = serverId to seriesId
             try {
-                libraryRepository.resolveQuickLaunchTarget(seriesId)
+                libraryRepository.resolveQuickLaunchTarget(serverId, seriesId)
                     .onSuccess { target ->
                         if (target != null) {
                             _events.emit(
                                 HomeEvent.OpenChapter(
+                                    serverId = target.serverId,
                                     chapterId = target.chapterId,
                                     seriesId = target.seriesId,
                                     volumeId = target.volumeId,
@@ -193,19 +233,20 @@ class HomeViewModel(
                         _events.emit(HomeEvent.QuickLaunchFailed)
                     }
             } finally {
-                quickLaunchingSeriesIdFlow.value = null
+                quickLaunchingSeriesKeyFlow.value = null
             }
         }
     }
 
-    private fun launchLoad(isRefresh: Boolean) {
+    private fun launchLoad(isRefresh: Boolean, serverIds: List<String>) {
         activeLoadJob?.cancel()
         activeLoadJob = viewModelScope.launch {
-            loadConnectedHome(isRefresh = isRefresh)
+            loadConnectedHome(isRefresh = isRefresh, serverIds = serverIds)
         }
     }
 
-    private suspend fun loadConnectedHome(isRefresh: Boolean) {
+    private suspend fun loadConnectedHome(isRefresh: Boolean, serverIds: List<String>) {
+        if (serverIds.isEmpty()) return
         syncState.value = HomeSyncState(
             isLoading = !isRefresh,
             isRefreshing = isRefresh,
@@ -213,35 +254,44 @@ class HomeViewModel(
         )
 
         coroutineScope {
-            val onDeckDeferred = async { libraryRepository.getOnDeck() }
-            val recentlyUpdatedDeferred = async { libraryRepository.getRecentlyUpdated() }
-            val recentlyAddedDeferred = async { libraryRepository.getRecentlyAdded() }
-            val wantToReadDeferred = async { libraryRepository.getWantToRead() }
-            val readingListsDeferred = async { libraryRepository.getReadingLists() }
-            val collectionsDeferred = async { libraryRepository.getCollections() }
+            val allResults = serverIds.map { serverId ->
+                async {
+                    val onDeckDeferred = async { libraryRepository.getOnDeck(serverId) }
+                    val recentlyUpdatedDeferred = async { libraryRepository.getRecentlyUpdated(serverId) }
+                    val recentlyAddedDeferred = async { libraryRepository.getRecentlyAdded(serverId) }
+                    val wantToReadDeferred = async { libraryRepository.getWantToRead(serverId) }
+                    val readingListsDeferred = async { libraryRepository.getReadingLists(serverId) }
+                    val collectionsDeferred = async { libraryRepository.getCollections(serverId) }
 
-            val results = listOf(
-                onDeckDeferred.await(),
-                recentlyUpdatedDeferred.await(),
-                recentlyAddedDeferred.await(),
-                wantToReadDeferred.await(),
-                readingListsDeferred.await(),
-                collectionsDeferred.await(),
-            )
+                    listOf(
+                        onDeckDeferred.await(),
+                        recentlyUpdatedDeferred.await(),
+                        recentlyAddedDeferred.await(),
+                        wantToReadDeferred.await(),
+                        readingListsDeferred.await(),
+                        collectionsDeferred.await(),
+                    )
+                }
+            }.awaitAll().flatten()
 
             syncState.value = HomeSyncState(
                 isLoading = false,
                 isRefreshing = false,
-                hasError = results.all { it.isFailure },
+                hasError = allResults.isNotEmpty() && allResults.all { it.isFailure },
             )
         }
     }
 
     private fun AuthState.toSessionKey(): SessionKey = when (this) {
-        is AuthState.Authenticated -> if (sessionExpired) {
-            SessionKey.SessionExpired
-        } else {
-            SessionKey.Connected(serverUrl = serverUrl, username = username)
+        is AuthState.Authenticated -> {
+            val connectedIds = profiles
+                .filterNot { isExpired(it.id) }
+                .map { it.id }
+            if (connectedIds.isEmpty()) {
+                SessionKey.SessionExpired
+            } else {
+                SessionKey.Connected(activeServerIds = connectedIds)
+            }
         }
         AuthState.Loading,
         AuthState.LocalOnly,
@@ -252,14 +302,15 @@ class HomeViewModel(
     private sealed interface SessionKey {
         data object NonConnected : SessionKey
         data object SessionExpired : SessionKey
-        data class Connected(val serverUrl: String, val username: String) : SessionKey
+        data class Connected(val activeServerIds: List<String>) : SessionKey
     }
 
     private data class HomeBaseState(
         val authState: AuthState,
         val isOnline: Boolean,
         val localComics: List<dev.vikingsen.runereader.core.model.LocalComic>,
-        val downloadedSeriesIds: Set<Int>,
+        val downloadedSeriesKeys: Set<Pair<String, Int>>,
+        val selectedServerFilterId: String?,
     )
 
     private data class HomeShelvesSnapshot(

@@ -8,12 +8,14 @@ import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.Series
+import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.domain.model.QuickLaunchTarget
 import dev.vikingsen.runereader.domain.network.NetworkMonitor
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.LocalComicRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.domain.repository.SettingsRepository
 import dev.vikingsen.runereader.feature.home.impl.di.featureHomeModule
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -62,13 +64,24 @@ class HomeViewModelTest {
     private val authRepository = mockk<AuthRepository>(relaxed = true) {
         every { authState } returns authStateFlow
     }
+    private val defaultProfile = ServerProfile(
+        id = "default",
+        name = "Home Kavita",
+        serverUrl = "https://kavita.example.com",
+        username = "reader",
+    )
+    private fun singleServerAuth() = AuthState.Authenticated(
+        profiles = listOf(defaultProfile),
+        activeServerId = "default",
+    )
+
     private val libraryRepository = mockk<LibraryRepository>(relaxed = true) {
-        every { observeOnDeck() } returns onDeckFlow
-        every { observeRecentlyUpdated() } returns recentlyUpdatedFlow
-        every { observeRecentlyAdded() } returns recentlyAddedFlow
-        every { observeWantToRead() } returns wantToReadFlow
-        every { observeReadingLists() } returns readingListsFlow
-        every { observeCollections() } returns collectionsFlow
+        every { observeOnDeck(any()) } returns onDeckFlow
+        every { observeRecentlyUpdated(any()) } returns recentlyUpdatedFlow
+        every { observeRecentlyAdded(any()) } returns recentlyAddedFlow
+        every { observeWantToRead(any()) } returns wantToReadFlow
+        every { observeReadingLists(any()) } returns readingListsFlow
+        every { observeCollections(any()) } returns collectionsFlow
     }
     private val localComicRepository = mockk<LocalComicRepository> {
         every { observeLocalComics() } returns localComicsFlow
@@ -98,31 +111,31 @@ class HomeViewModelTest {
         val updatedSeries = listOf(sampleSeries(id = 2, name = "Berserk"))
         val addedSeries = listOf(sampleSeries(id = 3, name = "Dune", format = ContentFormat.EPUB))
         val wantToReadSeries = listOf(sampleSeries(id = 4, name = "Monstress"))
-        val readingLists = listOf(ReadingList(id = 10, title = "Must Read", itemCount = 5, promoted = false))
-        val collections = listOf(Collection(id = 20, title = "Sci-Fi", seriesCount = 8, promoted = true))
+        val readingLists = listOf(ReadingList(serverId = "default", id = 10, title = "Must Read", itemCount = 5, promoted = false))
+        val collections = listOf(Collection(serverId = "default", id = 20, title = "Sci-Fi", seriesCount = 8, promoted = true))
         val localComics = listOf(sampleLocalComic(id = 100L, title = "Indie Issue 1"))
 
-        coEvery { libraryRepository.getOnDeck() } coAnswers {
+        coEvery { libraryRepository.getOnDeck("default") } coAnswers {
             onDeckFlow.value = onDeckSeries
             Result.success(onDeckSeries)
         }
-        coEvery { libraryRepository.getRecentlyUpdated() } coAnswers {
+        coEvery { libraryRepository.getRecentlyUpdated("default") } coAnswers {
             recentlyUpdatedFlow.value = updatedSeries
             Result.success(updatedSeries)
         }
-        coEvery { libraryRepository.getRecentlyAdded() } coAnswers {
+        coEvery { libraryRepository.getRecentlyAdded("default") } coAnswers {
             recentlyAddedFlow.value = addedSeries
             Result.success(addedSeries)
         }
-        coEvery { libraryRepository.getWantToRead() } coAnswers {
+        coEvery { libraryRepository.getWantToRead("default") } coAnswers {
             wantToReadFlow.value = wantToReadSeries
             Result.success(wantToReadSeries)
         }
-        coEvery { libraryRepository.getReadingLists() } coAnswers {
+        coEvery { libraryRepository.getReadingLists("default") } coAnswers {
             readingListsFlow.value = readingLists
             Result.success(readingLists)
         }
-        coEvery { libraryRepository.getCollections() } coAnswers {
+        coEvery { libraryRepository.getCollections("default") } coAnswers {
             collectionsFlow.value = collections
             Result.success(collections)
         }
@@ -130,6 +143,7 @@ class HomeViewModelTest {
         localComicsFlow.value = localComics
         pinnedChaptersFlow.value = listOf(
             PinnedChapterSummary(
+                serverId = "default",
                 chapterId = 50,
                 seriesId = 1,
                 volumeId = 10,
@@ -141,6 +155,7 @@ class HomeViewModelTest {
                 status = DownloadStatus.DOWNLOADED,
             ),
             PinnedChapterSummary(
+                serverId = "default",
                 chapterId = 51,
                 seriesId = 2,
                 volumeId = 11,
@@ -152,10 +167,7 @@ class HomeViewModelTest {
                 status = DownloadStatus.DOWNLOADING,
             ),
         )
-        authStateFlow.value = AuthState.Authenticated(
-            serverUrl = "https://kavita.example.com",
-            username = "reader",
-        )
+        authStateFlow.value = singleServerAuth()
 
         val viewModel = createViewModel()
         val collector = startCollecting(viewModel)
@@ -174,7 +186,7 @@ class HomeViewModelTest {
         assertEquals(readingLists, state.readingLists)
         assertEquals(collections, state.collections)
         assertEquals(localComics, state.localComics)
-        assertEquals(setOf(1), state.downloadedSeriesIds)
+        assertEquals(setOf("default" to 1), state.downloadedSeriesKeys)
 
         collector.cancel()
     }
@@ -206,12 +218,12 @@ class HomeViewModelTest {
         viewModel.refresh()
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { libraryRepository.getOnDeck(any()) }
-        coVerify(exactly = 0) { libraryRepository.getRecentlyUpdated() }
-        coVerify(exactly = 0) { libraryRepository.getRecentlyAdded(any()) }
-        coVerify(exactly = 0) { libraryRepository.getWantToRead() }
-        coVerify(exactly = 0) { libraryRepository.getReadingLists() }
-        coVerify(exactly = 0) { libraryRepository.getCollections() }
+        coVerify(exactly = 0) { libraryRepository.getOnDeck(any(), any()) }
+        coVerify(exactly = 0) { libraryRepository.getRecentlyUpdated(any()) }
+        coVerify(exactly = 0) { libraryRepository.getRecentlyAdded(any(), any()) }
+        coVerify(exactly = 0) { libraryRepository.getWantToRead(any()) }
+        coVerify(exactly = 0) { libraryRepository.getReadingLists(any()) }
+        coVerify(exactly = 0) { libraryRepository.getCollections(any()) }
 
         collector.cancel()
     }
@@ -219,17 +231,17 @@ class HomeViewModelTest {
     @Test
     fun `offline state updates banner flag and preserves cached sections on failed refresh`() = runTest(testDispatcher) {
         val initialOnDeck = listOf(sampleSeries(id = 1, name = "Saga"))
-        coEvery { libraryRepository.getOnDeck() } coAnswers {
+        coEvery { libraryRepository.getOnDeck("default") } coAnswers {
             onDeckFlow.value = initialOnDeck
             Result.success(initialOnDeck)
         }
-        coEvery { libraryRepository.getRecentlyUpdated() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getRecentlyAdded() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getWantToRead() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getReadingLists() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getCollections() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getRecentlyUpdated("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getRecentlyAdded("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getWantToRead("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getReadingLists("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getCollections("default") } returns Result.success(emptyList())
 
-        authStateFlow.value = AuthState.Authenticated("https://kavita.example.com", "reader")
+        authStateFlow.value = singleServerAuth()
 
         val viewModel = createViewModel()
         val collector = startCollecting(viewModel)
@@ -241,12 +253,12 @@ class HomeViewModelTest {
         // Go offline and attempt refresh -> all calls fail, cached On Deck remains
         isOnlineFlow.value = false
         val failure = Result.failure<Nothing>(IllegalStateException("Offline"))
-        coEvery { libraryRepository.getOnDeck() } returns failure
-        coEvery { libraryRepository.getRecentlyUpdated() } returns failure
-        coEvery { libraryRepository.getRecentlyAdded() } returns failure
-        coEvery { libraryRepository.getWantToRead() } returns failure
-        coEvery { libraryRepository.getReadingLists() } returns failure
-        coEvery { libraryRepository.getCollections() } returns failure
+        coEvery { libraryRepository.getOnDeck("default") } returns failure
+        coEvery { libraryRepository.getRecentlyUpdated("default") } returns failure
+        coEvery { libraryRepository.getRecentlyAdded("default") } returns failure
+        coEvery { libraryRepository.getWantToRead("default") } returns failure
+        coEvery { libraryRepository.getReadingLists("default") } returns failure
+        coEvery { libraryRepository.getCollections("default") } returns failure
 
         viewModel.refresh()
         advanceUntilIdle()
@@ -259,15 +271,15 @@ class HomeViewModelTest {
 
         // Coming back online automatically retries failed load
         val refreshedOnDeck = listOf(sampleSeries(id = 2, name = "Paper Girls"))
-        coEvery { libraryRepository.getOnDeck() } coAnswers {
+        coEvery { libraryRepository.getOnDeck("default") } coAnswers {
             onDeckFlow.value = refreshedOnDeck
             Result.success(refreshedOnDeck)
         }
-        coEvery { libraryRepository.getRecentlyUpdated() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getRecentlyAdded() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getWantToRead() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getReadingLists() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getCollections() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getRecentlyUpdated("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getRecentlyAdded("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getWantToRead("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getReadingLists("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getCollections("default") } returns Result.success(emptyList())
 
         isOnlineFlow.value = true
         advanceUntilIdle()
@@ -285,17 +297,17 @@ class HomeViewModelTest {
         val firstBatch = listOf(sampleSeries(id = 1, name = "First"))
         val secondBatch = listOf(sampleSeries(id = 2, name = "Second"))
 
-        coEvery { libraryRepository.getOnDeck() } coAnswers {
+        coEvery { libraryRepository.getOnDeck("default") } coAnswers {
             onDeckFlow.value = firstBatch
             Result.success(firstBatch)
         }
-        coEvery { libraryRepository.getRecentlyUpdated() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getRecentlyAdded() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getWantToRead() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getReadingLists() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getCollections() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getRecentlyUpdated("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getRecentlyAdded("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getWantToRead("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getReadingLists("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getCollections("default") } returns Result.success(emptyList())
 
-        authStateFlow.value = AuthState.Authenticated("https://kavita.example.com", "reader")
+        authStateFlow.value = singleServerAuth()
 
         val viewModel = createViewModel()
         val collector = startCollecting(viewModel)
@@ -304,7 +316,7 @@ class HomeViewModelTest {
         assertEquals(firstBatch, viewModel.uiState.value.onDeck)
 
         val gate = CompletableDeferred<List<Series>>()
-        coEvery { libraryRepository.getOnDeck() } coAnswers {
+        coEvery { libraryRepository.getOnDeck("default") } coAnswers {
             val result = gate.await()
             onDeckFlow.value = result
             Result.success(result)
@@ -321,24 +333,24 @@ class HomeViewModelTest {
         assertFalse(viewModel.uiState.value.isRefreshing)
         assertEquals(secondBatch, viewModel.uiState.value.onDeck)
 
-        coVerify(exactly = 2) { libraryRepository.getOnDeck(0) }
+        coVerify(exactly = 2) { libraryRepository.getOnDeck("default", 0) }
         collector.cancel()
     }
 
     @Test
     fun `switching from authenticated to local only clears kavita sections`() = runTest(testDispatcher) {
         val cachedOnDeck = listOf(sampleSeries(id = 1, name = "Saga"))
-        coEvery { libraryRepository.getOnDeck() } coAnswers {
+        coEvery { libraryRepository.getOnDeck("default") } coAnswers {
             onDeckFlow.value = cachedOnDeck
             Result.success(cachedOnDeck)
         }
-        coEvery { libraryRepository.getRecentlyUpdated() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getRecentlyAdded() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getWantToRead() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getReadingLists() } returns Result.success(emptyList())
-        coEvery { libraryRepository.getCollections() } returns Result.success(emptyList())
+        coEvery { libraryRepository.getRecentlyUpdated("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getRecentlyAdded("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getWantToRead("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getReadingLists("default") } returns Result.success(emptyList())
+        coEvery { libraryRepository.getCollections("default") } returns Result.success(emptyList())
 
-        authStateFlow.value = AuthState.Authenticated("https://kavita.example.com", "reader")
+        authStateFlow.value = singleServerAuth()
 
         val viewModel = createViewModel()
         val collector = startCollecting(viewModel)
@@ -358,20 +370,20 @@ class HomeViewModelTest {
     @Test
     fun `cold start offline immediately renders cached Room shelves`() = runTest(testDispatcher) {
         val cachedOnDeck = listOf(sampleSeries(id = 1, name = "Saga"))
-        val cachedCollections = listOf(Collection(id = 20, title = "Sci-Fi", seriesCount = 8, promoted = true))
+        val cachedCollections = listOf(Collection(serverId = "default", id = 20, title = "Sci-Fi", seriesCount = 8, promoted = true))
         onDeckFlow.value = cachedOnDeck
         collectionsFlow.value = cachedCollections
 
         val failure = Result.failure<Nothing>(IllegalStateException("Offline"))
-        coEvery { libraryRepository.getOnDeck() } returns failure
-        coEvery { libraryRepository.getRecentlyUpdated() } returns failure
-        coEvery { libraryRepository.getRecentlyAdded() } returns failure
-        coEvery { libraryRepository.getWantToRead() } returns failure
-        coEvery { libraryRepository.getReadingLists() } returns failure
-        coEvery { libraryRepository.getCollections() } returns failure
+        coEvery { libraryRepository.getOnDeck("default") } returns failure
+        coEvery { libraryRepository.getRecentlyUpdated("default") } returns failure
+        coEvery { libraryRepository.getRecentlyAdded("default") } returns failure
+        coEvery { libraryRepository.getWantToRead("default") } returns failure
+        coEvery { libraryRepository.getReadingLists("default") } returns failure
+        coEvery { libraryRepository.getCollections("default") } returns failure
 
         isOnlineFlow.value = false
-        authStateFlow.value = AuthState.Authenticated("https://kavita.example.com", "reader")
+        authStateFlow.value = singleServerAuth()
 
         val viewModel = createViewModel()
         val collector = startCollecting(viewModel)
@@ -389,12 +401,14 @@ class HomeViewModelTest {
 
     @Test
     fun `featureHomeModule provides HomeViewModel`() {
+        val settingsRepository = mockk<SettingsRepository>(relaxed = true)
         val depsModule = module {
             single { authRepository }
             single { libraryRepository }
             single { localComicRepository }
             single { offlineRepository }
             single { networkMonitor }
+            single { settingsRepository }
         }
         val koin = startKoin {
             modules(depsModule, featureHomeModule)
@@ -406,8 +420,9 @@ class HomeViewModelTest {
 
     @Test
     fun `quickLaunchSeries resolves primary chapter and emits OpenChapter`() = runTest(testDispatcher) {
-        coEvery { libraryRepository.resolveQuickLaunchTarget(42) } returns Result.success(
+        coEvery { libraryRepository.resolveQuickLaunchTarget("default", 42) } returns Result.success(
             QuickLaunchTarget(
+                serverId = "default",
                 chapterId = 105,
                 seriesId = 42,
                 volumeId = 10,
@@ -423,12 +438,13 @@ class HomeViewModelTest {
         startCollecting(viewModel)
         advanceUntilIdle()
 
-        viewModel.quickLaunchSeries(42)
+        viewModel.quickLaunchSeries("default", 42)
         advanceUntilIdle()
 
         assertEquals(
             listOf(
                 HomeEvent.OpenChapter(
+                    serverId = "default",
                     chapterId = 105,
                     seriesId = 42,
                     volumeId = 10,
@@ -437,13 +453,13 @@ class HomeViewModelTest {
             ),
             events,
         )
-        assertEquals(null, viewModel.uiState.value.quickLaunchingSeriesId)
+        assertEquals(null, viewModel.uiState.value.quickLaunchingSeriesKey)
         eventJob.cancel()
     }
 
     @Test
     fun `quickLaunchSeries emits QuickLaunchFailed when detail load fails`() = runTest(testDispatcher) {
-        coEvery { libraryRepository.resolveQuickLaunchTarget(42) } returns Result.failure(RuntimeException("offline"))
+        coEvery { libraryRepository.resolveQuickLaunchTarget("default", 42) } returns Result.failure(RuntimeException("offline"))
 
         val viewModel = createViewModel()
         val events = mutableListOf<HomeEvent>()
@@ -453,11 +469,11 @@ class HomeViewModelTest {
         startCollecting(viewModel)
         advanceUntilIdle()
 
-        viewModel.quickLaunchSeries(42)
+        viewModel.quickLaunchSeries("default", 42)
         advanceUntilIdle()
 
         assertEquals(listOf(HomeEvent.QuickLaunchFailed), events)
-        assertEquals(null, viewModel.uiState.value.quickLaunchingSeriesId)
+        assertEquals(null, viewModel.uiState.value.quickLaunchingSeriesKey)
         eventJob.cancel()
     }
 
@@ -478,7 +494,9 @@ class HomeViewModelTest {
         id: Int,
         name: String,
         format: ContentFormat = ContentFormat.ARCHIVE,
+        serverId: String = "default",
     ) = Series(
+        serverId = serverId,
         id = id,
         libraryId = 1,
         libraryName = "Comics",

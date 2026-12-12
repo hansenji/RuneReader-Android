@@ -15,6 +15,7 @@ import dev.vikingsen.runereader.core.database.dao.SeriesDao
 import dev.vikingsen.runereader.core.database.dao.SeriesReaderOverrideDao
 import dev.vikingsen.runereader.core.epub.EpubDocumentParser
 import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import dev.vikingsen.runereader.core.model.LibraryType
 import dev.vikingsen.runereader.core.model.PageDimension
 import dev.vikingsen.runereader.core.model.PageSource
@@ -61,9 +62,9 @@ class ReaderRepositoryImpl(
     private val archiveExtractor: ArchivePageExtractor,
     private val progressSyncEngine: ProgressSyncEngine,
     private val pdfPageRenderer: PdfPageRenderer? = null,
-    private val ensureKavitaPdfCached: (suspend (chapterId: Int, seriesId: Int, volumeId: Int) -> String?)? = null,
+    private val ensureKavitaPdfCached: (suspend (serverId: String, chapterId: Int, seriesId: Int, volumeId: Int) -> String?)? = null,
     private val epubParser: EpubDocumentParser? = null,
-    private val ensureKavitaEpubCached: (suspend (chapterId: Int, seriesId: Int, volumeId: Int) -> String?)? = null,
+    private val ensureKavitaEpubCached: (suspend (serverId: String, chapterId: Int, seriesId: Int, volumeId: Int) -> String?)? = null,
     private val detectReadingDirectionUseCase: DetectReadingDirectionUseCase = DetectReadingDirectionUseCase(),
     private val json: Json = createKavitaJson(),
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
@@ -73,22 +74,22 @@ class ReaderRepositoryImpl(
 
     private val cacheMutex = Mutex()
     private val localEntriesCache = mutableMapOf<Long, List<ArchivePageEntry>>()
-    private val chapterArchiveEntriesCache = mutableMapOf<Int, Pair<String, List<ArchivePageEntry>>>()
+    private val chapterArchiveEntriesCache = mutableMapOf<Pair<String, Int>, Pair<String, List<ArchivePageEntry>>>()
 
     override suspend fun loadKavitaChapter(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
         libraryId: Int,
     ): Result<ReaderChapterInfo> = withContext(Dispatchers.IO) {
         try {
-            // Fast path: if this Kavita EPUB is already cached/pinned locally on disk,
-            // open it immediately without blocking on Kavita's slow chapter-info/dimensions call.
-            val localCachedEpub = offlineCacheDao.getChapterArchive(chapterId)
+            val localCachedEpub = offlineCacheDao.getChapterArchive(serverId, chapterId)
                 ?.filePath
                 ?.takeIf { it.endsWith(".epub", ignoreCase = true) && fileSystem.exists(it.toPath()) }
             if (localCachedEpub != null) {
                 val fastInfo = loadOfflineChapterInfo(
+                    serverId = serverId,
                     chapterId = chapterId,
                     seriesId = seriesId,
                     volumeId = volumeId,
@@ -98,6 +99,7 @@ class ReaderRepositoryImpl(
                     withTimeoutOrNull(CACHED_EPUB_PROGRESS_SYNC_TIMEOUT_MS) {
                         runCatching {
                             progressSyncEngine.resolveProgressOnChapterOpen(
+                                serverId = serverId,
                                 chapterId = fastInfo.chapterId,
                                 seriesId = fastInfo.seriesId,
                                 volumeId = fastInfo.volumeId,
@@ -111,12 +113,13 @@ class ReaderRepositoryImpl(
             }
 
             val knownEpubSeries = seriesId > 0 &&
-                seriesDao.getById(seriesId)?.formatValue == ContentFormat.EPUB.kavitaValue
+                seriesDao.getById(serverId, seriesId)?.formatValue == ContentFormat.EPUB.kavitaValue
             val hasFullRouteIds = seriesId > 0 && volumeId > 0 && libraryId > 0
             val (remoteResult, preloadedNext, preloadedPrev, preloadedProfile) = coroutineScope {
                 val chapterDeferred = async {
                     runCatching {
                         remoteDataSource.getChapterInfo(
+                            serverId = serverId,
                             chapterId = chapterId,
                             includeDimensions = !knownEpubSeries,
                         )
@@ -126,6 +129,7 @@ class ReaderRepositoryImpl(
                     async {
                         runCatching {
                             remoteDataSource.getNextChapter(
+                                serverId = serverId,
                                 seriesId = seriesId,
                                 volumeId = volumeId,
                                 currentChapterId = chapterId,
@@ -139,6 +143,7 @@ class ReaderRepositoryImpl(
                     async {
                         runCatching {
                             remoteDataSource.getPrevChapter(
+                                serverId = serverId,
                                 seriesId = seriesId,
                                 volumeId = volumeId,
                                 currentChapterId = chapterId,
@@ -152,6 +157,7 @@ class ReaderRepositoryImpl(
                     async {
                         runCatching {
                             remoteDataSource.getReadingProfile(
+                                serverId = serverId,
                                 libraryId = libraryId,
                                 seriesId = seriesId,
                             )
@@ -163,8 +169,9 @@ class ReaderRepositoryImpl(
                 val progressDeferred = if (hasFullRouteIds) {
                     async {
                         runCatching {
-                            val cachedPages = chapterDao.getById(chapterId)?.pages ?: 0
+                            val cachedPages = chapterDao.getById(serverId, chapterId)?.pages ?: 0
                             progressSyncEngine.resolveProgressOnChapterOpen(
+                                serverId = serverId,
                                 chapterId = chapterId,
                                 seriesId = seriesId,
                                 volumeId = volumeId,
@@ -207,6 +214,7 @@ class ReaderRepositoryImpl(
                         val nextDeferred = async {
                             runCatching {
                                 remoteDataSource.getNextChapter(
+                                    serverId = serverId,
                                     seriesId = resolvedSeriesId,
                                     volumeId = resolvedVolumeId,
                                     currentChapterId = chapterId,
@@ -216,6 +224,7 @@ class ReaderRepositoryImpl(
                         val prevDeferred = async {
                             runCatching {
                                 remoteDataSource.getPrevChapter(
+                                    serverId = serverId,
                                     seriesId = resolvedSeriesId,
                                     volumeId = resolvedVolumeId,
                                     currentChapterId = chapterId,
@@ -225,6 +234,7 @@ class ReaderRepositoryImpl(
                         val profileDeferred = async {
                             runCatching {
                                 remoteDataSource.getReadingProfile(
+                                    serverId = serverId,
                                     libraryId = resolvedLibraryId,
                                     seriesId = resolvedSeriesId,
                                 )
@@ -232,6 +242,7 @@ class ReaderRepositoryImpl(
                         }
                         val progressDeferred = async {
                             progressSyncEngine.resolveProgressOnChapterOpen(
+                                serverId = serverId,
                                 chapterId = chapterId,
                                 seriesId = resolvedSeriesId,
                                 volumeId = resolvedVolumeId,
@@ -245,7 +256,7 @@ class ReaderRepositoryImpl(
                 }
 
                 val dtoFormat = ContentFormat.fromKavitaInt(dto.seriesFormat)
-                var cachedArchivePath = offlineCacheDao.getChapterArchive(chapterId)
+                var cachedArchivePath = offlineCacheDao.getChapterArchive(serverId, chapterId)
                     ?.filePath
                     ?.takeIf { fileSystem.exists(it.toPath()) }
 
@@ -253,10 +264,11 @@ class ReaderRepositoryImpl(
                     (cachedArchivePath == null || pdfPageRenderer?.isPdf(cachedArchivePath) != true)
                 ) {
                     cachedArchivePath = ensureKavitaPdfCached?.invoke(
+                        serverId,
                         chapterId,
                         resolvedSeriesId,
                         resolvedVolumeId,
-                    ) ?: offlineCacheDao.getChapterArchive(chapterId)
+                    ) ?: offlineCacheDao.getChapterArchive(serverId, chapterId)
                         ?.filePath
                         ?.takeIf { fileSystem.exists(it.toPath()) }
                     if (cachedArchivePath == null) {
@@ -270,10 +282,11 @@ class ReaderRepositoryImpl(
                     (cachedArchivePath == null || !cachedArchivePath.endsWith(".epub", ignoreCase = true))
                 ) {
                     cachedArchivePath = ensureKavitaEpubCached?.invoke(
+                        serverId,
                         chapterId,
                         resolvedSeriesId,
                         resolvedVolumeId,
-                    ) ?: offlineCacheDao.getChapterArchive(chapterId)
+                    ) ?: offlineCacheDao.getChapterArchive(serverId, chapterId)
                         ?.filePath
                         ?.takeIf { fileSystem.exists(it.toPath()) }
                     if (cachedArchivePath == null) {
@@ -290,7 +303,7 @@ class ReaderRepositoryImpl(
                 } else {
                     null
                 }
-                val cachedSeries = seriesDao.getById(resolvedSeriesId)
+                val cachedSeries = seriesDao.getById(serverId, resolvedSeriesId)
 
                 val detectedReaderMode = detectReadingDirection(
                     readingProfile = readingProfile,
@@ -301,6 +314,7 @@ class ReaderRepositoryImpl(
                 )
 
                 val baseInfo = dto.toDomain(
+                    serverId = serverId,
                     chapterId = chapterId,
                     fallbackSeriesId = resolvedSeriesId,
                     fallbackVolumeId = resolvedVolumeId,
@@ -347,6 +361,7 @@ class ReaderRepositoryImpl(
                 }
             } else {
                 val offlineInfo = loadOfflineChapterInfo(
+                    serverId = serverId,
                     chapterId = chapterId,
                     seriesId = seriesId,
                     volumeId = volumeId,
@@ -356,6 +371,7 @@ class ReaderRepositoryImpl(
                         ?: IllegalStateException("Unable to load chapter $chapterId"),
                 )
                 progressSyncEngine.resolveProgressOnChapterOpen(
+                    serverId = serverId,
                     chapterId = offlineInfo.chapterId,
                     seriesId = offlineInfo.seriesId,
                     volumeId = offlineInfo.volumeId,
@@ -522,40 +538,41 @@ class ReaderRepositoryImpl(
             )
         }
 
-        val cachedArchive = offlineCacheDao.getChapterArchive(chapterInfo.chapterId)
+        val serverId = chapterInfo.serverId
+        val cachedArchive = offlineCacheDao.getChapterArchive(serverId, chapterInfo.chapterId)
         if (cachedArchive != null && fileSystem.exists(cachedArchive.filePath.toPath())) {
             val isCachedPdf = chapterInfo.format == ContentFormat.PDF ||
                 pdfPageRenderer?.isPdf(cachedArchive.filePath) == true
             if (isCachedPdf) {
                 if (!cachedArchive.isPinned) {
-                    offlineCacheDao.touchChapterArchive(chapterInfo.chapterId, clock())
+                    offlineCacheDao.touchChapterArchive(serverId, chapterInfo.chapterId, clock())
                 }
                 return@withContext PageSource.PdfPage(
                     pageNumber = pageIndex,
-                    documentId = -chapterInfo.chapterId.toLong(),
+                    documentId = -((serverId.hashCode().toLong() shl 32) or (chapterInfo.chapterId.toLong() and 0xFFFFFFFFL)),
                     uri = cachedArchive.filePath,
                 )
             }
-            val entries = getChapterArchiveEntries(chapterInfo.chapterId, cachedArchive.filePath)
+            val entries = getChapterArchiveEntries(serverId, chapterInfo.chapterId, cachedArchive.filePath)
             val entry = entries?.getOrNull(pageIndex)
                 ?: entries?.firstOrNull { it.index == pageIndex }
             if (entry != null) {
                 if (!cachedArchive.isPinned) {
-                    offlineCacheDao.touchChapterArchive(chapterInfo.chapterId, clock())
+                    offlineCacheDao.touchChapterArchive(serverId, chapterInfo.chapterId, clock())
                 }
                 return@withContext PageSource.LocalCbzArchive(
                     pageNumber = pageIndex,
-                    localComicId = -chapterInfo.chapterId.toLong(),
+                    localComicId = -((serverId.hashCode().toLong() shl 32) or (chapterInfo.chapterId.toLong() and 0xFFFFFFFFL)),
                     uri = cachedArchive.filePath,
                     entryName = entry.entryName,
                 )
             }
         }
 
-        val cached = offlineCacheDao.getPage(chapterInfo.chapterId, pageIndex)
+        val cached = offlineCacheDao.getPage(serverId, chapterInfo.chapterId, pageIndex)
         if (cached != null && fileSystem.exists(cached.filePath.toPath())) {
             if (!cached.isPinned) {
-                offlineCacheDao.touchPage(chapterInfo.chapterId, pageIndex, clock())
+                offlineCacheDao.touchPage(serverId, chapterInfo.chapterId, pageIndex, clock())
             }
             return@withContext PageSource.LocalFile(
                 pageNumber = pageIndex,
@@ -566,14 +583,19 @@ class ReaderRepositoryImpl(
         PageSource.KavitaStream(
             pageNumber = pageIndex,
             chapterId = chapterInfo.chapterId,
+            serverId = serverId,
         )
     }
 
     override fun observeProgress(
+        serverId: String?,
         chapterId: Int?,
         localComicId: Long?,
     ): Flow<ReadingProgress?> = when {
-        chapterId != null -> readingProgressDao.observeByChapterId(chapterId).map { it?.toDomain() }
+        chapterId != null -> readingProgressDao.observeByChapterId(
+            serverId = serverId ?: DEFAULT_LEGACY_SERVER_ID,
+            chapterId = chapterId,
+        ).map { it?.toDomain() }
         localComicId != null -> readingProgressDao.observeByLocalComicId(localComicId).map { it?.toDomain() }
         else -> emptyFlow()
     }
@@ -585,15 +607,19 @@ class ReaderRepositoryImpl(
         progressSyncEngine.saveProgress(progress, immediate = immediate)
     }
 
-    override suspend fun flushDirtyProgress(): Result<Int> =
-        progressSyncEngine.flushDirtyProgress()
+    override suspend fun flushDirtyProgress(serverId: String?): Result<Int> =
+        progressSyncEngine.flushDirtyProgress(serverId)
 
     override suspend fun getSeriesReaderOverride(
+        serverId: String?,
         seriesId: Int?,
         localComicId: Long?,
     ): SeriesReaderOverride? = withContext(Dispatchers.IO) {
         val entity = when {
-            seriesId != null && seriesId > 0 -> seriesReaderOverrideDao.getBySeriesId(seriesId)
+            seriesId != null && seriesId > 0 -> seriesReaderOverrideDao.getBySeriesId(
+                serverId = serverId ?: DEFAULT_LEGACY_SERVER_ID,
+                seriesId = seriesId,
+            )
             localComicId != null -> seriesReaderOverrideDao.getByLocalComicId(localComicId)
             else -> null
         }
@@ -604,6 +630,7 @@ class ReaderRepositoryImpl(
         withContext(Dispatchers.IO) {
             if (!override.hasAnyOverride) {
                 clearSeriesReaderOverride(
+                    serverId = override.serverId,
                     seriesId = override.seriesId,
                     localComicId = override.localComicId,
                 )
@@ -615,28 +642,33 @@ class ReaderRepositoryImpl(
     }
 
     override suspend fun clearSeriesReaderOverride(
+        serverId: String?,
         seriesId: Int?,
         localComicId: Long?,
     ) {
         withContext(Dispatchers.IO) {
             when {
-                seriesId != null && seriesId > 0 -> seriesReaderOverrideDao.deleteBySeriesId(seriesId)
+                seriesId != null && seriesId > 0 -> seriesReaderOverrideDao.deleteBySeriesId(
+                    serverId = serverId ?: DEFAULT_LEGACY_SERVER_ID,
+                    seriesId = seriesId,
+                )
                 localComicId != null -> seriesReaderOverrideDao.deleteByLocalComicId(localComicId)
             }
         }
     }
 
     private suspend fun loadOfflineChapterInfo(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
         libraryId: Int,
     ): ReaderChapterInfo? {
-        val cachedChapter = chapterDao.getById(chapterId)
-        val cachedDownload = offlineCacheDao.getChapterDownload(chapterId)
-        val cachedArchive = offlineCacheDao.getChapterArchive(chapterId)
+        val cachedChapter = chapterDao.getById(serverId, chapterId)
+        val cachedDownload = offlineCacheDao.getChapterDownload(serverId, chapterId)
+        val cachedArchive = offlineCacheDao.getChapterArchive(serverId, chapterId)
             ?.takeIf { fileSystem.exists(it.filePath.toPath()) }
-        val cachedPages = offlineCacheDao.getPagesForChapter(chapterId)
+        val cachedPages = offlineCacheDao.getPagesForChapter(serverId, chapterId)
             .filter { fileSystem.exists(it.filePath.toPath()) }
 
         val isCachedPdf = cachedArchive != null && pdfPageRenderer?.isPdf(cachedArchive.filePath) == true
@@ -654,7 +686,7 @@ class ReaderRepositoryImpl(
             null
         }
         val archiveEntries = if (!isCachedPdf && !isCachedEpub) {
-            cachedArchive?.let { getChapterArchiveEntries(chapterId, it.filePath) }
+            cachedArchive?.let { getChapterArchiveEntries(serverId, chapterId, it.filePath) }
         } else {
             null
         }
@@ -677,9 +709,9 @@ class ReaderRepositoryImpl(
             ?: cachedArchive?.volumeId?.takeIf { it > 0 }
             ?: cachedDownload?.volumeId?.takeIf { it > 0 }
             ?: volumeId
-        val cachedSeries = seriesDao.getById(resolvedSeriesId)
+        val cachedSeries = seriesDao.getById(serverId, resolvedSeriesId)
 
-        val seriesChapters = chapterDao.getBySeriesId(resolvedSeriesId)
+        val seriesChapters = chapterDao.getBySeriesId(serverId, resolvedSeriesId)
         val idx = seriesChapters.indexOfFirst { it.id == chapterId }
         val prevId = if (idx > 0) seriesChapters[idx - 1].id else null
         val nextId = if (idx >= 0 && idx + 1 < seriesChapters.size) seriesChapters[idx + 1].id else null
@@ -729,7 +761,7 @@ class ReaderRepositoryImpl(
         } else {
             null
         }
-        val libraryType = libraryDao.getById(resolvedLibraryId)?.typeValue?.let { LibraryType.fromKavitaInt(it) }
+        val libraryType = libraryDao.getById(serverId, resolvedLibraryId)?.typeValue?.let { LibraryType.fromKavitaInt(it) }
         val detectedReaderMode = detectReadingDirection(
             comicInfo = comicInfo,
             seriesGenresJson = cachedSeries?.genresJson,
@@ -757,6 +789,7 @@ class ReaderRepositoryImpl(
             isLocal = false,
             localUri = if (isCachedEpub) cachedArchive.filePath else null,
             detectedReaderMode = detectedReaderMode,
+            serverId = serverId,
         )
     }
 
@@ -790,15 +823,17 @@ class ReaderRepositoryImpl(
     }
 
     private suspend fun getChapterArchiveEntries(
+        serverId: String,
         chapterId: Int,
         filePath: String,
     ): List<ArchivePageEntry>? {
-        val cached = cacheMutex.withLock { chapterArchiveEntriesCache[chapterId] }
+        val key = serverId to chapterId
+        val cached = cacheMutex.withLock { chapterArchiveEntriesCache[key] }
         if (cached != null && cached.first == filePath) {
             return cached.second
         }
         val listed = archiveExtractor.listPages(filePath).getOrNull() ?: return null
-        cacheMutex.withLock { chapterArchiveEntriesCache[chapterId] = filePath to listed }
+        cacheMutex.withLock { chapterArchiveEntriesCache[key] = filePath to listed }
         return listed
     }
 

@@ -104,6 +104,7 @@ internal fun ReaderRouteScreen(
                         libraryId = effect.libraryId,
                         startPosition = effect.startPosition,
                         showTransitionBanner = effect.showTransitionBanner,
+                        serverId = effect.serverId,
                     ),
                 )
             }

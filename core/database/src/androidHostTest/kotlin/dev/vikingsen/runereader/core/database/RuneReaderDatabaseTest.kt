@@ -14,6 +14,7 @@ import dev.vikingsen.runereader.core.database.entity.SeriesEntity
 import dev.vikingsen.runereader.core.database.entity.SeriesReaderOverrideEntity
 import dev.vikingsen.runereader.core.database.entity.VolumeEntity
 import dev.vikingsen.runereader.core.database.di.coreDatabaseModule
+import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.ReadStatusFilter
 import dev.vikingsen.runereader.core.model.SeriesSortField
@@ -57,21 +58,21 @@ class RuneReaderDatabaseTest {
     fun `library volume and chapter CRUD operations`() = runTest {
         val library = LibraryEntity(id = 1, name = "Manga", typeValue = 0)
         db.libraryDao().upsert(library)
-        assertEquals(listOf(library), db.libraryDao().observeAll().first())
+        assertEquals(listOf(library), db.libraryDao().observeAll(DEFAULT_LEGACY_SERVER_ID).first())
 
         val series = sampleSeries(id = 10, libraryId = 1, name = "Berserk")
         db.seriesDao().upsert(series)
-        assertEquals(series, db.seriesDao().getById(10))
+        assertEquals(series, db.seriesDao().getById(DEFAULT_LEGACY_SERVER_ID, 10))
 
         val volume = sampleVolume(id = 100, seriesId = 10, number = 1)
         db.volumeDao().upsert(volume)
-        assertEquals(listOf(volume), db.volumeDao().getBySeriesId(10))
+        assertEquals(listOf(volume), db.volumeDao().getBySeriesId(DEFAULT_LEGACY_SERVER_ID, 10))
 
         val chapter = sampleChapter(id = 1000, volumeId = 100, seriesId = 10)
         db.chapterDao().upsert(chapter)
-        assertEquals(chapter, db.chapterDao().getById(1000))
-        assertEquals(listOf(chapter), db.chapterDao().getByVolumeId(100))
-        assertEquals(listOf(chapter), db.chapterDao().getBySeriesId(10))
+        assertEquals(chapter, db.chapterDao().getById(DEFAULT_LEGACY_SERVER_ID, 1000))
+        assertEquals(listOf(chapter), db.chapterDao().getByVolumeId(DEFAULT_LEGACY_SERVER_ID, 100))
+        assertEquals(listOf(chapter), db.chapterDao().getBySeriesId(DEFAULT_LEGACY_SERVER_ID, 10))
     }
 
     @Test
@@ -82,18 +83,18 @@ class RuneReaderDatabaseTest {
 
         db.seriesDao().upsert(initialSeries)
         db.volumeDao().upsertAll(listOf(volume1, volume2))
-        assertEquals(2, db.volumeDao().getBySeriesId(10).size)
+        assertEquals(2, db.volumeDao().getBySeriesId(DEFAULT_LEGACY_SERVER_ID, 10).size)
 
         // Upsert updated SeriesEntity with the same PK
         val updatedSeries = initialSeries.copy(pagesRead = 42, isWantToRead = true)
         db.seriesDao().upsert(updatedSeries)
 
-        val fetchedSeries = db.seriesDao().getById(10)
+        val fetchedSeries = db.seriesDao().getById(DEFAULT_LEGACY_SERVER_ID, 10)
         assertEquals(42, fetchedSeries?.pagesRead)
         assertEquals(true, fetchedSeries?.isWantToRead)
 
         // Child volumes MUST still be intact
-        val survivingVolumes = db.volumeDao().getBySeriesId(10)
+        val survivingVolumes = db.volumeDao().getBySeriesId(DEFAULT_LEGACY_SERVER_ID, 10)
         assertEquals(listOf(volume1, volume2), survivingVolumes)
     }
 
@@ -276,7 +277,8 @@ class RuneReaderDatabaseTest {
     fun `readingProgress dirty queue and clean transitions`() = runTest {
         val dao = db.readingProgressDao()
         val dirty1 = ReadingProgressEntity(
-            id = ReadingProgressEntity.kavitaKey(101),
+            id = ReadingProgressEntity.kavitaKey(DEFAULT_LEGACY_SERVER_ID, 101),
+            serverId = DEFAULT_LEGACY_SERVER_ID,
             chapterId = 101,
             seriesId = 10,
             volumeId = 1,
@@ -287,7 +289,8 @@ class RuneReaderDatabaseTest {
             isDirty = true,
         )
         val dirty2 = ReadingProgressEntity(
-            id = ReadingProgressEntity.kavitaKey(102),
+            id = ReadingProgressEntity.kavitaKey(DEFAULT_LEGACY_SERVER_ID, 102),
+            serverId = DEFAULT_LEGACY_SERVER_ID,
             chapterId = 102,
             seriesId = 10,
             volumeId = 1,
@@ -298,7 +301,8 @@ class RuneReaderDatabaseTest {
             isDirty = true,
         )
         val clean = ReadingProgressEntity(
-            id = ReadingProgressEntity.kavitaKey(103),
+            id = ReadingProgressEntity.kavitaKey(DEFAULT_LEGACY_SERVER_ID, 103),
+            serverId = DEFAULT_LEGACY_SERVER_ID,
             chapterId = 103,
             seriesId = 10,
             volumeId = 1,
@@ -318,7 +322,7 @@ class RuneReaderDatabaseTest {
         dao.markClean(dirty2.id)
         val remainingDirty = dao.getDirtyProgress()
         assertEquals(listOf(101), remainingDirty.map { it.chapterId })
-        assertEquals(false, dao.getByChapterId(102)?.isDirty)
+        assertEquals(false, dao.getByChapterId(DEFAULT_LEGACY_SERVER_ID, 102)?.isDirty)
     }
 
     @Test
@@ -383,13 +387,13 @@ class RuneReaderDatabaseTest {
         dao.deleteUnpinned()
         assertEquals(0L, dao.sumUnpinnedCacheBytes())
         assertEquals(5_000L, dao.sumPinnedBytes())
-        assertNotNull(dao.getPage(chapterId = 1, pageNumber = 0))
-        assertNull(dao.getPage(chapterId = 2, pageNumber = 0))
+        assertNotNull(dao.getPage(DEFAULT_LEGACY_SERVER_ID, chapterId = 1, pageNumber = 0))
+        assertNull(dao.getPage(DEFAULT_LEGACY_SERVER_ID, chapterId = 2, pageNumber = 0))
 
         // Promote unpinned chapter to pinned
         dao.upsertPage(unpinnedNewest)
         assertEquals(3_000L, dao.sumUnpinnedCacheBytes())
-        dao.promoteChapterToPinned(chapterId = 3)
+        dao.promoteChapterToPinned(DEFAULT_LEGACY_SERVER_ID, chapterId = 3)
         assertEquals(0L, dao.sumUnpinnedCacheBytes())
         assertEquals(8_000L, dao.sumPinnedBytes())
     }
@@ -427,7 +431,8 @@ class RuneReaderDatabaseTest {
         )
         db.readingProgressDao().upsert(
             ReadingProgressEntity(
-                id = ReadingProgressEntity.kavitaKey(1000),
+                id = ReadingProgressEntity.kavitaKey(DEFAULT_LEGACY_SERVER_ID, 1000),
+                serverId = DEFAULT_LEGACY_SERVER_ID,
                 chapterId = 1000,
                 seriesId = 10,
                 volumeId = 100,
@@ -440,7 +445,8 @@ class RuneReaderDatabaseTest {
         )
         db.seriesReaderOverrideDao().upsert(
             SeriesReaderOverrideEntity(
-                id = SeriesReaderOverrideEntity.kavitaKey(10),
+                id = SeriesReaderOverrideEntity.kavitaKey(DEFAULT_LEGACY_SERVER_ID, 10),
+                serverId = DEFAULT_LEGACY_SERVER_ID,
                 seriesId = 10,
                 readerModeValue = "RTL",
                 fitModeValue = "WIDTH",
@@ -479,15 +485,16 @@ class RuneReaderDatabaseTest {
         db.clearKavitaUserData()
 
         // All Kavita data must be wiped
-        assertTrue(db.libraryDao().getAll().isEmpty())
-        assertNull(db.seriesDao().getById(10))
-        assertTrue(db.volumeDao().getBySeriesId(10).isEmpty())
-        assertTrue(db.chapterDao().getBySeriesId(10).isEmpty())
-        assertTrue(db.offlineCacheDao().getPagesForChapter(1000).isEmpty())
-        assertNull(db.offlineCacheDao().getChapterDownload(1000))
-        assertNull(db.readingProgressDao().getByChapterId(1000))
+        val s = DEFAULT_LEGACY_SERVER_ID
+        assertTrue(db.libraryDao().getAll(s).isEmpty())
+        assertNull(db.seriesDao().getById(s, 10))
+        assertTrue(db.volumeDao().getBySeriesId(s, 10).isEmpty())
+        assertTrue(db.chapterDao().getBySeriesId(s, 10).isEmpty())
+        assertTrue(db.offlineCacheDao().getPagesForChapter(s, 1000).isEmpty())
+        assertNull(db.offlineCacheDao().getChapterDownload(s, 1000))
+        assertNull(db.readingProgressDao().getByChapterId(s, 1000))
         assertTrue(db.readingProgressDao().getDirtyProgress().isEmpty())
-        assertNull(db.seriesReaderOverrideDao().getBySeriesId(10))
+        assertNull(db.seriesReaderOverrideDao().getBySeriesId(s, 10))
 
         // Local comics, local reading progress, and local reader overrides MUST survive
         val survivingLocal = db.localComicDao().getById(localId)
@@ -505,8 +512,10 @@ class RuneReaderDatabaseTest {
     @Test
     fun `seriesReaderOverrideDao supports CRUD, observe, and targeted deletes`() = runTest {
         val dao = db.seriesReaderOverrideDao()
+        val s = DEFAULT_LEGACY_SERVER_ID
         val kavitaOverride = SeriesReaderOverrideEntity(
-            id = SeriesReaderOverrideEntity.kavitaKey(42),
+            id = SeriesReaderOverrideEntity.kavitaKey(s, 42),
+            serverId = s,
             seriesId = 42,
             readerModeValue = "RTL",
             fitModeValue = "WIDTH",
@@ -515,12 +524,12 @@ class RuneReaderDatabaseTest {
             updatedAtEpochMs = 1000L,
         )
         dao.upsert(kavitaOverride)
-        assertEquals(kavitaOverride, dao.getBySeriesId(42))
-        assertEquals(kavitaOverride, dao.observeBySeriesId(42).first())
+        assertEquals(kavitaOverride, dao.getBySeriesId(s, 42))
+        assertEquals(kavitaOverride, dao.observeBySeriesId(s, 42).first())
 
         val updated = kavitaOverride.copy(readerModeValue = "VERTICAL", updatedAtEpochMs = 2000L)
         dao.upsert(updated)
-        assertEquals(updated, dao.getBySeriesId(42))
+        assertEquals(updated, dao.getBySeriesId(s, 42))
 
         val localOverride = SeriesReaderOverrideEntity(
             id = SeriesReaderOverrideEntity.localKey(9L),
@@ -532,8 +541,8 @@ class RuneReaderDatabaseTest {
         assertEquals(localOverride, dao.getByLocalComicId(9L))
         assertEquals(localOverride, dao.observeByLocalComicId(9L).first())
 
-        dao.deleteBySeriesId(42)
-        assertNull(dao.getBySeriesId(42))
+        dao.deleteBySeriesId(s, 42)
+        assertNull(dao.getBySeriesId(s, 42))
         assertNotNull(dao.getByLocalComicId(9L))
 
         dao.deleteByLocalComicId(9L)
@@ -602,20 +611,23 @@ class RuneReaderDatabaseTest {
                 RuneReaderDatabase.MIGRATION_1_2,
                 RuneReaderDatabase.MIGRATION_2_3,
                 RuneReaderDatabase.MIGRATION_3_4,
+                RuneReaderDatabase.MIGRATION_4_5,
             )
             .allowMainThreadQueries()
             .build()
         try {
+            val s = DEFAULT_LEGACY_SERVER_ID
             // Room verifies full schema integrity on first query
-            assertEquals(listOf(LibraryEntity(1, "Manga", 0)), migratedDb.libraryDao().getAll())
+            assertEquals(listOf(LibraryEntity(s, 1, "Manga", 0)), migratedDb.libraryDao().getAll(s))
             val override = SeriesReaderOverrideEntity(
-                id = SeriesReaderOverrideEntity.kavitaKey(77),
+                id = SeriesReaderOverrideEntity.kavitaKey(s, 77),
+                serverId = s,
                 seriesId = 77,
                 readerModeValue = "RTL",
                 updatedAtEpochMs = 42L,
             )
             migratedDb.seriesReaderOverrideDao().upsert(override)
-            assertEquals(override, migratedDb.seriesReaderOverrideDao().getBySeriesId(77))
+            assertEquals(override, migratedDb.seriesReaderOverrideDao().getBySeriesId(s, 77))
         } finally {
             migratedDb.close()
             context.deleteDatabase(dbName)
@@ -651,6 +663,7 @@ class RuneReaderDatabaseTest {
         readFilter: ReadStatusFilter = ReadStatusFilter.ALL,
     ): List<SeriesEntity> {
         val pagingSource = db.seriesDao().pagingSource(
+            serverId = DEFAULT_LEGACY_SERVER_ID,
             libraryId = libraryId,
             query = query,
             sortField = sortField,

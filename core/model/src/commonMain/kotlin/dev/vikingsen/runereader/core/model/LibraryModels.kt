@@ -5,6 +5,7 @@ data class Library(
     val name: String,
     val type: LibraryType,
     val coverImage: KavitaImage? = null,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
 )
 
 data class Series(
@@ -27,6 +28,7 @@ data class Series(
     val isWantToRead: Boolean = false,
     val downloadStatus: DownloadStatus = DownloadStatus.NOT_DOWNLOADED,
     val lastModifiedEpochMs: Long = 0L,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
 )
 
 data class Volume(
@@ -40,6 +42,7 @@ data class Volume(
     val pagesRead: Int,
     val chapters: List<Chapter> = emptyList(),
     val downloadStatus: DownloadStatus = DownloadStatus.NOT_DOWNLOADED,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
 )
 
 data class Chapter(
@@ -58,6 +61,7 @@ data class Chapter(
     val lastReadingProgressUtcEpochMs: Long = 0L,
     val downloadStatus: DownloadStatus = DownloadStatus.NOT_DOWNLOADED,
     val downloadedPages: Int = 0,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
 )
 
 data class Collection(
@@ -66,6 +70,7 @@ data class Collection(
     val summary: String? = null,
     val seriesCount: Int,
     val promoted: Boolean,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
 )
 
 data class ReadingList(
@@ -74,6 +79,7 @@ data class ReadingList(
     val summary: String? = null,
     val itemCount: Int,
     val promoted: Boolean,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
 )
 
 data class ReadingListItem(
@@ -87,4 +93,5 @@ data class ReadingListItem(
     val chapterNumber: String? = null,
     val title: String? = null,
     val sortOrder: Int,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
 )

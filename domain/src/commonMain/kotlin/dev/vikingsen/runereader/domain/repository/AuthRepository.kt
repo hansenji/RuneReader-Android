@@ -6,13 +6,20 @@ import kotlinx.coroutines.flow.StateFlow
 
 interface AuthRepository {
     val authState: StateFlow<AuthState>
-    val sessionExpiredEvents: Flow<Unit>
+    val sessionExpiredEvents: Flow<String>
 
     suspend fun login(
         serverUrl: String,
         username: String,
         password: String,
+        displayName: String? = null,
     ): Result<Unit>
+
+    suspend fun switchActiveServer(serverId: String)
+
+    suspend fun renameServerProfile(serverId: String, newName: String)
+
+    suspend fun removeServerProfile(serverId: String)
 
     suspend fun enterLocalOnlyMode()
 

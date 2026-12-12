@@ -6,6 +6,8 @@ import org.jetbrains.compose.resources.StringResource
 @Immutable
 data class LoginUiState(
     val isReauth: Boolean = false,
+    val isAddingServer: Boolean = false,
+    val serverName: String = "",
     val serverUrl: String = "",
     val normalizedServerUrl: String? = null,
     val username: String = "",
@@ -19,6 +21,6 @@ data class LoginUiState(
 )
 
 sealed interface LoginEvent {
-    data class LoginSuccess(val isReauth: Boolean) : LoginEvent
+    data class LoginSuccess(val shouldPop: Boolean) : LoginEvent
     data object LocalOnlySelected : LoginEvent
 }

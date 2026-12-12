@@ -9,10 +9,12 @@ import androidx.room.PrimaryKey
     indices = [
         Index(value = ["seriesId"]),
         Index(value = ["localComicId"]),
+        Index(value = ["serverId", "seriesId"]),
     ],
 )
 data class SeriesReaderOverrideEntity(
     @PrimaryKey val id: String,
+    val serverId: String? = null,
     val seriesId: Int? = null,
     val localComicId: Long? = null,
     val readerModeValue: String? = null,
@@ -22,7 +24,7 @@ data class SeriesReaderOverrideEntity(
     val updatedAtEpochMs: Long,
 ) {
     companion object {
-        fun kavitaKey(seriesId: Int): String = "kavita_series_$seriesId"
+        fun kavitaKey(serverId: String, seriesId: Int): String = "kavita_${serverId}_series_$seriesId"
         fun localKey(localComicId: Long): String = "local_$localComicId"
     }
 }

@@ -17,4 +17,5 @@ data class PinnedChapterSummary(
     val downloadedPages: Int,
     val totalBytes: Long,
     val status: DownloadStatus,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
 )

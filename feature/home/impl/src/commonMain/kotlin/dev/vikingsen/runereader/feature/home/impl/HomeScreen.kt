@@ -25,13 +25,19 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.LockClock
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +53,10 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -66,11 +75,11 @@ import dev.vikingsen.runereader.feature.home.impl.components.SeriesComicCard
 @Composable
 internal fun HomeScreen(
     viewModel: HomeViewModel,
-    onOpenSeries: (Int) -> Unit,
-    onOpenChapter: (chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
+    onOpenSeries: (serverId: String, seriesId: Int) -> Unit,
+    onOpenChapter: (serverId: String, chapterId: Int, seriesId: Int, volumeId: Int, libraryId: Int) -> Unit,
     onOpenLocalComic: (Long) -> Unit,
-    onOpenCollection: (collectionId: Int, title: String) -> Unit,
-    onOpenReadingList: (readingListId: Int, title: String) -> Unit,
+    onOpenCollection: (serverId: String, collectionId: Int, title: String) -> Unit,
+    onOpenReadingList: (serverId: String, readingListId: Int, title: String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -81,6 +90,7 @@ internal fun HomeScreen(
         viewModel.events.collect { event ->
             when (event) {
                 is HomeEvent.OpenChapter -> onOpenChapter(
+                    event.serverId,
                     event.chapterId,
                     event.seriesId,
                     event.volumeId,
@@ -97,6 +107,7 @@ internal fun HomeScreen(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
         onRefresh = viewModel::refresh,
+        onSelectServerFilter = viewModel::selectServerFilter,
         onOpenSeries = onOpenSeries,
         onQuickLaunchSeries = viewModel::quickLaunchSeries,
         onOpenLocalComic = onOpenLocalComic,
@@ -112,15 +123,18 @@ internal fun HomeScreen(
 internal fun HomeScreenContent(
     uiState: HomeUiState,
     onRefresh: () -> Unit,
-    onOpenSeries: (Int) -> Unit,
+    onOpenSeries: (serverId: String, seriesId: Int) -> Unit,
     onOpenLocalComic: (Long) -> Unit,
-    onOpenCollection: (collectionId: Int, title: String) -> Unit,
-    onOpenReadingList: (readingListId: Int, title: String) -> Unit,
+    onOpenCollection: (serverId: String, collectionId: Int, title: String) -> Unit,
+    onOpenReadingList: (serverId: String, readingListId: Int, title: String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-    onQuickLaunchSeries: (Int) -> Unit = {},
+    onSelectServerFilter: (String?) -> Unit = {},
+    onQuickLaunchSeries: (serverId: String, seriesId: Int) -> Unit = { _, _ -> },
 ) {
+    var serverFilterMenuExpanded by remember { mutableStateOf(false) }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
@@ -135,6 +149,69 @@ internal fun HomeScreenContent(
                     )
                 },
                 actions = {
+                    if (uiState.isConnectedMode && uiState.serverProfiles.size > 1) {
+                        val activeFilterName = uiState.selectedServerFilterId?.let { id ->
+                            uiState.serverProfiles.firstOrNull { it.id == id }?.name
+                        } ?: "All Servers"
+                        Box {
+                            FilterChip(
+                                selected = uiState.selectedServerFilterId != null,
+                                onClick = { serverFilterMenuExpanded = true },
+                                label = {
+                                    Text(
+                                        text = activeFilterName,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Dns,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDropDown,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                            )
+                            DropdownMenu(
+                                expanded = serverFilterMenuExpanded,
+                                onDismissRequest = { serverFilterMenuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("All Servers") },
+                                    trailingIcon = if (uiState.selectedServerFilterId == null) {
+                                        { Icon(Icons.Default.Check, contentDescription = null) }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        serverFilterMenuExpanded = false
+                                        onSelectServerFilter(null)
+                                    },
+                                )
+                                uiState.serverProfiles.forEach { profile ->
+                                    DropdownMenuItem(
+                                        text = { Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        trailingIcon = if (uiState.selectedServerFilterId == profile.id) {
+                                            { Icon(Icons.Default.Check, contentDescription = null) }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            serverFilterMenuExpanded = false
+                                            onSelectServerFilter(profile.id)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(
                             imageVector = Icons.Outlined.Settings,
@@ -195,13 +272,15 @@ internal fun HomeScreenContent(
 private fun ConnectedHomeContent(
     uiState: HomeUiState,
     onRefresh: () -> Unit,
-    onOpenSeries: (Int) -> Unit,
-    onQuickLaunchSeries: (Int) -> Unit,
+    onOpenSeries: (serverId: String, seriesId: Int) -> Unit,
+    onQuickLaunchSeries: (serverId: String, seriesId: Int) -> Unit,
     onOpenLocalComic: (Long) -> Unit,
-    onOpenCollection: (collectionId: Int, title: String) -> Unit,
-    onOpenReadingList: (readingListId: Int, title: String) -> Unit,
+    onOpenCollection: (serverId: String, collectionId: Int, title: String) -> Unit,
+    onOpenReadingList: (serverId: String, readingListId: Int, title: String) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val serverNames = uiState.serverNamesById
+    val showServerBadges = uiState.showServerBadges
     PullToRefreshBox(
         isRefreshing = uiState.isRefreshing,
         onRefresh = onRefresh,
@@ -274,13 +353,15 @@ private fun ConnectedHomeContent(
                     if (uiState.onDeck.isNotEmpty()) {
                         item(key = "section_on_deck") {
                             CarouselSection(titleRes = Res.string.home_section_on_deck) {
-                                items(uiState.onDeck, key = { "on_deck_${it.id}" }) { series ->
+                                items(uiState.onDeck, key = { "on_deck_${it.serverId}_${it.id}" }) { series ->
+                                    val key = series.serverId to series.id
                                     SeriesComicCard(
                                         series = series,
-                                        isDownloaded = series.id in uiState.downloadedSeriesIds,
-                                        onClick = { onOpenSeries(series.id) },
-                                        onQuickLaunch = { onQuickLaunchSeries(series.id) },
-                                        isQuickLaunching = uiState.quickLaunchingSeriesId == series.id,
+                                        isDownloaded = key in uiState.downloadedSeriesKeys,
+                                        onClick = { onOpenSeries(series.serverId, series.id) },
+                                        onQuickLaunch = { onQuickLaunchSeries(series.serverId, series.id) },
+                                        isQuickLaunching = uiState.quickLaunchingSeriesKey == key,
+                                        serverLabel = if (showServerBadges) serverNames[series.serverId] else null,
                                     )
                                 }
                             }
@@ -290,13 +371,15 @@ private fun ConnectedHomeContent(
                     if (uiState.recentlyUpdated.isNotEmpty()) {
                         item(key = "section_recently_updated") {
                             CarouselSection(titleRes = Res.string.home_section_recently_updated) {
-                                items(uiState.recentlyUpdated, key = { "updated_${it.id}" }) { series ->
+                                items(uiState.recentlyUpdated, key = { "updated_${it.serverId}_${it.id}" }) { series ->
+                                    val key = series.serverId to series.id
                                     SeriesComicCard(
                                         series = series,
-                                        isDownloaded = series.id in uiState.downloadedSeriesIds,
-                                        onClick = { onOpenSeries(series.id) },
-                                        onQuickLaunch = { onQuickLaunchSeries(series.id) },
-                                        isQuickLaunching = uiState.quickLaunchingSeriesId == series.id,
+                                        isDownloaded = key in uiState.downloadedSeriesKeys,
+                                        onClick = { onOpenSeries(series.serverId, series.id) },
+                                        onQuickLaunch = { onQuickLaunchSeries(series.serverId, series.id) },
+                                        isQuickLaunching = uiState.quickLaunchingSeriesKey == key,
+                                        serverLabel = if (showServerBadges) serverNames[series.serverId] else null,
                                     )
                                 }
                             }
@@ -306,13 +389,15 @@ private fun ConnectedHomeContent(
                     if (uiState.recentlyAdded.isNotEmpty()) {
                         item(key = "section_recently_added") {
                             CarouselSection(titleRes = Res.string.home_section_recently_added) {
-                                items(uiState.recentlyAdded, key = { "added_${it.id}" }) { series ->
+                                items(uiState.recentlyAdded, key = { "added_${it.serverId}_${it.id}" }) { series ->
+                                    val key = series.serverId to series.id
                                     SeriesComicCard(
                                         series = series,
-                                        isDownloaded = series.id in uiState.downloadedSeriesIds,
-                                        onClick = { onOpenSeries(series.id) },
-                                        onQuickLaunch = { onQuickLaunchSeries(series.id) },
-                                        isQuickLaunching = uiState.quickLaunchingSeriesId == series.id,
+                                        isDownloaded = key in uiState.downloadedSeriesKeys,
+                                        onClick = { onOpenSeries(series.serverId, series.id) },
+                                        onQuickLaunch = { onQuickLaunchSeries(series.serverId, series.id) },
+                                        isQuickLaunching = uiState.quickLaunchingSeriesKey == key,
+                                        serverLabel = if (showServerBadges) serverNames[series.serverId] else null,
                                     )
                                 }
                             }
@@ -322,13 +407,15 @@ private fun ConnectedHomeContent(
                     if (uiState.wantToRead.isNotEmpty()) {
                         item(key = "section_want_to_read") {
                             CarouselSection(titleRes = Res.string.home_section_want_to_read) {
-                                items(uiState.wantToRead, key = { "want_${it.id}" }) { series ->
+                                items(uiState.wantToRead, key = { "want_${it.serverId}_${it.id}" }) { series ->
+                                    val key = series.serverId to series.id
                                     SeriesComicCard(
                                         series = series,
-                                        isDownloaded = series.id in uiState.downloadedSeriesIds,
-                                        onClick = { onOpenSeries(series.id) },
-                                        onQuickLaunch = { onQuickLaunchSeries(series.id) },
-                                        isQuickLaunching = uiState.quickLaunchingSeriesId == series.id,
+                                        isDownloaded = key in uiState.downloadedSeriesKeys,
+                                        onClick = { onOpenSeries(series.serverId, series.id) },
+                                        onQuickLaunch = { onQuickLaunchSeries(series.serverId, series.id) },
+                                        isQuickLaunching = uiState.quickLaunchingSeriesKey == key,
+                                        serverLabel = if (showServerBadges) serverNames[series.serverId] else null,
                                     )
                                 }
                             }
@@ -338,10 +425,11 @@ private fun ConnectedHomeContent(
                     if (uiState.readingLists.isNotEmpty()) {
                         item(key = "section_reading_lists") {
                             CarouselSection(titleRes = Res.string.home_section_reading_lists) {
-                                items(uiState.readingLists, key = { "rl_${it.id}" }) { readingList ->
+                                items(uiState.readingLists, key = { "rl_${it.serverId}_${it.id}" }) { readingList ->
                                     ReadingListCard(
                                         readingList = readingList,
-                                        onClick = { onOpenReadingList(readingList.id, readingList.title) },
+                                        serverLabel = if (showServerBadges) serverNames[readingList.serverId] else null,
+                                        onClick = { onOpenReadingList(readingList.serverId, readingList.id, readingList.title) },
                                     )
                                 }
                             }
@@ -351,10 +439,11 @@ private fun ConnectedHomeContent(
                     if (uiState.collections.isNotEmpty()) {
                         item(key = "section_collections") {
                             CarouselSection(titleRes = Res.string.home_section_collections) {
-                                items(uiState.collections, key = { "col_${it.id}" }) { collection ->
+                                items(uiState.collections, key = { "col_${it.serverId}_${it.id}" }) { collection ->
                                     CollectionCard(
                                         collection = collection,
-                                        onClick = { onOpenCollection(collection.id, collection.title) },
+                                        serverLabel = if (showServerBadges) serverNames[collection.serverId] else null,
+                                        onClick = { onOpenCollection(collection.serverId, collection.id, collection.title) },
                                     )
                                 }
                             }

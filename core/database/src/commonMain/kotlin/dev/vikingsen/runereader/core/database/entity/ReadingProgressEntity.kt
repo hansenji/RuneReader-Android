@@ -9,10 +9,12 @@ import androidx.room.PrimaryKey
     indices = [
         Index(value = ["chapterId"]),
         Index(value = ["localComicId"]),
+        Index(value = ["serverId", "chapterId"]),
     ],
 )
 data class ReadingProgressEntity(
     @PrimaryKey val id: String,
+    val serverId: String? = null,
     val chapterId: Int? = null,
     val localComicId: Long? = null,
     val seriesId: Int? = null,
@@ -26,7 +28,7 @@ data class ReadingProgressEntity(
     val isCompleted: Boolean = false,
 ) {
     companion object {
-        fun kavitaKey(chapterId: Int): String = "kavita_$chapterId"
+        fun kavitaKey(serverId: String, chapterId: Int): String = "kavita_${serverId}_$chapterId"
         fun localKey(localComicId: Long): String = "local_$localComicId"
     }
 }

@@ -20,6 +20,7 @@ import java.io.OutputStream
 import java.security.GeneralSecurityException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
@@ -27,50 +28,69 @@ class TinkTokenStorage(context: Context) : TokenStorage {
 
     private val appContext = context.applicationContext ?: context
 
-    private val dataStore: DataStore<SecureTokens> = createDataStore(appContext)
+    private val dataStore: DataStore<SecureTokenStore> = createDataStore(appContext)
 
-    override val tokensFlow: Flow<SecureTokens>
-        get() = dataStore.data
+    override val tokensByServerFlow: Flow<Map<String, SecureTokens>> =
+        dataStore.data.map { it.normalized() }
 
-    override suspend fun getTokens(): SecureTokens = dataStore.data.first()
+    override suspend fun getAllTokens(): Map<String, SecureTokens> =
+        dataStore.data.first().normalized()
 
-    override suspend fun saveTokens(tokens: SecureTokens) {
-        dataStore.updateData { tokens }
+    override suspend fun getTokens(serverId: String): SecureTokens =
+        getAllTokens()[serverId] ?: SecureTokens()
+
+    override suspend fun saveTokens(serverId: String, tokens: SecureTokens) {
+        dataStore.updateData { current ->
+            val updated = current.normalized().toMutableMap()
+            updated[serverId] = tokens
+            SecureTokenStore(tokensByServer = updated)
+        }
     }
 
-    override suspend fun clearAuthTokens() {
+    override suspend fun clearAuthTokens(serverId: String) {
         dataStore.updateData { current ->
-            current.copy(
+            val updated = current.normalized().toMutableMap()
+            val existing = updated[serverId] ?: SecureTokens()
+            updated[serverId] = existing.copy(
                 accessToken = null,
                 refreshToken = null,
             )
+            SecureTokenStore(tokensByServer = updated)
+        }
+    }
+
+    override suspend fun removeServerTokens(serverId: String) {
+        dataStore.updateData { current ->
+            val updated = current.normalized().toMutableMap()
+            updated.remove(serverId)
+            SecureTokenStore(tokensByServer = updated)
         }
     }
 
     override suspend fun clearAll() {
-        dataStore.updateData { SecureTokens() }
+        dataStore.updateData { SecureTokenStore() }
     }
 
-    private object SecureTokensSerializer : Serializer<SecureTokens> {
+    private object SecureTokenStoreSerializer : Serializer<SecureTokenStore> {
         private val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
         }
 
-        override val defaultValue: SecureTokens = SecureTokens()
+        override val defaultValue: SecureTokenStore = SecureTokenStore()
 
-        override suspend fun readFrom(input: InputStream): SecureTokens {
+        override suspend fun readFrom(input: InputStream): SecureTokenStore {
             val content = input.readBytes().decodeToString()
             if (content.isBlank()) return defaultValue
             return try {
-                json.decodeFromString(SecureTokens.serializer(), content)
+                json.decodeFromString(SecureTokenStore.serializer(), content)
             } catch (e: SerializationException) {
                 throw CorruptionException("Cannot read encrypted tokens.", e)
             }
         }
 
-        override suspend fun writeTo(t: SecureTokens, output: OutputStream) {
-            val encoded = json.encodeToString(SecureTokens.serializer(), t)
+        override suspend fun writeTo(t: SecureTokenStore, output: OutputStream) {
+            val encoded = json.encodeToString(SecureTokenStore.serializer(), t)
             output.write(encoded.encodeToByteArray())
         }
     }
@@ -83,16 +103,16 @@ class TinkTokenStorage(context: Context) : TokenStorage {
         private const val TOKENS_FILE_NAME = "secure_tokens.pb"
         private val ASSOCIATED_DATA = "runereader_auth_tokens".encodeToByteArray()
 
-        private fun createDataStore(context: Context): DataStore<SecureTokens> {
+        private fun createDataStore(context: Context): DataStore<SecureTokenStore> {
             val aead = createAead(context)
             val encryptedSerializer = AeadSerializer(
                 aead = aead,
-                wrappedSerializer = SecureTokensSerializer,
+                wrappedSerializer = SecureTokenStoreSerializer,
                 associatedData = ASSOCIATED_DATA,
             )
             return DataStoreFactory.create(
                 serializer = encryptedSerializer,
-                corruptionHandler = ReplaceFileCorruptionHandler { SecureTokens() },
+                corruptionHandler = ReplaceFileCorruptionHandler { SecureTokenStore() },
                 produceFile = { File(context.filesDir, TOKENS_FILE_NAME) },
             )
         }

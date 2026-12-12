@@ -32,17 +32,36 @@ class JvmRuneReaderDatabaseTest {
     }
 
     @Test
-    fun insertsQueriesAndClearsKavitaDataOnJvm() = runTest {
-        database.libraryDao().upsertAll(listOf(LibraryEntity(id = 1, name = "Manga", typeValue = 0)))
+    fun insertsQueriesAndClearsServerScopedKavitaDataOnJvm() = runTest {
+        database.libraryDao().upsertAll(
+            listOf(
+                LibraryEntity(serverId = "server-a", id = 1, name = "Manga A", typeValue = 0),
+                LibraryEntity(serverId = "server-b", id = 1, name = "Comics B", typeValue = 1),
+            ),
+        )
         database.seriesReaderOverrideDao().upsert(
             SeriesReaderOverrideEntity(
-                id = "series:10",
+                id = SeriesReaderOverrideEntity.kavitaKey("server-a", 10),
+                serverId = "server-a",
                 seriesId = 10,
                 localComicId = null,
                 readerModeValue = "RTL",
                 fitModeValue = "WIDTH",
                 doublePageModeValue = null,
                 coverOffsetEnabled = true,
+                updatedAtEpochMs = 1000L,
+            ),
+        )
+        database.seriesReaderOverrideDao().upsert(
+            SeriesReaderOverrideEntity(
+                id = SeriesReaderOverrideEntity.kavitaKey("server-b", 10),
+                serverId = "server-b",
+                seriesId = 10,
+                localComicId = null,
+                readerModeValue = "LTR",
+                fitModeValue = "SCREEN",
+                doublePageModeValue = null,
+                coverOffsetEnabled = false,
                 updatedAtEpochMs = 1000L,
             ),
         )
@@ -57,13 +76,23 @@ class JvmRuneReaderDatabaseTest {
             ),
         )
 
-        assertEquals(1, database.libraryDao().observeAll().first().size)
-        assertEquals("RTL", database.seriesReaderOverrideDao().getBySeriesId(10)?.readerModeValue)
+        assertEquals(listOf("Manga A"), database.libraryDao().observeAll("server-a").first().map { it.name })
+        assertEquals(listOf("Comics B"), database.libraryDao().observeAll("server-b").first().map { it.name })
+        assertEquals("RTL", database.seriesReaderOverrideDao().getBySeriesId("server-a", 10)?.readerModeValue)
+        assertEquals("LTR", database.seriesReaderOverrideDao().getBySeriesId("server-b", 10)?.readerModeValue)
 
+        // Clearing server-a must preserve server-b AND local comics
+        database.clearServerData("server-a")
+
+        assertEquals(0, database.libraryDao().observeAll("server-a").first().size)
+        assertNull(database.seriesReaderOverrideDao().getBySeriesId("server-a", 10))
+        assertEquals(listOf("Comics B"), database.libraryDao().observeAll("server-b").first().map { it.name })
+        assertEquals("LTR", database.seriesReaderOverrideDao().getBySeriesId("server-b", 10)?.readerModeValue)
+        assertEquals("Sample", database.localComicDao().getById(localId)?.title)
+
+        // Clearing all Kavita user data wipes server-b too while preserving local comics
         database.clearKavitaUserData()
-
-        assertEquals(0, database.libraryDao().observeAll().first().size)
-        assertNull(database.seriesReaderOverrideDao().getBySeriesId(10))
+        assertEquals(0, database.libraryDao().observeAll("server-b").first().size)
         assertEquals("Sample", database.localComicDao().getById(localId)?.title)
     }
 }

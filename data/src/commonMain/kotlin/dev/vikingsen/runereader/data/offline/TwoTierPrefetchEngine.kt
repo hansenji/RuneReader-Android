@@ -31,9 +31,9 @@ internal class TwoTierPrefetchEngine(
 ) {
     private var tier1Job: Job? = null
     private var tier2Job: Job? = null
-    private var tier2ChapterId: Int? = null
+    private var tier2ChapterKey: Pair<String, Int>? = null
     private var tier2LookaheadJob: Job? = null
-    private var tier2LookaheadChapterId: Int? = null
+    private var tier2LookaheadChapterKey: Pair<String, Int>? = null
 
     fun startPrefetch(
         chapterInfo: ReaderChapterInfo,
@@ -42,15 +42,16 @@ internal class TwoTierPrefetchEngine(
         if (chapterInfo.isLocal || chapterInfo.pageCount <= 0) return
         if (!networkMonitor.isOnline.value) return
 
+        val serverId = chapterInfo.serverId
         val chapterId = chapterInfo.chapterId
+        val chapterKey = serverId to chapterId
         val startPage = currentPage.coerceIn(0, chapterInfo.pageCount - 1)
         val endPage = (startPage + IMMEDIATE_WINDOW_AHEAD).coerceAtMost(chapterInfo.pageCount - 1)
 
         if (chapterInfo.format == ContentFormat.PDF || chapterInfo.format == ContentFormat.EPUB) {
-            // Active PDF/EPUB is already downloaded locally on chapter open; only run lookahead near the end.
-            if (isNearEnd(startPage, chapterInfo.pageCount) && tier2LookaheadChapterId != chapterId) {
+            if (isNearEnd(startPage, chapterInfo.pageCount) && tier2LookaheadChapterKey != chapterKey) {
                 tier2LookaheadJob?.cancel()
-                tier2LookaheadChapterId = chapterId
+                tier2LookaheadChapterKey = chapterKey
                 tier2LookaheadJob = scope.launch {
                     try {
                         runTier2LookaheadPrefetch(chapterInfo)
@@ -68,15 +69,16 @@ internal class TwoTierPrefetchEngine(
         tier1Job?.cancel()
         tier1Job = scope.launch {
             try {
-                if (hasCachedChapterArchive(chapterId)) {
+                if (hasCachedChapterArchive(serverId, chapterId)) {
                     return@launch
                 }
                 for (page in startPage..endPage) {
                     currentCoroutineContext().ensureActive()
-                    if (hasCachedChapterArchive(chapterId)) {
+                    if (hasCachedChapterArchive(serverId, chapterId)) {
                         return@launch
                     }
                     val ok = prefetchSinglePage(
+                        serverId = serverId,
                         chapterId = chapterId,
                         pageNumber = page,
                         seriesId = chapterInfo.seriesId,
@@ -92,14 +94,12 @@ internal class TwoTierPrefetchEngine(
             }
         }
 
-        // Tier 2a (Low Priority Background): remaining pages of active chapter only.
-        // Wait for Tier 1's immediate pages to finish so a bulk CBZ download does not compete with page 1.
         val activeTier1 = tier1Job
-        if (tier2ChapterId != chapterId) {
+        if (tier2ChapterKey != chapterKey) {
             tier2Job?.cancel()
             tier2LookaheadJob?.cancel()
-            tier2LookaheadChapterId = null
-            tier2ChapterId = chapterId
+            tier2LookaheadChapterKey = null
+            tier2ChapterKey = chapterKey
             tier2Job = scope.launch {
                 try {
                     activeTier1?.join()
@@ -123,10 +123,9 @@ internal class TwoTierPrefetchEngine(
             }
         }
 
-        // Tier 2b (Lookahead): next chapter / remaining volume chapters only when near the end
-        if (isNearEnd(startPage, chapterInfo.pageCount) && tier2LookaheadChapterId != chapterId) {
+        if (isNearEnd(startPage, chapterInfo.pageCount) && tier2LookaheadChapterKey != chapterKey) {
             tier2LookaheadJob?.cancel()
-            tier2LookaheadChapterId = chapterId
+            tier2LookaheadChapterKey = chapterKey
             tier2LookaheadJob = scope.launch {
                 try {
                     runTier2LookaheadPrefetch(chapterInfo)
@@ -145,6 +144,7 @@ internal class TwoTierPrefetchEngine(
         if (prefs.prefetchWifiOnly && !networkMonitor.isUnmetered) return
 
         prefetchChapterCbzOrFallback(
+            serverId = chapterInfo.serverId,
             chapterId = chapterInfo.chapterId,
             seriesId = chapterInfo.seriesId,
             volumeId = chapterInfo.volumeId,
@@ -157,6 +157,7 @@ internal class TwoTierPrefetchEngine(
         val prefs = preferencesManager.getPreferences()
         if (!networkMonitor.isOnline.value) return
         if (prefs.prefetchWifiOnly && !networkMonitor.isUnmetered) return
+        val serverId = chapterInfo.serverId
 
         when (prefs.prefetchScope) {
             PrefetchScope.ACTIVE_CHAPTER -> Unit
@@ -164,13 +165,13 @@ internal class TwoTierPrefetchEngine(
                 prefetchNextChapter(chapterInfo, prefs.prefetchWifiOnly)
             }
             PrefetchScope.CURRENT_VOLUME -> {
-                val cachedChapters = chapterDao.getByVolumeId(chapterInfo.volumeId)
+                val cachedChapters = chapterDao.getByVolumeId(serverId, chapterInfo.volumeId)
                 val targetIds = if (cachedChapters.isNotEmpty()) {
                     cachedChapters
                         .filter { it.id != chapterInfo.chapterId }
                         .map { it.id to it.pages }
                 } else {
-                    runCatching { remoteDataSource.getVolumes(chapterInfo.seriesId) }
+                    runCatching { remoteDataSource.getVolumes(serverId, chapterInfo.seriesId) }
                         .getOrNull()
                         ?.firstOrNull { it.id == chapterInfo.volumeId }
                         ?.chapters
@@ -179,7 +180,6 @@ internal class TwoTierPrefetchEngine(
                         .orEmpty()
                 }
                 if (targetIds.isEmpty()) {
-                    // Single-chapter volume or last chapter in volume: prefetch next volume's first chapter
                     prefetchNextChapter(chapterInfo, prefs.prefetchWifiOnly)
                 } else {
                     for ((chapId, knownPages) in targetIds) {
@@ -188,11 +188,12 @@ internal class TwoTierPrefetchEngine(
                             knownPages
                         } else {
                             runCatching {
-                                remoteDataSource.getChapterInfo(chapId, includeDimensions = false).pages
+                                remoteDataSource.getChapterInfo(serverId, chapId, includeDimensions = false).pages
                             }.getOrDefault(0)
                         }
                         if (pageCount > 0) {
                             prefetchChapterCbzOrFallback(
+                                serverId = serverId,
                                 chapterId = chapId,
                                 seriesId = chapterInfo.seriesId,
                                 volumeId = chapterInfo.volumeId,
@@ -211,9 +212,11 @@ internal class TwoTierPrefetchEngine(
         chapterInfo: ReaderChapterInfo,
         prefsWifiOnly: Boolean,
     ) {
+        val serverId = chapterInfo.serverId
         val nextChapterId = chapterInfo.nextChapterId
             ?: runCatching {
                 remoteDataSource.getNextChapter(
+                    serverId = serverId,
                     seriesId = chapterInfo.seriesId,
                     volumeId = chapterInfo.volumeId,
                     currentChapterId = chapterInfo.chapterId,
@@ -221,7 +224,7 @@ internal class TwoTierPrefetchEngine(
             }.getOrNull()?.takeIf { it > 0 }
         if (nextChapterId != null) {
             val info = runCatching {
-                remoteDataSource.getChapterInfo(nextChapterId, includeDimensions = false)
+                remoteDataSource.getChapterInfo(serverId, nextChapterId, includeDimensions = false)
             }.getOrNull()
             val resolvedSeriesId = info?.seriesId?.takeIf { it > 0 } ?: chapterInfo.seriesId
             val resolvedVolumeId = info?.volumeId?.takeIf { it > 0 } ?: chapterInfo.volumeId
@@ -229,6 +232,7 @@ internal class TwoTierPrefetchEngine(
             val resolvedFormat = info?.seriesFormat?.let { ContentFormat.fromKavitaInt(it) }
                 ?: chapterInfo.format
             prefetchChapterCbzOrFallback(
+                serverId = serverId,
                 chapterId = nextChapterId,
                 seriesId = resolvedSeriesId,
                 volumeId = resolvedVolumeId,
@@ -239,16 +243,17 @@ internal class TwoTierPrefetchEngine(
         }
     }
 
-    private suspend fun hasCachedChapterArchive(chapterId: Int): Boolean {
-        val archive = offlineCacheDao.getChapterArchive(chapterId) ?: return false
+    private suspend fun hasCachedChapterArchive(serverId: String, chapterId: Int): Boolean {
+        val archive = offlineCacheDao.getChapterArchive(serverId, chapterId) ?: return false
         if (!storageHelper.exists(archive.filePath)) return false
         if (!archive.isPinned) {
-            offlineCacheDao.touchChapterArchive(chapterId, clock())
+            offlineCacheDao.touchChapterArchive(serverId, chapterId, clock())
         }
         return true
     }
 
     private suspend fun prefetchChapterCbzOrFallback(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
@@ -261,6 +266,7 @@ internal class TwoTierPrefetchEngine(
 
         if (format == ContentFormat.PDF) {
             archiveDownloader.downloadChapterPdf(
+                serverId = serverId,
                 chapterId = chapterId,
                 seriesId = seriesId,
                 volumeId = volumeId,
@@ -272,6 +278,7 @@ internal class TwoTierPrefetchEngine(
 
         if (format == ContentFormat.EPUB) {
             archiveDownloader.downloadChapterEpub(
+                serverId = serverId,
                 chapterId = chapterId,
                 seriesId = seriesId,
                 volumeId = volumeId,
@@ -282,6 +289,7 @@ internal class TwoTierPrefetchEngine(
         }
 
         val outcome = archiveDownloader.downloadChapterCbz(
+            serverId = serverId,
             chapterId = chapterId,
             seriesId = seriesId,
             volumeId = volumeId,
@@ -290,6 +298,7 @@ internal class TwoTierPrefetchEngine(
         )
         if (outcome == ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES && pageCount > 0) {
             prefetchChapterPages(
+                serverId = serverId,
                 chapterId = chapterId,
                 seriesId = seriesId,
                 volumeId = volumeId,
@@ -300,6 +309,7 @@ internal class TwoTierPrefetchEngine(
     }
 
     private suspend fun prefetchChapterPages(
+        serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
@@ -311,6 +321,7 @@ internal class TwoTierPrefetchEngine(
             if (!networkMonitor.isOnline.value) return
             if (prefsWifiOnly && !networkMonitor.isUnmetered) return
             val ok = prefetchSinglePage(
+                serverId = serverId,
                 chapterId = chapterId,
                 pageNumber = page,
                 seriesId = seriesId,
@@ -321,21 +332,19 @@ internal class TwoTierPrefetchEngine(
         }
     }
 
-    /**
-     * Returns `true` if prefetching may continue, or `false` if disk headroom is exhausted.
-     */
     private suspend fun prefetchSinglePage(
+        serverId: String,
         chapterId: Int,
         pageNumber: Int,
         seriesId: Int,
         volumeId: Int,
     ): Boolean {
         return try {
-            storageHelper.withPageLock(chapterId, pageNumber) {
-                val existing = offlineCacheDao.getPage(chapterId, pageNumber)
+            storageHelper.withPageLock(serverId, chapterId, pageNumber) {
+                val existing = offlineCacheDao.getPage(serverId, chapterId, pageNumber)
                 if (existing != null && storageHelper.exists(existing.filePath)) {
                     if (!existing.isPinned) {
-                        offlineCacheDao.touchPage(chapterId, pageNumber, clock())
+                        offlineCacheDao.touchPage(serverId, chapterId, pageNumber, clock())
                     }
                     return@withPageLock true
                 }
@@ -345,15 +354,16 @@ internal class TwoTierPrefetchEngine(
                         return@withPageLock false
                     }
                 }
-                val bytes = remoteDataSource.getReaderImage(chapterId, pageNumber)
+                val bytes = remoteDataSource.getReaderImage(serverId, chapterId, pageNumber)
                 if (!storageHelper.hasSufficientFreeSpace(bytes.size.toLong())) {
                     storageHelper.evictUnpinnedToLimit()
                     if (!storageHelper.hasSufficientFreeSpace(bytes.size.toLong())) {
                         return@withPageLock false
                     }
                 }
-                val path = storageHelper.writePageBytes(chapterId, pageNumber, bytes)
+                val path = storageHelper.writePageBytes(serverId, chapterId, pageNumber, bytes)
                 storageHelper.upsertPageRecord(
+                    serverId = serverId,
                     chapterId = chapterId,
                     pageNumber = pageNumber,
                     seriesId = seriesId,
@@ -366,7 +376,6 @@ internal class TwoTierPrefetchEngine(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            // Prefetch failures are non-fatal
             storageHelper.hasSufficientFreeSpace()
         }
     }

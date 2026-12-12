@@ -62,7 +62,7 @@ import dev.vikingsen.runereader.feature.library.impl.ui.components.rememberDownl
 @Composable
 fun CollectionDetailScreen(
     viewModel: CollectionDetailViewModel,
-    onOpenSeries: (Int) -> Unit,
+    onOpenSeries: (serverId: String, seriesId: Int) -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -108,7 +108,7 @@ internal fun CollectionDetailContent(
     snackbarHostState: SnackbarHostState,
     onNavigateBack: () -> Unit,
     onRefresh: () -> Unit,
-    onOpenSeries: (Int) -> Unit,
+    onOpenSeries: (serverId: String, seriesId: Int) -> Unit,
     onToggleWantToRead: (Series) -> Unit,
     onMarkSeriesRead: (Int, Boolean) -> Unit,
     onDownloadSeries: (Int) -> Unit,
@@ -219,12 +219,12 @@ internal fun CollectionDetailContent(
                             ComicCard(
                                 title = series.name,
                                 subtitle = subtitle,
-                                coverModel = KavitaImage.SeriesCover(series.id),
+                                coverModel = KavitaImage.SeriesCover(series.id, series.serverId),
                                 pages = series.pages,
                                 pagesRead = series.pagesRead,
                                 downloadStatus = series.downloadStatus,
                                 format = series.format,
-                                onClick = { onOpenSeries(series.id) },
+                                onClick = { onOpenSeries(series.serverId, series.id) },
                                 onLongClick = { sheetSeries = series },
                             )
                         }
@@ -246,7 +246,7 @@ internal fun CollectionDetailContent(
                     label = stringResource(Res.string.action_sheet_open_series),
                     icon = Icons.Default.Info,
                     isHighlighted = true,
-                    onClick = { onOpenSeries(series.id) },
+                    onClick = { onOpenSeries(series.serverId, series.id) },
                 ),
             )
             add(

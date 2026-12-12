@@ -2,6 +2,7 @@ package dev.vikingsen.runereader.core.model
 
 data class ReadingProgress(
     val id: String,
+    val serverId: String? = null,
     val chapterId: Int? = null,
     val localComicId: Long? = null,
     val seriesId: Int? = null,
@@ -17,6 +18,7 @@ data class ReadingProgress(
 
 data class SeriesReaderOverride(
     val id: String,
+    val serverId: String? = null,
     val seriesId: Int? = null,
     val localComicId: Long? = null,
     val readerMode: ReaderMode? = null,
@@ -56,6 +58,7 @@ data class ReaderChapterInfo(
     val localUri: String? = null,
     val doublePairs: Map<String, Int> = emptyMap(),
     val detectedReaderMode: ReaderMode? = null,
+    val serverId: String = DEFAULT_LEGACY_SERVER_ID,
 )
 
 sealed interface PageSource {
@@ -69,6 +72,7 @@ sealed interface PageSource {
     data class KavitaStream(
         override val pageNumber: Int,
         val chapterId: Int,
+        val serverId: String = DEFAULT_LEGACY_SERVER_ID,
     ) : PageSource
 
     data class LocalCbzArchive(

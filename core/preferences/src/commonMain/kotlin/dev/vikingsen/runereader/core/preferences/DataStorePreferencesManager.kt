@@ -17,6 +17,7 @@ import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
+import dev.vikingsen.runereader.core.model.ServerProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -47,7 +48,16 @@ class DataStorePreferencesManager(
 
     override suspend fun getPreferences(): AppPreferences = preferencesFlow.first()
 
-    override suspend fun getServerUrl(): String? = getPreferences().serverUrl
+    override suspend fun getServerUrl(): String? {
+        val prefs = getPreferences()
+        return prefs.activeServerProfile?.serverUrl ?: prefs.serverUrl
+    }
+
+    override suspend fun getServerUrl(serverId: String): String? =
+        getServerProfile(serverId)?.serverUrl
+
+    override suspend fun getServerProfile(serverId: String): ServerProfile? =
+        getPreferences().serverProfiles.firstOrNull { it.id == serverId }
 
     override suspend fun updatePreferences(transform: (AppPreferences) -> AppPreferences) {
         dataStore.updateData { current ->
@@ -70,7 +80,29 @@ class DataStorePreferencesManager(
     }
 
     @Serializable
+    internal data class ServerProfileDto(
+        val id: String,
+        val name: String,
+        val serverUrl: String,
+        val username: String,
+        val selectedLibraryId: Int? = null,
+        val createdAtEpochMs: Long = 0L,
+    ) {
+        fun toModel(): ServerProfile = ServerProfile(
+            id = id,
+            name = name,
+            serverUrl = serverUrl,
+            username = username,
+            selectedLibraryId = selectedLibraryId,
+            createdAtEpochMs = createdAtEpochMs,
+        )
+    }
+
+    @Serializable
     internal data class AppPreferencesDto(
+        val serverProfiles: List<ServerProfileDto> = emptyList(),
+        val activeServerId: String? = null,
+        val homeServerFilterId: String? = null,
         val serverUrl: String? = null,
         val username: String? = null,
         val isLocalOnlyMode: Boolean = false,
@@ -98,6 +130,9 @@ class DataStorePreferencesManager(
         val epubSpreadMode: DoublePageMode = DoublePageMode.AUTO,
     ) {
         fun toModel(): AppPreferences = AppPreferences(
+            serverProfiles = serverProfiles.map { it.toModel() },
+            activeServerId = activeServerId,
+            homeServerFilterId = homeServerFilterId,
             serverUrl = serverUrl,
             username = username,
             isLocalOnlyMode = isLocalOnlyMode,
@@ -153,7 +188,19 @@ class DataStorePreferencesManager(
     companion object {
         const val PREFS_FILE_NAME = "app_preferences.json"
 
+        private fun ServerProfile.toDto(): ServerProfileDto = ServerProfileDto(
+            id = id,
+            name = name,
+            serverUrl = serverUrl,
+            username = username,
+            selectedLibraryId = selectedLibraryId,
+            createdAtEpochMs = createdAtEpochMs,
+        )
+
         private fun AppPreferences.toDto(): AppPreferencesDto = AppPreferencesDto(
+            serverProfiles = serverProfiles.map { it.toDto() },
+            activeServerId = activeServerId,
+            homeServerFilterId = homeServerFilterId,
             serverUrl = serverUrl,
             username = username,
             isLocalOnlyMode = isLocalOnlyMode,
