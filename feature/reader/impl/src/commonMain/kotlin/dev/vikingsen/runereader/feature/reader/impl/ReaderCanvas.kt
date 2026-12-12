@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -120,7 +121,7 @@ internal fun PagedComicReader(
 
     var lastSpreadCount by remember { mutableIntStateOf(state.spreads.size) }
     var lastReaderMode by remember { mutableStateOf(state.settings.readerMode) }
-    var currentPageScale by remember { mutableFloatStateOf(MIN_ZOOM) }
+    var isCurrentPageZoomed by remember { mutableStateOf(false) }
     var isSyncingPager by remember { mutableStateOf(false) }
 
     val latestSpreads by rememberUpdatedState(state.spreads)
@@ -157,7 +158,7 @@ internal fun PagedComicReader(
             .distinctUntilChanged()
             .collect { settled ->
                 if (settled == null) return@collect
-                currentPageScale = MIN_ZOOM
+                isCurrentPageZoomed = false
                 val spreads = latestSpreads
                 val currentPrevOffset = latestPrevOffset
                 when {
@@ -176,7 +177,7 @@ internal fun PagedComicReader(
         state = pagerState,
         modifier = modifier.fillMaxSize(),
         reverseLayout = isRtl,
-        userScrollEnabled = currentPageScale <= ZOOM_ACTIVE_EPSILON,
+        userScrollEnabled = !isCurrentPageZoomed,
         beyondViewportPageCount = 1,
     ) { pagerIndex ->
         when {
@@ -204,9 +205,9 @@ internal fun PagedComicReader(
                     resolvedPages = state.resolvedPages,
                     isSettledPage = isSettledActive,
                     onRequestPage = onRequestPage,
-                    onScaleChanged = { scale ->
+                    onZoomStateChanged = { isZoomed ->
                         if (pagerState.currentPage == pagerIndex) {
-                            currentPageScale = scale
+                            isCurrentPageZoomed = isZoomed
                         }
                     },
                     onTapLeft = {
@@ -236,7 +237,7 @@ private fun ZoomablePagedSpread(
     resolvedPages: Map<Int, PageSource>,
     isSettledPage: Boolean,
     onRequestPage: (Int) -> Unit,
-    onScaleChanged: (Float) -> Unit,
+    onZoomStateChanged: (Boolean) -> Unit,
     onTapLeft: () -> Unit,
     onTapCenter: () -> Unit,
     onTapRight: () -> Unit,
@@ -246,6 +247,9 @@ private fun ZoomablePagedSpread(
     val coroutineScope = rememberCoroutineScope()
     val scaleAnim = remember { Animatable(MIN_ZOOM) }
     val offsetAnim = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val isZoomed by remember {
+        derivedStateOf { scaleAnim.value > ZOOM_ACTIVE_EPSILON }
+    }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     val edgeHandoffThresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
 
@@ -253,7 +257,7 @@ private fun ZoomablePagedSpread(
         if (!isSettledPage && (scaleAnim.value > MIN_ZOOM || offsetAnim.value != Offset.Zero)) {
             scaleAnim.snapTo(MIN_ZOOM)
             offsetAnim.snapTo(Offset.Zero)
-            onScaleChanged(MIN_ZOOM)
+            onZoomStateChanged(false)
         }
     }
 
@@ -288,7 +292,7 @@ private fun ZoomablePagedSpread(
                             if (scaleAnim.value > 1.05f) {
                                 launch { scaleAnim.animateTo(MIN_ZOOM, tween(220)) }
                                 launch { offsetAnim.animateTo(Offset.Zero, tween(220)) }
-                                onScaleChanged(MIN_ZOOM)
+                                onZoomStateChanged(false)
                             } else {
                                 val targetScale = DOUBLE_TAP_ZOOM
                                 val center = Offset(
@@ -297,7 +301,7 @@ private fun ZoomablePagedSpread(
                                 )
                                 val rawOffset = (center - tapOffset) * (targetScale - 1f)
                                 val clamped = clampPanOffset(rawOffset, targetScale, containerSize)
-                                onScaleChanged(targetScale)
+                                onZoomStateChanged(true)
                                 launch { scaleAnim.animateTo(targetScale, tween(220)) }
                                 launch { offsetAnim.animateTo(clamped, tween(220)) }
                             }
@@ -327,7 +331,7 @@ private fun ZoomablePagedSpread(
                                 scaleAnim.snapTo(newScale)
                                 offsetAnim.snapTo(newOffset)
                             }
-                            onScaleChanged(newScale)
+                            onZoomStateChanged(newScale > ZOOM_ACTIVE_EPSILON)
                             event.changes.forEach { it.consume() }
                         } else if (scaleAnim.value > ZOOM_ACTIVE_EPSILON) {
                             val panChange = event.calculatePan()
@@ -363,7 +367,7 @@ private fun ZoomablePagedSpread(
                                     scaleAnim.snapTo(MIN_ZOOM)
                                     offsetAnim.snapTo(Offset.Zero)
                                 }
-                                onScaleChanged(MIN_ZOOM)
+                                onZoomStateChanged(false)
                                 onSwipePastLeftEdge()
                                 break
                             } else if (overscrollX < -edgeHandoffThresholdPx) {
@@ -371,7 +375,7 @@ private fun ZoomablePagedSpread(
                                     scaleAnim.snapTo(MIN_ZOOM)
                                     offsetAnim.snapTo(Offset.Zero)
                                 }
-                                onScaleChanged(MIN_ZOOM)
+                                onZoomStateChanged(false)
                                 onSwipePastRightEdge()
                                 break
                             }
@@ -397,7 +401,7 @@ private fun ZoomablePagedSpread(
                     pageIndex = spread.pageIndex,
                     pageSource = source,
                     fitMode = fitMode,
-                    isZoomed = scaleAnim.value > ZOOM_ACTIVE_EPSILON,
+                    isZoomed = isZoomed,
                     modifier = zoomModifier,
                 )
             }
@@ -522,6 +526,9 @@ internal fun VerticalWebtoonReader(
     val coroutineScope = rememberCoroutineScope()
     val scaleAnim = remember { Animatable(MIN_ZOOM) }
     val offsetXAnim = remember { Animatable(0f) }
+    val isZoomed by remember {
+        derivedStateOf { scaleAnim.value > ZOOM_ACTIVE_EPSILON }
+    }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var lastProgrammaticTarget by remember { mutableIntStateOf(state.currentPage) }
 
@@ -529,6 +536,18 @@ internal fun VerticalWebtoonReader(
     val maxPullPx = triggerThresholdPx * 1.4f
     var pullOffsetPx by remember { mutableFloatStateOf(0f) }
     var snapBackJob by remember { mutableStateOf<Job?>(null) }
+    val showPrevOverscroll by remember {
+        derivedStateOf { pullOffsetPx > 8f }
+    }
+    val isPrevReadyToRelease by remember(triggerThresholdPx) {
+        derivedStateOf { pullOffsetPx >= triggerThresholdPx }
+    }
+    val showNextOverscroll by remember {
+        derivedStateOf { pullOffsetPx < -8f }
+    }
+    val isNextReadyToRelease by remember(triggerThresholdPx) {
+        derivedStateOf { pullOffsetPx <= -triggerThresholdPx }
+    }
 
     val latestHasPrevChapter by rememberUpdatedState(hasPrevChapter)
     val latestHasNextChapter by rememberUpdatedState(hasNextChapter)
@@ -720,7 +739,7 @@ internal fun VerticalWebtoonReader(
                     translationX = offsetXAnim.value
                 },
             verticalArrangement = Arrangement.spacedBy(0.dp),
-            userScrollEnabled = scaleAnim.value <= ZOOM_ACTIVE_EPSILON,
+            userScrollEnabled = !isZoomed,
         ) {
             items(
                 count = state.totalPages,
@@ -750,7 +769,7 @@ internal fun VerticalWebtoonReader(
         }
 
         AnimatedVisibility(
-            visible = pullOffsetPx > 8f && hasPrevChapter,
+            visible = showPrevOverscroll && hasPrevChapter,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -764,12 +783,12 @@ internal fun VerticalWebtoonReader(
         ) {
             VerticalOverscrollIndicator(
                 isNextChapter = false,
-                isReadyToRelease = pullOffsetPx >= triggerThresholdPx,
+                isReadyToRelease = isPrevReadyToRelease,
             )
         }
 
         AnimatedVisibility(
-            visible = pullOffsetPx < -8f && hasNextChapter,
+            visible = showNextOverscroll && hasNextChapter,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -783,7 +802,7 @@ internal fun VerticalWebtoonReader(
         ) {
             VerticalOverscrollIndicator(
                 isNextChapter = true,
-                isReadyToRelease = pullOffsetPx <= -triggerThresholdPx,
+                isReadyToRelease = isNextReadyToRelease,
             )
         }
     }
