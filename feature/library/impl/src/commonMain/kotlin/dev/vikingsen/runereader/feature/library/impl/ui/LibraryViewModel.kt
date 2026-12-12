@@ -295,6 +295,10 @@ class LibraryViewModel(
         userSelectedSegment.value = LibrarySegment.LOCAL_DOWNLOADS
     }
 
+    fun selectOpdsSegment() {
+        userSelectedSegment.value = LibrarySegment.OPDS
+    }
+
     fun updateSearchQuery(query: String) {
         searchQueryFlow.value = query
     }
@@ -422,6 +426,7 @@ class LibraryViewModel(
         authState: AuthState,
         manualSegment: LibrarySegment?,
     ): LibrarySegment = when {
+        manualSegment == LibrarySegment.OPDS -> LibrarySegment.OPDS
         authState is AuthState.LocalOnly || authState is AuthState.Unauthenticated -> {
             LibrarySegment.LOCAL_DOWNLOADS
         }

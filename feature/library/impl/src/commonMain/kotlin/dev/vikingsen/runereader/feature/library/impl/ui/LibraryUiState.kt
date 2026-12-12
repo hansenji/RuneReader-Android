@@ -12,6 +12,7 @@ import dev.vikingsen.runereader.core.model.ServerProfile
 
 enum class LibrarySegment {
     KAVITA,
+    OPDS,
     LOCAL_DOWNLOADS,
 }
 

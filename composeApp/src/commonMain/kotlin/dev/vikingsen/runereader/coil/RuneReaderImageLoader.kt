@@ -12,6 +12,8 @@ import dev.vikingsen.runereader.core.epub.EpubResourceFetcherFactory
 import dev.vikingsen.runereader.core.epub.EpubResourceKeyer
 import dev.vikingsen.runereader.core.network.coil.KavitaImageFetcher
 import dev.vikingsen.runereader.core.network.coil.KavitaImageKeyer
+import dev.vikingsen.runereader.core.network.coil.OpdsImageFetcher
+import dev.vikingsen.runereader.core.network.coil.OpdsImageKeyer
 import okio.Path
 import org.koin.core.Koin
 
@@ -23,6 +25,8 @@ fun createRuneReaderImageLoader(
 ): ImageLoader {
     val kavitaImageKeyer: KavitaImageKeyer = koin.get()
     val kavitaImageFetcherFactory: KavitaImageFetcher.Factory = koin.get()
+    val opdsImageKeyer: OpdsImageKeyer = koin.get()
+    val opdsImageFetcherFactory: OpdsImageFetcher.Factory = koin.get()
     val localCbzPageFetcherFactory: LocalCbzPageFetcherFactory = koin.get()
     val pdfPageKeyer: PdfPageKeyer = koin.get()
     val pdfPageFetcherFactory: PdfPageFetcherFactory = koin.get()
@@ -33,6 +37,8 @@ fun createRuneReaderImageLoader(
         .components {
             add(kavitaImageKeyer)
             add(kavitaImageFetcherFactory)
+            add(opdsImageKeyer)
+            add(opdsImageFetcherFactory)
             add(localCbzPageFetcherFactory)
             add(pdfPageKeyer)
             add(pdfPageFetcherFactory)

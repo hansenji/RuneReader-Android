@@ -22,6 +22,7 @@ import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.LocalComicRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.domain.repository.OpdsRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
 import dev.vikingsen.runereader.feature.home.api.HomeRoute
@@ -121,6 +122,10 @@ class MainActivityAdaptiveTest {
             every { isOnline } returns MutableStateFlow(true)
         }
         val epubParser = mockk<EpubDocumentParser>(relaxed = true)
+        val opdsRepository = mockk<OpdsRepository>(relaxed = true) {
+            every { observeCatalogs() } returns flowOf(emptyList())
+            every { observeActiveCatalogId() } returns flowOf(null)
+        }
 
         startKoin {
             modules(
@@ -133,6 +138,7 @@ class MainActivityAdaptiveTest {
                     single { settingsRepository }
                     single { networkMonitor }
                     single { epubParser }
+                    single { opdsRepository }
                 },
                 domainModule,
                 featureLoginModule,

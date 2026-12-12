@@ -10,4 +10,7 @@ interface TokenStorage {
     suspend fun clearAuthTokens(serverId: String)
     suspend fun removeServerTokens(serverId: String)
     suspend fun clearAll()
+    suspend fun getOpdsPassword(catalogId: String): String? = null
+    suspend fun saveOpdsPassword(catalogId: String, password: String) {}
+    suspend fun removeOpdsPassword(catalogId: String) {}
 }

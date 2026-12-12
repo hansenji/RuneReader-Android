@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RemoveDone
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
@@ -118,9 +119,11 @@ fun LibraryScreen(
     onOpenLocalComic: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onAddServer: () -> Unit = onOpenSettings,
+    opdsViewModel: OpdsCatalogViewModel? = null,
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val opdsUiState = opdsViewModel?.uiState?.collectAsStateWithLifecycle()?.value
     val downloadNotificationPromptShown by viewModel.downloadNotificationPromptShown.collectAsStateWithLifecycle()
     val pagedSeries = viewModel.pagedSeries.collectAsLazyPagingItems()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -156,6 +159,19 @@ fun LibraryScreen(
         }
     }
 
+    LaunchedEffect(opdsViewModel) {
+        opdsViewModel?.events?.collect { event ->
+            when (event) {
+                is OpdsCatalogEvent.OpenDownloadedBook -> {
+                    onOpenLocalComic(event.localComicId)
+                }
+                is OpdsCatalogEvent.ShowMessage -> {
+                    snackbarHostState.showSnackbar(event.message)
+                }
+            }
+        }
+    }
+
     LibraryContent(
         uiState = uiState,
         pagedSeries = pagedSeries,
@@ -163,7 +179,31 @@ fun LibraryScreen(
         onSwitchServer = viewModel::switchServer,
         onAddServer = onAddServer,
         onSelectLibrary = viewModel::selectLibrary,
+        onSelectOpds = viewModel::selectOpdsSegment,
         onSelectLocalDownloads = viewModel::selectLocalDownloadsSegment,
+        opdsContent = if (opdsViewModel != null && opdsUiState != null) {
+            {
+                OpdsCatalogSection(
+                    uiState = opdsUiState,
+                    onSelectCatalog = opdsViewModel::selectCatalog,
+                    onRefresh = opdsViewModel::refreshCurrentFeed,
+                    onOpenNavigationEntry = opdsViewModel::openNavigationEntry,
+                    onOpenFacet = opdsViewModel::openFacet,
+                    onNavigateBack = opdsViewModel::navigateBack,
+                    onNavigateToRoot = opdsViewModel::navigateToRoot,
+                    onSearchQueryChange = opdsViewModel::updateSearchQuery,
+                    onSubmitSearch = opdsViewModel::submitSearch,
+                    onLoadNextPage = opdsViewModel::loadNextPage,
+                    onSelectEntry = opdsViewModel::selectEntry,
+                    onDownloadAndOpen = opdsViewModel::downloadAndOpen,
+                    onOpenAddCatalogDialog = opdsViewModel::openAddCatalogDialog,
+                    onDismissAddCatalogDialog = opdsViewModel::dismissAddCatalogDialog,
+                    onSaveCatalog = opdsViewModel::saveCatalog,
+                )
+            }
+        } else {
+            null
+        },
         onSearchQueryChange = viewModel::updateSearchQuery,
         onSortFieldChange = viewModel::updateSortField,
         onToggleSortAscending = viewModel::toggleSortAscending,
@@ -216,6 +256,8 @@ internal fun LibraryContent(
     onSwitchServer: (String) -> Unit = {},
     onAddServer: () -> Unit = onOpenSettings,
     onQuickLaunchSeries: (serverId: String, seriesId: Int) -> Unit = { _, _ -> },
+    onSelectOpds: () -> Unit = {},
+    opdsContent: (@Composable () -> Unit)? = null,
 ) {
     var sheetSeries by remember { mutableStateOf<Series?>(null) }
     var sheetLocalComic by remember { mutableStateOf<LocalComic?>(null) }
@@ -360,20 +402,23 @@ internal fun LibraryContent(
             LibrarySwitcherRow(
                 uiState = uiState,
                 onSelectLibrary = onSelectLibrary,
+                onSelectOpds = onSelectOpds,
                 onSelectLocalDownloads = onSelectLocalDownloads,
             )
 
-            SearchSortFilterBar(
-                searchQuery = uiState.searchQuery,
-                sortField = uiState.sortField,
-                sortAscending = uiState.sortAscending,
-                readFilter = uiState.readFilter,
-                showKavitaControls = uiState.selectedSegment == LibrarySegment.KAVITA,
-                onSearchQueryChange = onSearchQueryChange,
-                onSortFieldChange = onSortFieldChange,
-                onToggleSortAscending = onToggleSortAscending,
-                onReadFilterChange = onReadFilterChange,
-            )
+            if (uiState.selectedSegment != LibrarySegment.OPDS) {
+                SearchSortFilterBar(
+                    searchQuery = uiState.searchQuery,
+                    sortField = uiState.sortField,
+                    sortAscending = uiState.sortAscending,
+                    readFilter = uiState.readFilter,
+                    showKavitaControls = uiState.selectedSegment == LibrarySegment.KAVITA,
+                    onSearchQueryChange = onSearchQueryChange,
+                    onSortFieldChange = onSortFieldChange,
+                    onToggleSortAscending = onToggleSortAscending,
+                    onReadFilterChange = onReadFilterChange,
+                )
+            }
 
             when (uiState.selectedSegment) {
                 LibrarySegment.KAVITA -> {
@@ -388,6 +433,9 @@ internal fun LibraryContent(
                             onSeriesLongClick = { sheetSeries = it },
                         )
                     }
+                }
+                LibrarySegment.OPDS -> {
+                    opdsContent?.invoke()
                 }
                 LibrarySegment.LOCAL_DOWNLOADS -> {
                     LocalAndDownloadsView(
@@ -599,6 +647,7 @@ private fun StatusBanner(
 private fun LibrarySwitcherRow(
     uiState: LibraryUiState,
     onSelectLibrary: (Int?) -> Unit,
+    onSelectOpds: () -> Unit,
     onSelectLocalDownloads: () -> Unit,
 ) {
     LazyRow(
@@ -627,6 +676,21 @@ private fun LibrarySwitcherRow(
                     colors = chipColors(),
                 )
             }
+        }
+        item(key = "opds_catalogs") {
+            FilterChip(
+                selected = uiState.selectedSegment == LibrarySegment.OPDS,
+                onClick = onSelectOpds,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Public,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                label = { Text(text = "OPDS") },
+                colors = chipColors(),
+            )
         }
         item(key = "local_downloads") {
             FilterChip(

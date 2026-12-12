@@ -55,6 +55,7 @@ class LocalComicRepositoryImpl(
     override suspend fun importFromUri(
         uri: String,
         isActionView: Boolean,
+        titleOverride: String?,
     ): Result<LocalComic> = withContext(Dispatchers.IO) {
         var persistedResult: PersistedLocalComicUri? = null
         var createdCoverFile: Path? = null
@@ -91,12 +92,13 @@ class LocalComicRepositoryImpl(
             if (isPdf) {
                 pageCount = pdfPageRenderer.getPageCount(persistedUri).getOrThrow()
                 coverResult = extractPdfCoverImage(persistedUri)
-                title = stripArchiveExtension(displayName)
+                title = titleOverride?.takeIf { it.isNotBlank() } ?: stripArchiveExtension(displayName)
             } else if (parsedEpub != null) {
                 require(parsedEpub.spine.isNotEmpty()) { "EPUB contains no readable chapters" }
                 pageCount = parsedEpub.spine.size
                 coverResult = extractEpubCoverImage(persistedUri, parsedEpub.metadata.coverHref)
                 title = parsedEpub.metadata.title.takeIf { it.isNotBlank() }
+                    ?: titleOverride?.takeIf { it.isNotBlank() }
                     ?: stripArchiveExtension(displayName)
             } else {
                 val pages = archiveExtractor.listPages(persistedUri).getOrThrow()
@@ -105,7 +107,7 @@ class LocalComicRepositoryImpl(
                     persistedUri = persistedUri,
                     firstEntryName = pages.first().entryName,
                 )
-                title = stripArchiveExtension(displayName)
+                title = titleOverride?.takeIf { it.isNotBlank() } ?: stripArchiveExtension(displayName)
             }
             createdCoverFile = coverResult?.createdFile
             val coverPath = coverResult?.path

@@ -13,6 +13,7 @@ import dev.vikingsen.runereader.core.model.EpubLayoutMode
 import dev.vikingsen.runereader.core.model.EpubTextAlign
 import dev.vikingsen.runereader.core.model.EpubTheme
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
@@ -99,10 +100,29 @@ class DataStorePreferencesManager(
     }
 
     @Serializable
+    internal data class OpdsCatalogProfileDto(
+        val id: String,
+        val name: String,
+        val catalogUrl: String,
+        val username: String? = null,
+        val createdAtEpochMs: Long = 0L,
+    ) {
+        fun toModel(): OpdsCatalogProfile = OpdsCatalogProfile(
+            id = id,
+            name = name,
+            catalogUrl = catalogUrl,
+            username = username,
+            createdAtEpochMs = createdAtEpochMs,
+        )
+    }
+
+    @Serializable
     internal data class AppPreferencesDto(
         val serverProfiles: List<ServerProfileDto> = emptyList(),
         val activeServerId: String? = null,
         val homeServerFilterId: String? = null,
+        val opdsCatalogs: List<OpdsCatalogProfileDto> = emptyList(),
+        val activeOpdsCatalogId: String? = null,
         val serverUrl: String? = null,
         val username: String? = null,
         val isLocalOnlyMode: Boolean = false,
@@ -133,6 +153,8 @@ class DataStorePreferencesManager(
             serverProfiles = serverProfiles.map { it.toModel() },
             activeServerId = activeServerId,
             homeServerFilterId = homeServerFilterId,
+            opdsCatalogs = opdsCatalogs.map { it.toModel() },
+            activeOpdsCatalogId = activeOpdsCatalogId,
             serverUrl = serverUrl,
             username = username,
             isLocalOnlyMode = isLocalOnlyMode,
@@ -197,10 +219,20 @@ class DataStorePreferencesManager(
             createdAtEpochMs = createdAtEpochMs,
         )
 
+        private fun OpdsCatalogProfile.toDto(): OpdsCatalogProfileDto = OpdsCatalogProfileDto(
+            id = id,
+            name = name,
+            catalogUrl = catalogUrl,
+            username = username,
+            createdAtEpochMs = createdAtEpochMs,
+        )
+
         private fun AppPreferences.toDto(): AppPreferencesDto = AppPreferencesDto(
             serverProfiles = serverProfiles.map { it.toDto() },
             activeServerId = activeServerId,
             homeServerFilterId = homeServerFilterId,
+            opdsCatalogs = opdsCatalogs.map { it.toDto() },
+            activeOpdsCatalogId = activeOpdsCatalogId,
             serverUrl = serverUrl,
             username = username,
             isLocalOnlyMode = isLocalOnlyMode,

@@ -22,6 +22,7 @@ class FakeTokenStorage(
 
     private val mutex = Mutex()
     private val mutableTokens = MutableStateFlow(initialTokensByServer)
+    private val opdsPasswords = mutableMapOf<String, String>()
 
     var clearAuthTokensCount: Int = 0
         private set
@@ -58,6 +59,22 @@ class FakeTokenStorage(
     override suspend fun clearAll() {
         mutex.withLock {
             mutableTokens.value = emptyMap()
+        }
+    }
+
+    override suspend fun getOpdsPassword(catalogId: String): String? = mutex.withLock {
+        opdsPasswords[catalogId]
+    }
+
+    override suspend fun saveOpdsPassword(catalogId: String, password: String) {
+        mutex.withLock {
+            opdsPasswords[catalogId] = password
+        }
+    }
+
+    override suspend fun removeOpdsPassword(catalogId: String) {
+        mutex.withLock {
+            opdsPasswords.remove(catalogId)
         }
     }
 }

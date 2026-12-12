@@ -48,7 +48,10 @@ class JvmTinkTokenStorage(
         dataStore.updateData { current ->
             val updated = current.normalized().toMutableMap()
             updated[serverId] = tokens
-            SecureTokenStore(tokensByServer = updated)
+            SecureTokenStore(
+                tokensByServer = updated,
+                opdsPasswordsByCatalog = current.opdsPasswordsByCatalog,
+            )
         }
     }
 
@@ -60,7 +63,10 @@ class JvmTinkTokenStorage(
                 accessToken = null,
                 refreshToken = null,
             )
-            SecureTokenStore(tokensByServer = updated)
+            SecureTokenStore(
+                tokensByServer = updated,
+                opdsPasswordsByCatalog = current.opdsPasswordsByCatalog,
+            )
         }
     }
 
@@ -68,12 +74,42 @@ class JvmTinkTokenStorage(
         dataStore.updateData { current ->
             val updated = current.normalized().toMutableMap()
             updated.remove(serverId)
-            SecureTokenStore(tokensByServer = updated)
+            SecureTokenStore(
+                tokensByServer = updated,
+                opdsPasswordsByCatalog = current.opdsPasswordsByCatalog,
+            )
         }
     }
 
     override suspend fun clearAll() {
-        dataStore.updateData { SecureTokenStore() }
+        dataStore.updateData { current ->
+            SecureTokenStore(opdsPasswordsByCatalog = current.opdsPasswordsByCatalog)
+        }
+    }
+
+    override suspend fun getOpdsPassword(catalogId: String): String? =
+        dataStore.data.first().opdsPasswordsByCatalog[catalogId]
+
+    override suspend fun saveOpdsPassword(catalogId: String, password: String) {
+        dataStore.updateData { current ->
+            val updated = current.opdsPasswordsByCatalog.toMutableMap()
+            updated[catalogId] = password
+            SecureTokenStore(
+                tokensByServer = current.normalized(),
+                opdsPasswordsByCatalog = updated,
+            )
+        }
+    }
+
+    override suspend fun removeOpdsPassword(catalogId: String) {
+        dataStore.updateData { current ->
+            val updated = current.opdsPasswordsByCatalog.toMutableMap()
+            updated.remove(catalogId)
+            SecureTokenStore(
+                tokensByServer = current.normalized(),
+                opdsPasswordsByCatalog = updated,
+            )
+        }
     }
 
     private class EncryptedTokensSerializer(

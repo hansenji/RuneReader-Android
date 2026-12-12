@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.OfflineStorageStats
+import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.ServerProfile
 
@@ -22,6 +23,11 @@ data class SettingsUiState(
     val isClearingCache: Boolean = false,
     val disconnectTargetServerId: String? = null,
     val renameTargetProfile: ServerProfile? = null,
+    val showOpdsCatalogDialog: Boolean = false,
+    val editingOpdsCatalog: OpdsCatalogProfile? = null,
+    val isSavingOpdsCatalog: Boolean = false,
+    val opdsCatalogDialogError: String? = null,
+    val removeTargetOpdsCatalog: OpdsCatalogProfile? = null,
     val statusMessage: SettingsStatusMessage? = null,
 ) {
     val showDisconnectConfirmDialog: Boolean

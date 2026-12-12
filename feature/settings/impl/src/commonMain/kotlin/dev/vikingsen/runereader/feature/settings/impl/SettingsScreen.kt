@@ -78,6 +78,7 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,6 +86,7 @@ import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
@@ -141,6 +143,12 @@ fun SettingsRouteScreen(
         onRemovePinnedChapter = viewModel::onRemovePinnedChapter,
         onCancelChapterDownload = viewModel::onCancelChapterDownload,
         onStatusMessageConsumed = viewModel::onStatusMessageConsumed,
+        onOpenAddOpdsCatalog = viewModel::onOpenAddOpdsCatalog,
+        onDismissOpdsCatalogDialog = viewModel::onDismissOpdsCatalogDialog,
+        onSaveOpdsCatalog = viewModel::onSaveOpdsCatalog,
+        onRequestRemoveOpdsCatalog = viewModel::onRequestRemoveOpdsCatalog,
+        onDismissRemoveOpdsCatalogDialog = viewModel::onDismissRemoveOpdsCatalogDialog,
+        onConfirmRemoveOpdsCatalog = viewModel::onConfirmRemoveOpdsCatalog,
         modifier = modifier,
     )
 }
@@ -177,6 +185,12 @@ fun SettingsScreen(
     onRequestRenameServer: (ServerProfile) -> Unit = {},
     onDismissRenameDialog: () -> Unit = {},
     onConfirmRenameServer: (serverId: String, newName: String) -> Unit = { _, _ -> },
+    onOpenAddOpdsCatalog: (OpdsCatalogProfile?) -> Unit = {},
+    onDismissOpdsCatalogDialog: () -> Unit = {},
+    onSaveOpdsCatalog: (name: String, url: String, username: String, password: String) -> Unit = { _, _, _, _ -> },
+    onRequestRemoveOpdsCatalog: (OpdsCatalogProfile) -> Unit = {},
+    onDismissRemoveOpdsCatalogDialog: () -> Unit = {},
+    onConfirmRemoveOpdsCatalog: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val statusMessageText = uiState.statusMessage?.let { statusMessageText(it) }
@@ -212,6 +226,42 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = onDismissRenameDialog) {
                     Text(text = stringResource(Res.string.settings_disconnect_dialog_cancel))
+                }
+            },
+        )
+    }
+
+    if (uiState.showOpdsCatalogDialog) {
+        SettingsOpdsCatalogDialog(
+            editing = uiState.editingOpdsCatalog,
+            isSaving = uiState.isSavingOpdsCatalog,
+            errorMessage = uiState.opdsCatalogDialogError,
+            onDismiss = onDismissOpdsCatalogDialog,
+            onSave = onSaveOpdsCatalog,
+        )
+    }
+
+    uiState.removeTargetOpdsCatalog?.let { target ->
+        AlertDialog(
+            onDismissRequest = onDismissRemoveOpdsCatalogDialog,
+            title = { Text("Remove ${target.name}?") },
+            text = {
+                Text("This removes the OPDS catalog and its saved credentials. Books you already downloaded remain in your Local Library.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmRemoveOpdsCatalog,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) {
+                    Text("Remove")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissRemoveOpdsCatalogDialog) {
+                    Text("Cancel")
                 }
             },
         )
@@ -308,6 +358,17 @@ fun SettingsScreen(
                         onRequestRenameServer = onRequestRenameServer,
                         onConnectServerClick = onConnectServerClick,
                         onRequestDisconnect = onRequestDisconnect,
+                    )
+                }
+
+                item(key = "section_opds") {
+                    SectionHeader(title = "OPDS Catalogs")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OpdsCatalogsCard(
+                        catalogs = uiState.preferences.opdsCatalogs,
+                        onAddCatalog = { onOpenAddOpdsCatalog(null) },
+                        onEditCatalog = { onOpenAddOpdsCatalog(it) },
+                        onRemoveCatalog = onRequestRemoveOpdsCatalog,
                     )
                 }
 
@@ -1212,4 +1273,177 @@ private fun formatDecimal(value: Double, decimals: Int): String {
     val whole = scaled / factor
     val frac = (scaled % factor).toString().padStart(decimals, '0')
     return "$whole.$frac"
+}
+
+@Composable
+private fun OpdsCatalogsCard(
+    catalogs: List<OpdsCatalogProfile>,
+    onAddCatalog: () -> Unit,
+    onEditCatalog: (OpdsCatalogProfile) -> Unit,
+    onRemoveCatalog: (OpdsCatalogProfile) -> Unit,
+) {
+    SettingsCard {
+        if (catalogs.isEmpty()) {
+            Text(
+                text = "No OPDS catalogs configured yet. Add an OPDS 1.2 or 2.0 catalog to browse and download books.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        } else {
+            catalogs.forEachIndexed { index, catalog ->
+                if (index > 0) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = catalog.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = catalog.catalogUrl,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!catalog.username.isNullOrBlank()) {
+                            Text(
+                                text = "Basic Auth (${catalog.username})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    IconButton(onClick = { onEditCatalog(catalog) }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "Edit ${catalog.name}",
+                        )
+                    }
+                    IconButton(onClick = { onRemoveCatalog(catalog) }) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Remove ${catalog.name}",
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        OutlinedButton(
+            onClick = onAddCatalog,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Add,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Add OPDS Catalog")
+        }
+    }
+}
+
+@Composable
+private fun SettingsOpdsCatalogDialog(
+    editing: OpdsCatalogProfile?,
+    isSaving: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, url: String, username: String, password: String) -> Unit,
+) {
+    var name by remember(editing?.id) { mutableStateOf(editing?.name.orEmpty()) }
+    var url by remember(editing?.id) { mutableStateOf(editing?.catalogUrl.orEmpty()) }
+    var username by remember(editing?.id) { mutableStateOf(editing?.username.orEmpty()) }
+    var password by remember(editing?.id) { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        title = { Text(if (editing != null) "Edit OPDS Catalog" else "Add OPDS Catalog") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("Catalog URL") },
+                    placeholder = { Text("https://example.com/opds") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name (optional)") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text("Username (optional)") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = {
+                        Text(
+                            if (editing != null && editing.requiresAuth) {
+                                "Password (leave blank to keep existing)"
+                            } else {
+                                "Password (optional)"
+                            },
+                        )
+                    },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(name, url, username, password) },
+                enabled = url.trim().isNotEmpty() && !isSaving,
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isSaving) {
+                Text("Cancel")
+            }
+        },
+    )
 }

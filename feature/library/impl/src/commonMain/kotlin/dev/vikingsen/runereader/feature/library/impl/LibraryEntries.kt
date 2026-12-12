@@ -10,6 +10,7 @@ import dev.vikingsen.runereader.feature.library.impl.ui.CollectionDetailScreen
 import dev.vikingsen.runereader.feature.library.impl.ui.CollectionDetailViewModel
 import dev.vikingsen.runereader.feature.library.impl.ui.LibraryScreen
 import dev.vikingsen.runereader.feature.library.impl.ui.LibraryViewModel
+import dev.vikingsen.runereader.feature.library.impl.ui.OpdsCatalogViewModel
 import dev.vikingsen.runereader.feature.library.impl.ui.ReadingListDetailScreen
 import dev.vikingsen.runereader.feature.library.impl.ui.ReadingListDetailViewModel
 import dev.vikingsen.runereader.feature.library.impl.ui.SeriesDetailScreen
@@ -29,8 +30,10 @@ fun EntryProviderScope<NavKey>.libraryEntries(
         val viewModel: LibraryViewModel = koinViewModel {
             parametersOf(route.showLocalTab)
         }
+        val opdsViewModel: OpdsCatalogViewModel = koinViewModel()
         LibraryScreen(
             viewModel = viewModel,
+            opdsViewModel = opdsViewModel,
             onOpenSeries = onOpenSeries,
             onOpenChapter = onOpenChapter,
             onOpenLocalComic = onOpenLocalComic,

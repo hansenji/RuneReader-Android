@@ -21,6 +21,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(project(":core:model"))
+            implementation(project(":core:opds"))
             implementation(project(":core:preferences"))
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.content.negotiation)

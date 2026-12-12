@@ -8,6 +8,7 @@ import dev.vikingsen.runereader.data.repository.AuthRepositoryImpl
 import dev.vikingsen.runereader.data.repository.LibraryRepositoryImpl
 import dev.vikingsen.runereader.data.repository.LocalComicRepositoryImpl
 import dev.vikingsen.runereader.data.repository.OfflineRepositoryImpl
+import dev.vikingsen.runereader.data.repository.OpdsRepositoryImpl
 import dev.vikingsen.runereader.data.repository.ReaderRepositoryImpl
 import dev.vikingsen.runereader.data.repository.SettingsRepositoryImpl
 import dev.vikingsen.runereader.data.sync.AppSyncCoordinator
@@ -16,6 +17,7 @@ import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.LocalComicRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.domain.repository.OpdsRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
 import org.koin.core.module.Module
@@ -171,4 +173,13 @@ val dataModule = module {
         )
     }
     single<SettingsRepositoryImpl>() bind SettingsRepository::class
+    single<OpdsRepository> {
+        OpdsRepositoryImpl(
+            remoteDataSource = get(),
+            preferencesManager = get(),
+            tokenStorage = get(),
+            localComicRepository = get(),
+            storageProvider = get(),
+        )
+    }
 }

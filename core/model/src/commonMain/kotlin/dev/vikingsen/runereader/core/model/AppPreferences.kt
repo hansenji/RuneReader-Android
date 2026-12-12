@@ -4,6 +4,8 @@ data class AppPreferences(
     val serverProfiles: List<ServerProfile> = emptyList(),
     val activeServerId: String? = null,
     val homeServerFilterId: String? = null,
+    val opdsCatalogs: List<OpdsCatalogProfile> = emptyList(),
+    val activeOpdsCatalogId: String? = null,
     val serverUrl: String? = null,
     val username: String? = null,
     val isLocalOnlyMode: Boolean = false,
@@ -32,4 +34,7 @@ data class AppPreferences(
 ) {
     val activeServerProfile: ServerProfile?
         get() = serverProfiles.firstOrNull { it.id == activeServerId } ?: serverProfiles.firstOrNull()
+
+    val activeOpdsCatalog: OpdsCatalogProfile?
+        get() = opdsCatalogs.firstOrNull { it.id == activeOpdsCatalogId } ?: opdsCatalogs.firstOrNull()
 }

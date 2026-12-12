@@ -6,7 +6,11 @@ import kotlinx.coroutines.flow.Flow
 interface LocalComicRepository {
     fun observeLocalComics(): Flow<List<LocalComic>>
 
-    suspend fun importFromUri(uri: String, isActionView: Boolean = false): Result<LocalComic>
+    suspend fun importFromUri(
+        uri: String,
+        isActionView: Boolean = false,
+        titleOverride: String? = null,
+    ): Result<LocalComic>
 
     suspend fun deleteLocalComic(id: Long)
 }

@@ -75,4 +75,30 @@ class HttpClientFactory(
             }
         }
     }
+
+    fun createOpdsClient(
+        engine: HttpClientEngine? = null,
+        logLevel: LogLevel = LogLevel.NONE,
+    ): HttpClient {
+        val resolvedEngine = engine ?: createDefaultHttpClientEngine()
+        return HttpClient(resolvedEngine) {
+            expectSuccess = false
+
+            install(HttpRedirect) {
+                checkHttpMethod = true
+                allowHttpsDowngrade = false
+            }
+
+            install(HttpTimeout) {
+                connectTimeoutMillis = 15_000L
+                requestTimeoutMillis = 120_000L
+                socketTimeoutMillis = 30_000L
+            }
+
+            install(Logging) {
+                logger = sanitizedLogger
+                level = logLevel
+            }
+        }
+    }
 }

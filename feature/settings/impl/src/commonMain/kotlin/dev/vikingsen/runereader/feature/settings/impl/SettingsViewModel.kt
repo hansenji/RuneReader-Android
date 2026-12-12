@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
@@ -12,6 +13,7 @@ import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
+import dev.vikingsen.runereader.domain.repository.OpdsRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
 import kotlinx.coroutines.channels.Channel
@@ -30,6 +32,7 @@ class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     private val offlineRepository: OfflineRepository,
     private val readerRepository: ReaderRepository,
+    private val opdsRepository: OpdsRepository? = null,
 ) : ViewModel() {
 
     private data class LocalUiState(
@@ -37,6 +40,11 @@ class SettingsViewModel(
         val isClearingCache: Boolean = false,
         val disconnectTargetServerId: String? = null,
         val renameTargetProfile: ServerProfile? = null,
+        val showOpdsCatalogDialog: Boolean = false,
+        val editingOpdsCatalog: OpdsCatalogProfile? = null,
+        val isSavingOpdsCatalog: Boolean = false,
+        val opdsCatalogDialogError: String? = null,
+        val removeTargetOpdsCatalog: OpdsCatalogProfile? = null,
         val statusMessage: SettingsStatusMessage? = null,
     )
 
@@ -61,6 +69,11 @@ class SettingsViewModel(
             isClearingCache = local.isClearingCache,
             disconnectTargetServerId = local.disconnectTargetServerId,
             renameTargetProfile = local.renameTargetProfile,
+            showOpdsCatalogDialog = local.showOpdsCatalogDialog,
+            editingOpdsCatalog = local.editingOpdsCatalog,
+            isSavingOpdsCatalog = local.isSavingOpdsCatalog,
+            opdsCatalogDialogError = local.opdsCatalogDialogError,
+            removeTargetOpdsCatalog = local.removeTargetOpdsCatalog,
             statusMessage = local.statusMessage,
         )
     }.stateIn(
@@ -274,6 +287,83 @@ class SettingsViewModel(
 
     fun onStatusMessageConsumed() {
         localUiState.update { it.copy(statusMessage = null) }
+    }
+
+    fun onOpenAddOpdsCatalog(editing: OpdsCatalogProfile? = null) {
+        localUiState.update {
+            it.copy(
+                showOpdsCatalogDialog = true,
+                editingOpdsCatalog = editing,
+                opdsCatalogDialogError = null,
+            )
+        }
+    }
+
+    fun onDismissOpdsCatalogDialog() {
+        localUiState.update {
+            it.copy(
+                showOpdsCatalogDialog = false,
+                editingOpdsCatalog = null,
+                opdsCatalogDialogError = null,
+            )
+        }
+    }
+
+    fun onSaveOpdsCatalog(
+        name: String,
+        catalogUrl: String,
+        username: String,
+        password: String,
+    ) {
+        val repo = opdsRepository ?: return
+        if (localUiState.value.isSavingOpdsCatalog) return
+        val editingId = localUiState.value.editingOpdsCatalog?.id
+        viewModelScope.launch {
+            localUiState.update { it.copy(isSavingOpdsCatalog = true, opdsCatalogDialogError = null) }
+            repo.addOrUpdateCatalog(
+                name = name,
+                catalogUrl = catalogUrl,
+                username = username.trim().ifBlank { null },
+                password = password.ifEmpty { null },
+                editingCatalogId = editingId,
+            ).fold(
+                onSuccess = {
+                    localUiState.update {
+                        it.copy(
+                            isSavingOpdsCatalog = false,
+                            showOpdsCatalogDialog = false,
+                            editingOpdsCatalog = null,
+                            opdsCatalogDialogError = null,
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    localUiState.update {
+                        it.copy(
+                            isSavingOpdsCatalog = false,
+                            opdsCatalogDialogError = error.message ?: "Could not connect to OPDS catalog",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun onRequestRemoveOpdsCatalog(catalog: OpdsCatalogProfile) {
+        localUiState.update { it.copy(removeTargetOpdsCatalog = catalog) }
+    }
+
+    fun onDismissRemoveOpdsCatalogDialog() {
+        localUiState.update { it.copy(removeTargetOpdsCatalog = null) }
+    }
+
+    fun onConfirmRemoveOpdsCatalog() {
+        val target = localUiState.value.removeTargetOpdsCatalog ?: return
+        val repo = opdsRepository ?: return
+        localUiState.update { it.copy(removeTargetOpdsCatalog = null) }
+        viewModelScope.launch {
+            repo.removeCatalog(target.id)
+        }
     }
 
     companion object {
