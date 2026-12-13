@@ -4,7 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.Collection
+import dev.vikingsen.runereader.core.model.ContentSource
+import dev.vikingsen.runereader.core.model.ContentSourceIds
+import dev.vikingsen.runereader.core.model.ContinueReadingItem
 import dev.vikingsen.runereader.core.model.DownloadStatus
+import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.domain.network.NetworkMonitor
@@ -13,6 +17,7 @@ import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.LocalComicRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
+import dev.vikingsen.runereader.domain.repository.SourceRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -42,25 +47,35 @@ class HomeViewModel(
     private val offlineRepository: OfflineRepository,
     private val networkMonitor: NetworkMonitor,
     private val settingsRepository: SettingsRepository? = null,
+    private val sourceRepository: SourceRepository? = null,
 ) : ViewModel() {
 
     private val syncState = MutableStateFlow(HomeSyncState())
     private val quickLaunchingSeriesKeyFlow = MutableStateFlow<Pair<String, Int>?>(null)
-    private val localServerFilterFlow = MutableStateFlow<String?>(null)
+    private val localSourceFilterFlow = MutableStateFlow<String?>(null)
     private var activeLoadJob: Job? = null
 
     private val _events = MutableSharedFlow<HomeEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<HomeEvent> = _events.asSharedFlow()
 
-    private val selectedServerFilterFlow: Flow<String?> = combine(
-        authRepository.authState,
-        settingsRepository?.observePreferences()?.map { it.homeServerFilterId } ?: localServerFilterFlow,
-    ) { authState, savedFilter ->
-        val profiles = (authState as? AuthState.Authenticated)?.profiles.orEmpty()
-        if (savedFilter != null && profiles.any { it.id == savedFilter }) savedFilter else null
+    private val sourcesFlow: Flow<List<ContentSource>> = sourceRepository?.observeSources()
+        ?: authRepository.authState.map { authState ->
+            val profiles = (authState as? AuthState.Authenticated)?.profiles.orEmpty()
+            profiles.map { ContentSource.Kavita(it) } + ContentSource.Local
+        }.distinctUntilChanged()
+
+    private val selectedSourceFilterFlow: Flow<String?> = combine(
+        sourcesFlow,
+        settingsRepository?.observePreferences()?.map { it.homeServerFilterId } ?: localSourceFilterFlow,
+    ) { sources, savedFilter ->
+        resolveSourceFilter(savedFilter, sources)
     }.distinctUntilChanged()
 
-    private val shelvesFlow: Flow<HomeShelvesSnapshot> = selectedServerFilterFlow.flatMapLatest { filterId ->
+    private val selectedKavitaServerIdFlow: Flow<String?> = selectedSourceFilterFlow
+        .map { sourceId -> sourceId?.let(ContentSourceIds::parseKavitaServerId) }
+        .distinctUntilChanged()
+
+    private val shelvesFlow: Flow<HomeShelvesSnapshot> = selectedKavitaServerIdFlow.flatMapLatest { filterId ->
         combine(
             combine(
                 libraryRepository.observeOnDeck(filterId),
@@ -88,15 +103,14 @@ class HomeViewModel(
         }
     }
 
-    val uiState: StateFlow<HomeUiState> = combine(
+    private val baseStateFlow: Flow<HomeBaseState> = combine(
         combine(
             authRepository.authState,
             networkMonitor.isOnline,
             localComicRepository.observeLocalComics(),
             offlineRepository.observePinnedChapters(),
-            selectedServerFilterFlow,
-        ) { authState, isOnline, localComics, pinnedChapters, filterId ->
-            HomeBaseState(
+        ) { authState, isOnline, localComics, pinnedChapters ->
+            HomeRawInputs(
                 authState = authState,
                 isOnline = isOnline,
                 localComics = localComics,
@@ -105,19 +119,81 @@ class HomeViewModel(
                     .filter { it.status == DownloadStatus.DOWNLOADED }
                     .map { it.serverId to it.seriesId }
                     .toSet(),
-                selectedServerFilterId = filterId,
             )
         },
+        sourcesFlow,
+        selectedSourceFilterFlow,
+    ) { raw, sources, filterId ->
+        HomeBaseState(
+            authState = raw.authState,
+            isOnline = raw.isOnline,
+            localComics = raw.localComics,
+            downloadedSeriesKeys = raw.downloadedSeriesKeys,
+            sources = sources,
+            selectedSourceFilterId = filterId,
+        )
+    }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        baseStateFlow,
         shelvesFlow,
         syncState,
         quickLaunchingSeriesKeyFlow,
     ) { base, shelves, sync, launchingKey ->
-        val visibleShelves = if (base.authState is AuthState.Authenticated) {
-            shelves
-        } else {
-            HomeShelvesSnapshot()
+        val selectedSourceId = base.selectedSourceFilterId
+        val selectedKavitaServerId = selectedSourceId?.let(ContentSourceIds::parseKavitaServerId)
+        val selectedOpdsCatalogId = selectedSourceId?.let(ContentSourceIds::parseOpdsCatalogId)
+        val showKavita = base.authState is AuthState.Authenticated &&
+            (selectedSourceId == null || selectedKavitaServerId != null)
+        val visibleShelves = if (showKavita) shelves else HomeShelvesSnapshot()
+
+        val activeOpdsIds = base.sources.filterIsInstance<ContentSource.Opds>().map { it.catalogId }.toSet()
+        val filteredLocalComics = when {
+            selectedSourceId == null -> base.localComics
+            selectedKavitaServerId != null -> emptyList()
+            selectedOpdsCatalogId != null -> base.localComics.filter { it.sourceOpdsCatalogId == selectedOpdsCatalogId }
+            selectedSourceId == ContentSourceIds.LOCAL -> base.localComics.filter {
+                it.sourceOpdsCatalogId == null || it.sourceOpdsCatalogId !in activeOpdsIds
+            }
+            else -> base.localComics
         }
+
         val profiles = (base.authState as? AuthState.Authenticated)?.profiles.orEmpty()
+        val sourceLabels = base.sources.associate { source ->
+            source.id to when (source) {
+                is ContentSource.Local -> "Local"
+                else -> source.displayName
+            }
+        }
+        val showSourceBadges = selectedSourceId == null && (
+            profiles.size > 1 ||
+                (base.sources.any { it !is ContentSource.Local } && filteredLocalComics.isNotEmpty())
+            )
+
+        val kavitaContinueItems = visibleShelves.onDeck.map { series ->
+            ContinueReadingItem.KavitaSeries(
+                series = series,
+                isDownloaded = (series.serverId to series.id) in base.downloadedSeriesKeys,
+                sourceLabel = if (showSourceBadges) sourceLabels[ContentSourceIds.kavita(series.serverId)] else null,
+            )
+        }
+        val localContinueItems = filteredLocalComics
+            .asSequence()
+            .filter { comic ->
+                comic.currentPage > 0 && (comic.pageCount <= 1 || comic.currentPage < comic.pageCount - 1)
+            }
+            .sortedByDescending { it.lastOpenedAtEpochMs }
+            .map { comic ->
+                val bookSourceId = comic.sourceOpdsCatalogId
+                    ?.takeIf { it in activeOpdsIds }
+                    ?.let(ContentSourceIds::opds)
+                    ?: ContentSourceIds.LOCAL
+                ContinueReadingItem.LocalBook(
+                    comic = comic,
+                    sourceLabel = if (showSourceBadges) sourceLabels[bookSourceId] else null,
+                )
+            }
+            .toList()
 
         HomeUiState(
             authState = base.authState,
@@ -126,14 +202,17 @@ class HomeViewModel(
             isRefreshing = sync.isRefreshing,
             hasError = sync.hasError,
             serverProfiles = profiles,
-            selectedServerFilterId = base.selectedServerFilterId,
+            sources = base.sources,
+            selectedSourceFilterId = selectedSourceId,
+            selectedServerFilterId = selectedKavitaServerId,
+            continueReading = kavitaContinueItems + localContinueItems,
             onDeck = visibleShelves.onDeck,
             recentlyUpdated = visibleShelves.recentlyUpdated,
             recentlyAdded = visibleShelves.recentlyAdded,
             wantToRead = visibleShelves.wantToRead,
             readingLists = visibleShelves.readingLists,
             collections = visibleShelves.collections,
-            localComics = base.localComics,
+            localComics = filteredLocalComics,
             downloadedSeriesKeys = base.downloadedSeriesKeys,
             quickLaunchingSeriesKey = launchingKey,
         )
@@ -188,12 +267,25 @@ class HomeViewModel(
     }
 
     fun selectServerFilter(serverId: String?) {
-        localServerFilterFlow.value = serverId
+        selectSourceFilter(serverId?.let(ContentSourceIds::kavita))
+    }
+
+    fun selectSourceFilter(sourceId: String?) {
+        localSourceFilterFlow.value = sourceId
         settingsRepository?.let { repo ->
             viewModelScope.launch {
-                repo.updatePreferences { it.copy(homeServerFilterId = serverId) }
+                repo.updatePreferences { it.copy(homeServerFilterId = sourceId) }
             }
         }
+    }
+
+    private fun resolveSourceFilter(savedFilter: String?, sources: List<ContentSource>): String? {
+        if (savedFilter.isNullOrBlank()) return null
+        if (sources.any { it.id == savedFilter }) return savedFilter
+        // Backwards compatibility with legacy raw Kavita serverId values persisted before source unification
+        val legacyKavitaId = ContentSourceIds.kavita(savedFilter)
+        if (sources.any { it.id == legacyKavitaId }) return legacyKavitaId
+        return null
     }
 
     fun refresh() {
@@ -305,12 +397,20 @@ class HomeViewModel(
         data class Connected(val activeServerIds: List<String>) : SessionKey
     }
 
+    private data class HomeRawInputs(
+        val authState: AuthState,
+        val isOnline: Boolean,
+        val localComics: List<LocalComic>,
+        val downloadedSeriesKeys: Set<Pair<String, Int>>,
+    )
+
     private data class HomeBaseState(
         val authState: AuthState,
         val isOnline: Boolean,
-        val localComics: List<dev.vikingsen.runereader.core.model.LocalComic>,
+        val localComics: List<LocalComic>,
         val downloadedSeriesKeys: Set<Pair<String, Int>>,
-        val selectedServerFilterId: String?,
+        val sources: List<ContentSource>,
+        val selectedSourceFilterId: String?,
     )
 
     private data class HomeShelvesSnapshot(

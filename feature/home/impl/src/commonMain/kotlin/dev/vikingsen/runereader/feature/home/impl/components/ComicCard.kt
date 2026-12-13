@@ -120,6 +120,7 @@ internal fun LocalComicCard(
     comic: LocalComic,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    sourceLabel: String? = null,
 ) {
     val totalPages = comic.pageCount
     val currentPage = comic.currentPage.coerceAtLeast(0)
@@ -144,6 +145,7 @@ internal fun LocalComicCard(
         isDownloaded = true,
         progressFraction = progressFraction,
         formatBadgeText = null,
+        serverLabel = sourceLabel,
         onClick = onClick,
         modifier = modifier,
     )

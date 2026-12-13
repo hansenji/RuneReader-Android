@@ -1,6 +1,9 @@
 package dev.vikingsen.runereader.feature.library.impl
 
 import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.ContentSource
+import dev.vikingsen.runereader.core.model.ContentSourceIds
+import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.OpdsAcquisition
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
@@ -9,7 +12,10 @@ import dev.vikingsen.runereader.core.model.OpdsFeed
 import dev.vikingsen.runereader.core.model.OpdsFeedVersion
 import dev.vikingsen.runereader.core.model.OpdsSearchLink
 import dev.vikingsen.runereader.core.model.OpdsServerType
+import dev.vikingsen.runereader.core.model.SourceDownloadItem
+import dev.vikingsen.runereader.core.model.SourceDownloadKind
 import dev.vikingsen.runereader.domain.repository.OpdsRepository
+import dev.vikingsen.runereader.domain.repository.SourceRepository
 import dev.vikingsen.runereader.feature.library.impl.ui.OpdsCatalogEvent
 import dev.vikingsen.runereader.feature.library.impl.ui.OpdsCatalogViewModel
 import kotlinx.coroutines.Dispatchers
@@ -222,5 +228,83 @@ class OpdsCatalogViewModelTest {
         assertEquals(2, vm.uiState.value.feedStack.size)
         vm.navigateToRoot()
         assertEquals(1, vm.uiState.value.feedStack.size)
+    }
+
+    @Test
+    fun `downloadAndOpen routes through SourceRepository background download pipeline`() = runTest(testDispatcher) {
+        val repo = FakeOpdsRepository()
+        val book = OpdsEntry(
+            id = "book-1",
+            title = "Dune",
+            acquisitions = listOf(
+                OpdsAcquisition(
+                    href = "https://standardebooks.org/ebooks/dune.epub",
+                    mimeType = "application/epub+zip",
+                    format = ContentFormat.EPUB,
+                ),
+            ),
+        )
+        repo.feedsByUrl["https://standardebooks.org/feeds/opds"] = OpdsFeed(
+            version = OpdsFeedVersion.OPDS_1,
+            url = "https://standardebooks.org/feeds/opds",
+            title = "Standard Ebooks",
+            entries = listOf(book),
+        )
+
+        val downloadsFlow = MutableStateFlow<List<SourceDownloadItem>>(emptyList())
+        val fakeSourceRepo = object : SourceRepository {
+            override fun observeSources(): Flow<List<ContentSource>> = MutableStateFlow(emptyList())
+            override fun observeSource(sourceId: String): Flow<ContentSource?> = MutableStateFlow(null)
+            override fun observeDownloads(): Flow<List<SourceDownloadItem>> = downloadsFlow
+            override suspend fun enqueueOpdsDownload(
+                catalogId: String,
+                entry: OpdsEntry,
+                acquisition: OpdsAcquisition,
+            ): Result<String> {
+                val id = "opds:$catalogId:task1"
+                downloadsFlow.value = listOf(
+                    SourceDownloadItem(
+                        id = id,
+                        kind = SourceDownloadKind.OPDS_ACQUISITION,
+                        sourceId = ContentSourceIds.opds(catalogId),
+                        sourceName = "Standard Ebooks",
+                        title = entry.title,
+                        subtitle = "EPUB",
+                        format = ContentFormat.EPUB,
+                        status = DownloadStatus.DOWNLOADING,
+                        progressFraction = 0.5f,
+                        acquisitionHref = acquisition.href,
+                    ),
+                )
+                return Result.success(id)
+            }
+            override suspend fun cancelOpdsDownload(taskId: String) = Unit
+            override suspend fun dismissOpdsDownload(taskId: String) = Unit
+        }
+
+        val vm = OpdsCatalogViewModel(repo, fakeSourceRepo)
+        advanceUntilIdle()
+
+        val receivedEvents = mutableListOf<OpdsCatalogEvent>()
+        val eventJob = launch { receivedEvents.add(vm.events.first()) }
+
+        vm.downloadAndOpen(book, book.acquisitions.first())
+        advanceUntilIdle()
+
+        assertEquals("https://standardebooks.org/ebooks/dune.epub", vm.uiState.value.downloadingAcquisitionHref)
+        assertEquals(0.5f, vm.uiState.value.downloadProgress)
+
+        downloadsFlow.value = listOf(
+            downloadsFlow.value.first().copy(
+                status = DownloadStatus.DOWNLOADED,
+                progressFraction = 1f,
+                localComicId = 88L,
+            ),
+        )
+        advanceUntilIdle()
+        eventJob.join()
+
+        assertEquals(listOf(OpdsCatalogEvent.OpenDownloadedBook(88L, "Dune")), receivedEvents)
+        assertEquals(null, vm.uiState.value.downloadingAcquisitionHref)
     }
 }

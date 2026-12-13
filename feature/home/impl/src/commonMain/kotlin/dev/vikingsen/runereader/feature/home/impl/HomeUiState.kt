@@ -3,6 +3,9 @@ package dev.vikingsen.runereader.feature.home.impl
 import androidx.compose.runtime.Immutable
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.Collection
+import dev.vikingsen.runereader.core.model.ContentSource
+import dev.vikingsen.runereader.core.model.ContentSourceIds
+import dev.vikingsen.runereader.core.model.ContinueReadingItem
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.Series
@@ -16,7 +19,10 @@ data class HomeUiState(
     val isRefreshing: Boolean = false,
     val hasError: Boolean = false,
     val serverProfiles: List<ServerProfile> = emptyList(),
-    val selectedServerFilterId: String? = null,
+    val sources: List<ContentSource> = emptyList(),
+    val selectedSourceFilterId: String? = null,
+    val selectedServerFilterId: String? = selectedSourceFilterId?.let(ContentSourceIds::parseKavitaServerId),
+    val continueReading: List<ContinueReadingItem> = emptyList(),
     val onDeck: List<Series> = emptyList(),
     val recentlyUpdated: List<Series> = emptyList(),
     val recentlyAdded: List<Series> = emptyList(),
@@ -40,10 +46,24 @@ data class HomeUiState(
         } == true
 
     val showServerBadges: Boolean
-        get() = selectedServerFilterId == null && serverProfiles.size > 1
+        get() = selectedSourceFilterId == null && serverProfiles.size > 1
+
+    val showSourceBadges: Boolean
+        get() = selectedSourceFilterId == null && (
+            serverProfiles.size > 1 ||
+                (sources.any { it !is ContentSource.Local } && localComics.isNotEmpty())
+            )
 
     val serverNamesById: Map<String, String>
         get() = serverProfiles.associate { it.id to it.name }
+
+    val sourceNamesById: Map<String, String>
+        get() = sources.associate { source ->
+            source.id to when (source) {
+                is ContentSource.Local -> "Local"
+                else -> source.displayName
+            }
+        }
 
     val hasAnyKavitaSection: Boolean
         get() = onDeck.isNotEmpty() ||
@@ -54,7 +74,7 @@ data class HomeUiState(
             collections.isNotEmpty()
 
     val hasAnyContent: Boolean
-        get() = hasAnyKavitaSection || localComics.isNotEmpty()
+        get() = hasAnyKavitaSection || continueReading.isNotEmpty() || localComics.isNotEmpty()
 }
 
 sealed interface HomeEvent {

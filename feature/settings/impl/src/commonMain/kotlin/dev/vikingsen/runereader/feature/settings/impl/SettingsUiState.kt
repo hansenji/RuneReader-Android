@@ -7,6 +7,7 @@ import dev.vikingsen.runereader.core.model.OfflineStorageStats
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.ServerProfile
+import dev.vikingsen.runereader.core.model.SourceDownloadItem
 
 @Immutable
 data class SettingsUiState(
@@ -19,6 +20,7 @@ data class SettingsUiState(
         prefetchCacheLimitMb = AppPreferences().prefetchCacheLimitMb,
     ),
     val pinnedChapters: List<PinnedChapterSummary> = emptyList(),
+    val activeOpdsDownloads: List<SourceDownloadItem> = emptyList(),
     val isSyncing: Boolean = false,
     val isClearingCache: Boolean = false,
     val disconnectTargetServerId: String? = null,

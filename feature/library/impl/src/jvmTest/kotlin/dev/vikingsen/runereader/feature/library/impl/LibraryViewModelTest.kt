@@ -4,15 +4,20 @@ import androidx.paging.PagingData
 import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.ContentSource
+import dev.vikingsen.runereader.core.model.ContentSourceIds
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.Library
 import dev.vikingsen.runereader.core.model.LibraryType
 import dev.vikingsen.runereader.core.model.LocalComic
+import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.ReadStatusFilter
 import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.core.model.SeriesSortField
 import dev.vikingsen.runereader.core.model.ServerProfile
+import dev.vikingsen.runereader.core.model.SourceDownloadItem
+import dev.vikingsen.runereader.core.model.SourceDownloadKind
 import dev.vikingsen.runereader.domain.model.QuickLaunchTarget
 import dev.vikingsen.runereader.domain.network.NetworkMonitor
 import dev.vikingsen.runereader.domain.repository.AuthRepository
@@ -20,6 +25,7 @@ import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.LocalComicRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
+import dev.vikingsen.runereader.domain.repository.SourceRepository
 import dev.vikingsen.runereader.feature.library.impl.ui.LibraryEvent
 import dev.vikingsen.runereader.feature.library.impl.ui.LibrarySegment
 import dev.vikingsen.runereader.feature.library.impl.ui.LibraryViewModel
@@ -317,5 +323,90 @@ class LibraryViewModelTest {
         )
         assertEquals(null, viewModel.uiState.value.quickLaunchingSeriesId)
         eventJob.cancel()
+    }
+
+    @Test
+    fun `selectSource switches segments and observes active OPDS downloads`() = runTest {
+        val opdsProfile = OpdsCatalogProfile(
+            id = "cat-1",
+            name = "Calibre-Web",
+            catalogUrl = "https://books.example.com/opds",
+        )
+        val sourcesFlow = MutableStateFlow<List<ContentSource>>(
+            listOf(
+                ContentSource.Kavita(defaultProfile),
+                ContentSource.Opds(opdsProfile),
+                ContentSource.Local,
+            ),
+        )
+        val downloadsFlow = MutableStateFlow(
+            listOf(
+                SourceDownloadItem(
+                    id = "opds:cat-1:abc",
+                    kind = SourceDownloadKind.OPDS_ACQUISITION,
+                    sourceId = ContentSourceIds.opds("cat-1"),
+                    sourceName = "Calibre-Web",
+                    title = "Dune",
+                    subtitle = "EPUB",
+                    format = ContentFormat.EPUB,
+                    status = DownloadStatus.DOWNLOADING,
+                    progressFraction = 0.4f,
+                ),
+            ),
+        )
+        val sourceRepository: SourceRepository = mockk(relaxed = true) {
+            every { observeSources() } returns sourcesFlow
+            every { observeDownloads() } returns downloadsFlow
+        }
+        val authRepository: AuthRepository = mockk(relaxed = true)
+        every { authRepository.authState } returns authStateFlow
+        val libraryRepository: LibraryRepository = mockk(relaxed = true)
+        every { libraryRepository.observeLibraries("default") } returns librariesFlow
+        coEvery { libraryRepository.refreshLibraries("default") } returns Result.success(librariesFlow.value)
+        every { libraryRepository.observePagedSeries(any(), any(), any(), any(), any(), any()) } returns MutableStateFlow(PagingData.empty())
+        val localComicRepository: LocalComicRepository = mockk(relaxed = true)
+        every { localComicRepository.observeLocalComics() } returns localComicsFlow
+        val offlineRepository: OfflineRepository = mockk(relaxed = true)
+        every { offlineRepository.observePinnedChapters() } returns pinnedChaptersFlow
+        val settingsRepository: SettingsRepository = mockk(relaxed = true)
+        every { settingsRepository.observePreferences() } returns prefsFlow
+        val networkMonitor: NetworkMonitor = mockk(relaxed = true)
+        every { networkMonitor.isOnline } returns isOnlineFlow
+
+        val viewModel = LibraryViewModel(
+            initialShowLocalTab = false,
+            authRepository = authRepository,
+            libraryRepository = libraryRepository,
+            localComicRepository = localComicRepository,
+            offlineRepository = offlineRepository,
+            settingsRepository = settingsRepository,
+            networkMonitor = networkMonitor,
+            sourceRepository = sourceRepository,
+        )
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        assertEquals(3, viewModel.uiState.value.sources.size)
+        assertEquals(1, viewModel.uiState.value.activeOpdsDownloads.size)
+        assertEquals("Dune", viewModel.uiState.value.activeOpdsDownloads.first().title)
+
+        viewModel.selectSource(ContentSource.Opds(opdsProfile))
+        advanceUntilIdle()
+        assertEquals(LibrarySegment.OPDS, viewModel.uiState.value.selectedSegment)
+
+        viewModel.selectSource(ContentSource.Local)
+        advanceUntilIdle()
+        assertEquals(LibrarySegment.LOCAL_DOWNLOADS, viewModel.uiState.value.selectedSegment)
+
+        viewModel.selectSource(ContentSource.Kavita(defaultProfile))
+        advanceUntilIdle()
+        assertEquals(LibrarySegment.KAVITA, viewModel.uiState.value.selectedSegment)
+        coVerify { authRepository.switchActiveServer("default") }
+
+        viewModel.cancelOpdsDownload("opds:cat-1:abc")
+        advanceUntilIdle()
+        coVerify { sourceRepository.cancelOpdsDownload("opds:cat-1:abc") }
+
+        collectJob.cancel()
     }
 }

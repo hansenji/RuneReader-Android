@@ -2,6 +2,7 @@ package dev.vikingsen.runereader.data.di
 
 import dev.vikingsen.runereader.data.offline.ChapterArchiveDownloader
 import dev.vikingsen.runereader.data.offline.OfflineStorageHelper
+import dev.vikingsen.runereader.data.offline.OpdsDownloadManager
 import dev.vikingsen.runereader.data.offline.PinnedDownloadManager
 import dev.vikingsen.runereader.data.offline.TwoTierPrefetchEngine
 import dev.vikingsen.runereader.data.repository.AuthRepositoryImpl
@@ -12,6 +13,7 @@ import dev.vikingsen.runereader.data.repository.OfflineRepositoryImpl
 import dev.vikingsen.runereader.data.repository.OpdsRepositoryImpl
 import dev.vikingsen.runereader.data.repository.ReaderRepositoryImpl
 import dev.vikingsen.runereader.data.repository.SettingsRepositoryImpl
+import dev.vikingsen.runereader.data.repository.SourceRepositoryImpl
 import dev.vikingsen.runereader.data.sync.AppSyncCoordinator
 import dev.vikingsen.runereader.data.sync.ProgressSyncEngine
 import dev.vikingsen.runereader.domain.repository.AuthRepository
@@ -22,6 +24,7 @@ import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.OpdsRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
+import dev.vikingsen.runereader.domain.repository.SourceRepository
 import org.koin.core.module.Module
 import org.koin.dsl.bind
 import org.koin.dsl.module
@@ -95,6 +98,14 @@ val dataModule = module {
     }
 
     single {
+        OpdsDownloadManager(
+            opdsRepository = get(),
+            preferencesManager = get(),
+            downloadScheduler = get(),
+        )
+    }
+
+    single {
         PinnedDownloadManager(
             offlineCacheDao = get(),
             chapterDao = get(),
@@ -104,6 +115,7 @@ val dataModule = module {
             archiveDownloader = get(),
             preferencesManager = get(),
             downloadScheduler = get(),
+            opdsDownloadManager = get(),
         )
     }
 
@@ -194,6 +206,13 @@ val dataModule = module {
             tokenStorage = get(),
             localComicRepository = get(),
             storageProvider = get(),
+        )
+    }
+    single<SourceRepository> {
+        SourceRepositoryImpl(
+            preferencesManager = get(),
+            offlineRepository = get(),
+            opdsDownloadManager = get(),
         )
     }
 }

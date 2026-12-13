@@ -59,6 +59,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -97,12 +98,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
+import dev.vikingsen.runereader.core.model.ContentSource
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.KavitaImage
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.ReadStatusFilter
 import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.core.model.SeriesSortField
+import dev.vikingsen.runereader.core.model.SourceDownloadItem
 import dev.vikingsen.runereader.feature.library.impl.ui.components.ComicCard
 import dev.vikingsen.runereader.feature.library.impl.ui.components.CoverArtwork
 import dev.vikingsen.runereader.feature.library.impl.ui.components.ItemActionBottomSheet
@@ -176,6 +179,12 @@ fun LibraryScreen(
         uiState = uiState,
         pagedSeries = pagedSeries,
         snackbarHostState = snackbarHostState,
+        onSelectSource = { source ->
+            viewModel.selectSource(source)
+            if (source is ContentSource.Opds) {
+                opdsViewModel?.selectCatalog(source.catalogId)
+            }
+        },
         onSwitchServer = viewModel::switchServer,
         onAddServer = onAddServer,
         onSelectLibrary = viewModel::selectLibrary,
@@ -195,15 +204,20 @@ fun LibraryScreen(
                     onSubmitSearch = opdsViewModel::submitSearch,
                     onLoadNextPage = opdsViewModel::loadNextPage,
                     onSelectEntry = opdsViewModel::selectEntry,
-                    onDownloadAndOpen = opdsViewModel::downloadAndOpen,
+                    onDownloadAndOpen = { entry, acquisition ->
+                        runWithNotificationPrompt { opdsViewModel.downloadAndOpen(entry, acquisition) }
+                    },
                     onOpenAddCatalogDialog = opdsViewModel::openAddCatalogDialog,
                     onDismissAddCatalogDialog = opdsViewModel::dismissAddCatalogDialog,
                     onSaveCatalog = opdsViewModel::saveCatalog,
+                    showCatalogSwitcher = uiState.sources.size <= 1,
                 )
             }
         } else {
             null
         },
+        onCancelOpdsDownload = viewModel::cancelOpdsDownload,
+        onDismissOpdsDownload = viewModel::dismissOpdsDownload,
         onSearchQueryChange = viewModel::updateSearchQuery,
         onSortFieldChange = viewModel::updateSortField,
         onToggleSortAscending = viewModel::toggleSortAscending,
@@ -253,16 +267,19 @@ internal fun LibraryContent(
     onResetSeriesProgress: (serverId: String, seriesId: Int) -> Unit,
     onDeleteLocalComic: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onSelectSource: (ContentSource) -> Unit = {},
     onSwitchServer: (String) -> Unit = {},
     onAddServer: () -> Unit = onOpenSettings,
     onQuickLaunchSeries: (serverId: String, seriesId: Int) -> Unit = { _, _ -> },
     onSelectOpds: () -> Unit = {},
     opdsContent: (@Composable () -> Unit)? = null,
+    onCancelOpdsDownload: (String) -> Unit = {},
+    onDismissOpdsDownload: (String) -> Unit = {},
 ) {
     var sheetSeries by remember { mutableStateOf<Series?>(null) }
     var sheetLocalComic by remember { mutableStateOf<LocalComic?>(null) }
     var sheetDownloadedGroup by remember { mutableStateOf<DownloadedSeriesGroup?>(null) }
-    var serverMenuExpanded by remember { mutableStateOf(false) }
+    var sourceMenuExpanded by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -278,21 +295,30 @@ internal fun LibraryContent(
                     )
                 },
                 actions = {
-                    if (uiState.serverProfiles.isNotEmpty()) {
+                    if (uiState.sources.size > 1 || uiState.serverProfiles.isNotEmpty()) {
+                        val activeSource = uiState.activeSource
+                        val activeLabel = activeSource?.displayName
+                            ?: uiState.activeServerName
+                            ?: stringResource(Res.string.library_title)
+                        val activeIcon = when (activeSource) {
+                            is ContentSource.Opds -> Icons.Default.Public
+                            is ContentSource.Local -> Icons.Default.Folder
+                            else -> Icons.Default.Dns
+                        }
                         Box(modifier = Modifier.padding(end = 4.dp)) {
                             FilterChip(
-                                selected = uiState.selectedSegment == LibrarySegment.KAVITA,
-                                onClick = { serverMenuExpanded = true },
+                                selected = activeSource != null,
+                                onClick = { sourceMenuExpanded = true },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Default.Dns,
+                                        imageVector = activeIcon,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 },
                                 label = {
                                     Text(
-                                        text = uiState.activeServerName ?: stringResource(Res.string.library_title),
+                                        text = activeLabel,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -306,33 +332,57 @@ internal fun LibraryContent(
                                 },
                             )
                             DropdownMenu(
-                                expanded = serverMenuExpanded,
-                                onDismissRequest = { serverMenuExpanded = false },
+                                expanded = sourceMenuExpanded,
+                                onDismissRequest = { sourceMenuExpanded = false },
                             ) {
-                                uiState.serverProfiles.forEach { profile ->
+                                val sourcesToDisplay = uiState.sources.ifEmpty {
+                                    uiState.serverProfiles.map { ContentSource.Kavita(it) } + ContentSource.Local
+                                }
+                                sourcesToDisplay.forEach { source ->
+                                    val icon = when (source) {
+                                        is ContentSource.Kavita -> Icons.Default.Dns
+                                        is ContentSource.Opds -> Icons.Default.Public
+                                        is ContentSource.Local -> Icons.Default.Folder
+                                    }
+                                    val isSelected = source.id == activeSource?.id
                                     DropdownMenuItem(
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        },
                                         text = {
                                             Column {
                                                 Text(
-                                                    text = profile.name,
+                                                    text = source.displayName,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
-                                                Text(
-                                                    text = profile.username,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
+                                                val subtitle = source.subtitle
+                                                if (!subtitle.isNullOrBlank()) {
+                                                    Text(
+                                                        text = subtitle,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
                                             }
                                         },
-                                        trailingIcon = if (profile.id == uiState.activeServerId) {
+                                        trailingIcon = if (isSelected) {
                                             { Icon(Icons.Default.Check, contentDescription = null) }
                                         } else {
                                             null
                                         },
                                         onClick = {
-                                            serverMenuExpanded = false
-                                            onSwitchServer(profile.id)
+                                            sourceMenuExpanded = false
+                                            onSelectSource(source)
+                                            if (source is ContentSource.Kavita) {
+                                                onSwitchServer(source.serverId)
+                                            }
                                         },
                                     )
                                 }
@@ -340,7 +390,7 @@ internal fun LibraryContent(
                                     text = { Text("Add Server") },
                                     leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
                                     onClick = {
-                                        serverMenuExpanded = false
+                                        sourceMenuExpanded = false
                                         onAddServer()
                                     },
                                 )
@@ -441,6 +491,7 @@ internal fun LibraryContent(
                     LocalAndDownloadsView(
                         localComics = uiState.localComics,
                         downloadedSeries = uiState.downloadedSeries,
+                        activeOpdsDownloads = uiState.activeOpdsDownloads,
                         isImporting = uiState.isImporting,
                         quickLaunchingSeriesId = uiState.quickLaunchingSeriesId,
                         onImportCbzClick = onImportCbzClick,
@@ -449,6 +500,8 @@ internal fun LibraryContent(
                         onOpenSeries = onOpenSeries,
                         onQuickLaunchSeries = onQuickLaunchSeries,
                         onDownloadedGroupLongClick = { sheetDownloadedGroup = it },
+                        onCancelOpdsDownload = onCancelOpdsDownload,
+                        onDismissOpdsDownload = onDismissOpdsDownload,
                     )
                 }
             }
@@ -968,6 +1021,7 @@ private fun KavitaSeriesGrid(
 private fun LocalAndDownloadsView(
     localComics: List<LocalComic>,
     downloadedSeries: List<DownloadedSeriesGroup>,
+    activeOpdsDownloads: List<SourceDownloadItem>,
     isImporting: Boolean,
     quickLaunchingSeriesId: Int?,
     onImportCbzClick: () -> Unit,
@@ -976,8 +1030,10 @@ private fun LocalAndDownloadsView(
     onOpenSeries: (serverId: String, seriesId: Int) -> Unit,
     onQuickLaunchSeries: (serverId: String, seriesId: Int) -> Unit,
     onDownloadedGroupLongClick: (DownloadedSeriesGroup) -> Unit,
+    onCancelOpdsDownload: (String) -> Unit,
+    onDismissOpdsDownload: (String) -> Unit,
 ) {
-    if (localComics.isEmpty() && downloadedSeries.isEmpty() && !isImporting) {
+    if (localComics.isEmpty() && downloadedSeries.isEmpty() && activeOpdsDownloads.isEmpty() && !isImporting) {
         EmptyOrErrorState(
             title = stringResource(Res.string.library_local_empty_title),
             body = stringResource(Res.string.library_local_empty_body),
@@ -1011,6 +1067,113 @@ private fun LocalAndDownloadsView(
                         modifier = Modifier.size(24.dp),
                         color = MaterialTheme.colorScheme.primary,
                     )
+                }
+            }
+        }
+
+        if (activeOpdsDownloads.isNotEmpty()) {
+            item(
+                key = "header_active_opds_downloads",
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = "section_header",
+            ) {
+                Text(
+                    text = "Active Downloads",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            items(
+                items = activeOpdsDownloads,
+                key = { "opds_dl_${it.id}" },
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = { "opds_download_card" },
+            ) { download ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Download,
+                                contentDescription = null,
+                                tint = if (download.status == DownloadStatus.FAILED) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = download.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val statusText = when (download.status) {
+                                    DownloadStatus.QUEUED -> "${download.sourceName} • Queued"
+                                    DownloadStatus.DOWNLOADING -> {
+                                        val pct = download.progressFraction?.let { "${(it * 100).toInt()}%" }
+                                        if (pct != null) "${download.sourceName} • Downloading $pct"
+                                        else "${download.sourceName} • Downloading…"
+                                    }
+                                    DownloadStatus.FAILED -> download.errorMessage ?: "Download failed"
+                                    else -> download.sourceName
+                                }
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (download.status == DownloadStatus.FAILED) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (download.status == DownloadStatus.FAILED) {
+                                        onDismissOpdsDownload(download.id)
+                                    } else {
+                                        onCancelOpdsDownload(download.id)
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Clear,
+                                    contentDescription = if (download.status == DownloadStatus.FAILED) "Dismiss" else "Cancel",
+                                )
+                            }
+                        }
+                        if (download.status == DownloadStatus.DOWNLOADING || download.status == DownloadStatus.QUEUED) {
+                            val progress = download.progressFraction
+                            if (progress != null) {
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
                 }
             }
         }
