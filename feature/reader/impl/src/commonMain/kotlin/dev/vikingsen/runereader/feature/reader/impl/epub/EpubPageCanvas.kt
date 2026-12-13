@@ -72,6 +72,10 @@ import dev.vikingsen.runereader.core.epub.EpubResourceRequest
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.EpubLayoutMode
 import dev.vikingsen.runereader.feature.reader.impl.ReaderUiState
+import dev.vikingsen.runereader.feature.reader.impl.TapZoneAction
+import dev.vikingsen.runereader.feature.reader.impl.applyReaderColorFilter
+import dev.vikingsen.runereader.feature.reader.impl.buildReaderColorFilter
+import dev.vikingsen.runereader.feature.reader.impl.resolveTapZone
 import dev.vikingsen.runereader.feature.reader.impl.resources.Res
 import dev.vikingsen.runereader.feature.reader.impl.resources.epub_chapter_fallback
 import dev.vikingsen.runereader.feature.reader.impl.resources.epub_chapter_progress
@@ -108,6 +112,13 @@ internal fun EpubPageCanvas(
     modifier: Modifier = Modifier,
 ) {
     val documentId = state.chapterInfo.localComicId ?: -state.chapterInfo.chapterId.toLong()
+    val colorFilter = remember(state.preferences.readerColorFilter, state.preferences.readerContrast) {
+        buildReaderColorFilter(
+            filter = state.preferences.readerColorFilter,
+            contrast = state.preferences.readerContrast,
+        )
+    }
+    val filteredModifier = modifier.applyReaderColorFilter(colorFilter)
     when (state.preferences.epubLayoutMode) {
         EpubLayoutMode.PAGINATED -> {
             EpubPaginatedCanvas(
@@ -123,7 +134,7 @@ internal fun EpubPageCanvas(
                 onPreviousChapter = onPreviousChapter,
                 onLinkClick = onLinkClick,
                 onImageClick = onImageClick,
-                modifier = modifier,
+                modifier = filteredModifier,
             )
         }
         EpubLayoutMode.SCROLL -> {
@@ -140,7 +151,7 @@ internal fun EpubPageCanvas(
                 onPreviousChapter = onPreviousChapter,
                 onLinkClick = onLinkClick,
                 onImageClick = onImageClick,
-                modifier = modifier,
+                modifier = filteredModifier,
             )
         }
     }
@@ -341,13 +352,24 @@ private fun EpubPaginatedCanvas(
             }
 
             var containerSize by remember { mutableStateOf(IntSize.Zero) }
+            val tapZoneLayout = state.preferences.tapZoneLayout
+            val invertTapZones = state.preferences.invertTapZones
             val handleTapZone: (Offset) -> Unit = { tapOffset ->
                 val width = containerSize.width.toFloat()
-                if (width > 0f) {
-                    when {
-                        tapOffset.x < width * 0.25f -> goPrev()
-                        tapOffset.x > width * 0.75f -> goNext()
-                        else -> onToggleHud()
+                val height = containerSize.height.toFloat()
+                if (width > 0f && height > 0f) {
+                    when (
+                        resolveTapZone(
+                            normalizedX = tapOffset.x / width,
+                            normalizedY = tapOffset.y / height,
+                            layout = tapZoneLayout,
+                            isRtl = false,
+                            invert = invertTapZones,
+                        )
+                    ) {
+                        TapZoneAction.PREVIOUS_PAGE -> goPrev()
+                        TapZoneAction.NEXT_PAGE -> goNext()
+                        TapZoneAction.TOGGLE_HUD -> onToggleHud()
                     }
                 } else {
                     onToggleHud()
@@ -359,7 +381,7 @@ private fun EpubPaginatedCanvas(
                     .fillMaxSize()
                     .onSizeChanged { containerSize = it }
                     .nestedScroll(edgeNestedScroll)
-                    .pointerInput(goPrev, goNext, onToggleHud) {
+                    .pointerInput(goPrev, goNext, onToggleHud, tapZoneLayout, invertTapZones) {
                         detectTapGestures(onTap = handleTapZone)
                     },
             ) {

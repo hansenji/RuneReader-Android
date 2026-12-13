@@ -3,6 +3,7 @@ package dev.vikingsen.runereader.feature.reader.impl
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -96,6 +97,39 @@ internal actual fun ReaderScreenTimeoutEffect(
     DisposableEffect(view) {
         onDispose {
             view.keepScreenOn = false
+        }
+    }
+}
+
+internal actual val isHardwareBrightnessSupported: Boolean = true
+
+@Composable
+internal actual fun ReaderBrightnessEffect(
+    enabled: Boolean,
+    brightness: Float,
+) {
+    val view = LocalView.current
+    val window = remember(view) {
+        view.context.findActivity()?.window
+    }
+
+    LaunchedEffect(window, enabled, brightness) {
+        window ?: return@LaunchedEffect
+        val params = window.attributes
+        params.screenBrightness = if (enabled) {
+            brightness.coerceIn(0.01f, 1.0f)
+        } else {
+            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        window.attributes = params
+    }
+
+    DisposableEffect(window) {
+        onDispose {
+            window ?: return@onDispose
+            val params = window.attributes
+            params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            window.attributes = params
         }
     }
 }

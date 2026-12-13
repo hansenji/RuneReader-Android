@@ -19,11 +19,13 @@ import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.PageSource
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
+import dev.vikingsen.runereader.core.model.ReaderColorFilter
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ReaderSpread
 import dev.vikingsen.runereader.core.model.ReadingProgress
 import dev.vikingsen.runereader.core.model.SeriesReaderOverride
+import dev.vikingsen.runereader.core.model.TapZoneLayout
 import dev.vikingsen.runereader.domain.repository.KosyncRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
@@ -263,6 +265,76 @@ internal class ReaderViewModel(
                 settings = state.settings.copy(showPageCounterWhenHudHidden = enabled),
                 hasUserEditedSessionPrefs = true,
             )
+        }
+    }
+
+    // ---- Visual Reading Enhancement Global Updaters ----
+
+    fun setAutoCropMargins(enabled: Boolean) {
+        updateVisualPreference(
+            updateSession = { it.copy(autoCropMargins = enabled) },
+            updatePrefs = { it.copy(autoCropMargins = enabled) },
+        )
+    }
+
+    fun setCustomBrightnessEnabled(enabled: Boolean) {
+        updateVisualPreference(
+            updateSession = { it.copy(customBrightnessEnabled = enabled) },
+            updatePrefs = { it.copy(customBrightnessEnabled = enabled) },
+        )
+    }
+
+    fun setCustomBrightness(brightness: Float) {
+        val clamped = brightness.coerceIn(MIN_CUSTOM_BRIGHTNESS, MAX_CUSTOM_BRIGHTNESS)
+        updateVisualPreference(
+            updateSession = { it.copy(customBrightness = clamped) },
+            updatePrefs = { it.copy(customBrightness = clamped) },
+        )
+    }
+
+    fun setReaderColorFilter(filter: ReaderColorFilter) {
+        updateVisualPreference(
+            updateSession = { it.copy(colorFilter = filter) },
+            updatePrefs = { it.copy(readerColorFilter = filter) },
+        )
+    }
+
+    fun setReaderContrast(contrast: Float) {
+        val clamped = (kotlin.math.round(contrast * 20f) / 20f)
+            .coerceIn(MIN_READER_CONTRAST, MAX_READER_CONTRAST)
+        updateVisualPreference(
+            updateSession = { it.copy(contrast = clamped) },
+            updatePrefs = { it.copy(readerContrast = clamped) },
+        )
+    }
+
+    fun setTapZoneLayout(layout: TapZoneLayout) {
+        updateVisualPreference(
+            updateSession = { it.copy(tapZoneLayout = layout) },
+            updatePrefs = { it.copy(tapZoneLayout = layout) },
+        )
+    }
+
+    fun setInvertTapZones(invert: Boolean) {
+        updateVisualPreference(
+            updateSession = { it.copy(invertTapZones = invert) },
+            updatePrefs = { it.copy(invertTapZones = invert) },
+        )
+    }
+
+    private fun updateVisualPreference(
+        updateSession: (ReaderSessionSettings) -> ReaderSessionSettings,
+        updatePrefs: (AppPreferences) -> AppPreferences,
+    ) {
+        internalState.update { state ->
+            state.copy(
+                settings = updateSession(state.settings),
+                basePreferences = updatePrefs(state.basePreferences),
+                hasUserEditedSessionPrefs = true,
+            )
+        }
+        viewModelScope.launch {
+            runCatching { settingsRepository.updatePreferences(updatePrefs) }
         }
     }
 
@@ -1365,6 +1437,17 @@ internal class ReaderViewModel(
         } else {
             prefs.showPageCounterWhenHudHidden
         },
+        autoCropMargins = if (preserveSessionPrefs) existingSettings.autoCropMargins else prefs.autoCropMargins,
+        customBrightnessEnabled = if (preserveSessionPrefs) {
+            existingSettings.customBrightnessEnabled
+        } else {
+            prefs.customBrightnessEnabled
+        },
+        customBrightness = if (preserveSessionPrefs) existingSettings.customBrightness else prefs.customBrightness,
+        colorFilter = if (preserveSessionPrefs) existingSettings.colorFilter else prefs.readerColorFilter,
+        contrast = if (preserveSessionPrefs) existingSettings.contrast else prefs.readerContrast,
+        tapZoneLayout = if (preserveSessionPrefs) existingSettings.tapZoneLayout else prefs.tapZoneLayout,
+        invertTapZones = if (preserveSessionPrefs) existingSettings.invertTapZones else prefs.invertTapZones,
     )
 
     private fun computeSpreads(

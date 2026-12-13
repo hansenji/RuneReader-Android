@@ -31,6 +31,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -48,8 +50,33 @@ import dev.vikingsen.runereader.core.model.EpubFontFamily
 import dev.vikingsen.runereader.core.model.EpubLayoutMode
 import dev.vikingsen.runereader.core.model.EpubTextAlign
 import dev.vikingsen.runereader.core.model.EpubTheme
+import dev.vikingsen.runereader.core.model.ReaderColorFilter
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
+import dev.vikingsen.runereader.core.model.TapZoneLayout
+import dev.vikingsen.runereader.feature.reader.impl.MAX_CUSTOM_BRIGHTNESS
+import dev.vikingsen.runereader.feature.reader.impl.MAX_READER_CONTRAST
+import dev.vikingsen.runereader.feature.reader.impl.MIN_CUSTOM_BRIGHTNESS
+import dev.vikingsen.runereader.feature.reader.impl.MIN_READER_CONTRAST
 import dev.vikingsen.runereader.feature.reader.impl.resources.Res
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_color_filter_eink
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_color_filter_grayscale
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_color_filter_invert
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_color_filter_none
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_color_filter_sepia
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_setting_brightness_value
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_setting_color_filter
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_setting_contrast
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_setting_contrast_value
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_setting_custom_brightness
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_setting_custom_brightness_desc
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_setting_invert_tap_zones
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_setting_invert_tap_zones_desc
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_setting_tap_zones
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_tap_zone_default
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_tap_zone_disabled
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_tap_zone_edge
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_tap_zone_kindle
+import dev.vikingsen.runereader.feature.reader.impl.resources.reader_tap_zone_l_shaped
 import dev.vikingsen.runereader.feature.reader.impl.resources.epub_align_justify
 import dev.vikingsen.runereader.feature.reader.impl.resources.epub_align_start
 import dev.vikingsen.runereader.feature.reader.impl.resources.epub_decrease_font_cd
@@ -110,6 +137,12 @@ internal fun EpubSettingsSheet(
     onTextAlignChange: (EpubTextAlign) -> Unit,
     onScreenTimeoutChange: (ReaderScreenTimeout) -> Unit,
     onVolumeKeysChange: (Boolean) -> Unit,
+    onCustomBrightnessEnabledChange: (Boolean) -> Unit = {},
+    onCustomBrightnessChange: (Float) -> Unit = {},
+    onColorFilterChange: (ReaderColorFilter) -> Unit = {},
+    onContrastChange: (Float) -> Unit = {},
+    onTapZoneLayoutChange: (TapZoneLayout) -> Unit = {},
+    onInvertTapZonesChange: (Boolean) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isScroll = preferences.epubLayoutMode == EpubLayoutMode.SCROLL
@@ -386,6 +419,193 @@ internal fun EpubSettingsSheet(
                 Switch(
                     checked = volumeKeysEnabled,
                     onCheckedChange = onVolumeKeysChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = palette.background,
+                        checkedTrackColor = palette.link,
+                        uncheckedThumbColor = palette.secondary,
+                        uncheckedTrackColor = palette.surfaceVariant,
+                    ),
+                )
+            }
+
+            HorizontalDivider(color = palette.divider)
+
+            // Custom brightness
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.reader_setting_custom_brightness),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = palette.text,
+                    )
+                    Text(
+                        text = stringResource(Res.string.reader_setting_custom_brightness_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.secondary,
+                    )
+                }
+                Switch(
+                    checked = preferences.customBrightnessEnabled,
+                    onCheckedChange = onCustomBrightnessEnabledChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = palette.background,
+                        checkedTrackColor = palette.link,
+                        uncheckedThumbColor = palette.secondary,
+                        uncheckedTrackColor = palette.surfaceVariant,
+                    ),
+                )
+            }
+
+            if (preferences.customBrightnessEnabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        EpubSectionTitle(
+                            text = stringResource(Res.string.reader_setting_custom_brightness),
+                            palette = palette,
+                        )
+                        Text(
+                            text = stringResource(
+                                Res.string.reader_setting_brightness_value,
+                                (preferences.customBrightness * 100f).roundToInt(),
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.link,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Slider(
+                        value = preferences.customBrightness,
+                        onValueChange = onCustomBrightnessChange,
+                        valueRange = MIN_CUSTOM_BRIGHTNESS..MAX_CUSTOM_BRIGHTNESS,
+                        colors = SliderDefaults.colors(
+                            thumbColor = palette.link,
+                            activeTrackColor = palette.link,
+                            inactiveTrackColor = palette.surfaceVariant,
+                        ),
+                    )
+                }
+            }
+
+            // Color & E-Ink filter
+            EpubSectionTitle(
+                text = stringResource(Res.string.reader_setting_color_filter),
+                palette = palette,
+            )
+            EpubChipRow {
+                ReaderColorFilter.entries.forEach { filter ->
+                    EpubSettingChip(
+                        selected = preferences.readerColorFilter == filter,
+                        label = stringResource(
+                            when (filter) {
+                                ReaderColorFilter.NONE -> Res.string.reader_color_filter_none
+                                ReaderColorFilter.GRAYSCALE -> Res.string.reader_color_filter_grayscale
+                                ReaderColorFilter.E_INK_HIGH_CONTRAST -> Res.string.reader_color_filter_eink
+                                ReaderColorFilter.INVERT -> Res.string.reader_color_filter_invert
+                                ReaderColorFilter.SEPIA -> Res.string.reader_color_filter_sepia
+                            },
+                        ),
+                        palette = palette,
+                        onClick = { onColorFilterChange(filter) },
+                    )
+                }
+            }
+
+            // Contrast slider
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    EpubSectionTitle(
+                        text = stringResource(Res.string.reader_setting_contrast),
+                        palette = palette,
+                    )
+                    Text(
+                        text = stringResource(
+                            Res.string.reader_setting_contrast_value,
+                            (preferences.readerContrast * 100f).roundToInt(),
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.link,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Slider(
+                    value = preferences.readerContrast,
+                    onValueChange = onContrastChange,
+                    valueRange = MIN_READER_CONTRAST..MAX_READER_CONTRAST,
+                    colors = SliderDefaults.colors(
+                        thumbColor = palette.link,
+                        activeTrackColor = palette.link,
+                        inactiveTrackColor = palette.surfaceVariant,
+                    ),
+                )
+            }
+
+            HorizontalDivider(color = palette.divider)
+
+            // Tap zones
+            EpubSectionTitle(
+                text = stringResource(Res.string.reader_setting_tap_zones),
+                palette = palette,
+            )
+            EpubChipRow {
+                TapZoneLayout.entries.forEach { layout ->
+                    EpubSettingChip(
+                        selected = preferences.tapZoneLayout == layout,
+                        enabled = !isScroll,
+                        label = stringResource(
+                            when (layout) {
+                                TapZoneLayout.DEFAULT -> Res.string.reader_tap_zone_default
+                                TapZoneLayout.L_SHAPED -> Res.string.reader_tap_zone_l_shaped
+                                TapZoneLayout.KINDLE -> Res.string.reader_tap_zone_kindle
+                                TapZoneLayout.EDGE -> Res.string.reader_tap_zone_edge
+                                TapZoneLayout.DISABLED -> Res.string.reader_tap_zone_disabled
+                            },
+                        ),
+                        palette = palette,
+                        onClick = { onTapZoneLayoutChange(layout) },
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val invertEnabled = !isScroll && preferences.tapZoneLayout != TapZoneLayout.DISABLED
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.reader_setting_invert_tap_zones),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (invertEnabled) palette.text else palette.secondary.copy(alpha = 0.5f),
+                    )
+                    Text(
+                        text = stringResource(Res.string.reader_setting_invert_tap_zones_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (invertEnabled) palette.secondary else palette.secondary.copy(alpha = 0.5f),
+                    )
+                }
+                Switch(
+                    checked = preferences.invertTapZones,
+                    enabled = invertEnabled,
+                    onCheckedChange = onInvertTapZonesChange,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = palette.background,
                         checkedTrackColor = palette.link,

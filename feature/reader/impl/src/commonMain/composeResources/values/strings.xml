@@ -110,4 +110,25 @@
     <string name="reader_kosync_prompt_message">Remote KOSync progress is at %1$d%. Jump to that position?</string>
     <string name="reader_kosync_prompt_accept">Sync</string>
     <string name="reader_kosync_prompt_dismiss">Keep Local</string>
+    <string name="reader_setting_auto_crop">Auto-Crop Margins</string>
+    <string name="reader_setting_auto_crop_desc">Automatically trim uniform white or black borders</string>
+    <string name="reader_setting_custom_brightness">Custom Brightness</string>
+    <string name="reader_setting_custom_brightness_desc">Override screen brightness in reader (negative values dim further)</string>
+    <string name="reader_setting_brightness_value">%1$d%</string>
+    <string name="reader_setting_color_filter">Color &amp; E-Ink Filter</string>
+    <string name="reader_color_filter_none">None</string>
+    <string name="reader_color_filter_grayscale">Grayscale</string>
+    <string name="reader_color_filter_eink">E-Ink Contrast</string>
+    <string name="reader_color_filter_invert">Invert</string>
+    <string name="reader_color_filter_sepia">Sepia</string>
+    <string name="reader_setting_contrast">Contrast</string>
+    <string name="reader_setting_contrast_value">%1$d%</string>
+    <string name="reader_setting_tap_zones">Tap Zones</string>
+    <string name="reader_tap_zone_default">Default</string>
+    <string name="reader_tap_zone_l_shaped">L-Shaped</string>
+    <string name="reader_tap_zone_kindle">Right-Handed</string>
+    <string name="reader_tap_zone_edge">Edges Only</string>
+    <string name="reader_tap_zone_disabled">Disabled</string>
+    <string name="reader_setting_invert_tap_zones">Invert Tap Zones</string>
+    <string name="reader_setting_invert_tap_zones_desc">Swap previous and next page tap areas</string>
 </resources>

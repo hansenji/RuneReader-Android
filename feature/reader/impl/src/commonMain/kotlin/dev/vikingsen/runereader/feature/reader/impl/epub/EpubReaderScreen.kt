@@ -36,7 +36,9 @@ import dev.vikingsen.runereader.core.model.EpubFontFamily
 import dev.vikingsen.runereader.core.model.EpubLayoutMode
 import dev.vikingsen.runereader.core.model.EpubTextAlign
 import dev.vikingsen.runereader.core.model.EpubTheme
+import dev.vikingsen.runereader.core.model.ReaderColorFilter
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
+import dev.vikingsen.runereader.core.model.TapZoneLayout
 import dev.vikingsen.runereader.feature.reader.impl.ReaderUiState
 import dev.vikingsen.runereader.feature.reader.impl.resources.Res
 import dev.vikingsen.runereader.feature.reader.impl.resources.epub_loading_chapter
@@ -71,6 +73,12 @@ internal fun EpubReaderScreen(
     onTextAlignChange: (EpubTextAlign) -> Unit,
     onScreenTimeoutChange: (ReaderScreenTimeout) -> Unit,
     onVolumeKeysChange: (Boolean) -> Unit,
+    onCustomBrightnessEnabledChange: (Boolean) -> Unit = {},
+    onCustomBrightnessChange: (Float) -> Unit = {},
+    onColorFilterChange: (ReaderColorFilter) -> Unit = {},
+    onContrastChange: (Float) -> Unit = {},
+    onTapZoneLayoutChange: (TapZoneLayout) -> Unit = {},
+    onInvertTapZonesChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = remember(state.preferences.epubTheme) { state.preferences.epubTheme.toPalette() }
@@ -312,6 +320,12 @@ internal fun EpubReaderScreen(
                 onTextAlignChange = onTextAlignChange,
                 onScreenTimeoutChange = onScreenTimeoutChange,
                 onVolumeKeysChange = onVolumeKeysChange,
+                onCustomBrightnessEnabledChange = onCustomBrightnessEnabledChange,
+                onCustomBrightnessChange = onCustomBrightnessChange,
+                onColorFilterChange = onColorFilterChange,
+                onContrastChange = onContrastChange,
+                onTapZoneLayoutChange = onTapZoneLayoutChange,
+                onInvertTapZonesChange = onInvertTapZonesChange,
             )
         }
 

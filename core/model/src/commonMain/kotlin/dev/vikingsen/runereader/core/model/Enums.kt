@@ -126,3 +126,19 @@ enum class EpubLayoutMode {
     PAGINATED,
     SCROLL,
 }
+
+enum class ReaderColorFilter {
+    NONE,
+    GRAYSCALE,
+    E_INK_HIGH_CONTRAST,
+    INVERT,
+    SEPIA,
+}
+
+enum class TapZoneLayout {
+    DEFAULT,
+    L_SHAPED,
+    KINDLE,
+    EDGE,
+    DISABLED,
+}
