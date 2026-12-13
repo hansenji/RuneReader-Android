@@ -11,7 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -67,6 +66,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -92,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.window.core.layout.WindowSizeClass
 import dev.vikingsen.runereader.core.model.Chapter
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.KavitaImage
@@ -244,143 +245,36 @@ internal fun SeriesDetailContent(
                         (detail.chapters + detail.storylineChapters).distinctBy { it.id }
                     }
 
+                    val isTwoPane = currentWindowAdaptiveInfoV2()
+                        .windowSizeClass
+                        .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)
+
                     PullToRefreshBox(
                         isRefreshing = uiState.isRefreshing,
                         onRefresh = onRefresh,
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                            val isTwoPane = maxWidth >= 840.dp
-
-                            if (isTwoPane) {
-                                Row(
+                        if (isTwoPane) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("series_detail_two_pane"),
+                            ) {
+                                Column(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .testTag("series_detail_two_pane"),
+                                        .weight(0.42f)
+                                        .fillMaxHeight()
+                                        .verticalScroll(rememberScrollState()),
                                 ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(0.42f)
-                                            .fillMaxHeight()
-                                            .verticalScroll(rememberScrollState()),
-                                    ) {
-                                        SeriesHeaderSection(
-                                            series = series,
-                                            primaryChapter = uiState.primaryChapter,
-                                            isSynopsisExpanded = uiState.isSynopsisExpanded,
-                                            onToggleSynopsis = onToggleSynopsis,
-                                            onToggleWantToRead = onToggleWantToRead,
-                                            onDownloadSeries = onDownloadSeries,
-                                            onRemoveSeriesDownload = onRemoveSeriesDownload,
-                                            onPrimaryCtaClick = { chapter ->
-                                                onOpenChapter(
-                                                    series.serverId,
-                                                    chapter.id,
-                                                    series.id,
-                                                    chapter.volumeId,
-                                                    series.libraryId,
-                                                )
-                                            },
-                                        )
-                                        Spacer(modifier = Modifier.height(24.dp))
-                                    }
-
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(0.58f)
-                                            .fillMaxHeight()
-                                            .statusBarsPadding()
-                                            .padding(top = 56.dp),
-                                    ) {
-                                        SeriesDetailTabBar(
-                                            selectedTab = uiState.selectedTab,
-                                            volumesCount = detail.volumes.size,
-                                            chaptersCount = chaptersList.size,
-                                            specialsCount = detail.specials.size,
-                                            onSelectTab = onSelectTab,
-                                        )
-
-                                        LazyColumn(
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentPadding = PaddingValues(16.dp),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            seriesTabItems(
-                                                selectedTab = uiState.selectedTab,
-                                                series = series,
-                                                volumes = detail.volumes,
-                                                chapters = chaptersList,
-                                                specials = detail.specials,
-                                                expandedVolumes = expandedVolumes,
-                                                onOpenChapter = { chapter ->
-                                                    onOpenChapter(
-                                                        series.serverId,
-                                                        chapter.id,
-                                                        series.id,
-                                                        chapter.volumeId,
-                                                        series.libraryId,
-                                                    )
-                                                },
-                                                onDownloadVolume = onDownloadVolume,
-                                                onRemoveVolumeDownload = onRemoveVolumeDownload,
-                                                onVolumeLongClick = { sheetVolume = it },
-                                                onDownloadChapter = onDownloadChapter,
-                                                onCancelChapterDownload = onCancelChapterDownload,
-                                                onRemoveChapterDownload = onRemoveChapterDownload,
-                                                onChapterLongClick = { sheetChapter = it },
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .testTag("series_detail_single_pane"),
-                                    contentPadding = PaddingValues(bottom = 24.dp),
-                                ) {
-                                    item(key = "series_header", contentType = "series_header") {
-                                        SeriesHeaderSection(
-                                            series = series,
-                                            primaryChapter = uiState.primaryChapter,
-                                            isSynopsisExpanded = uiState.isSynopsisExpanded,
-                                            onToggleSynopsis = onToggleSynopsis,
-                                            onToggleWantToRead = onToggleWantToRead,
-                                            onDownloadSeries = onDownloadSeries,
-                                            onRemoveSeriesDownload = onRemoveSeriesDownload,
-                                            onPrimaryCtaClick = { chapter ->
-                                                onOpenChapter(
-                                                    series.serverId,
-                                                    chapter.id,
-                                                    series.id,
-                                                    chapter.volumeId,
-                                                    series.libraryId,
-                                                )
-                                            },
-                                        )
-                                    }
-
-                                    item(key = "series_tabs", contentType = "series_tabs") {
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        SeriesDetailTabBar(
-                                            selectedTab = uiState.selectedTab,
-                                            volumesCount = detail.volumes.size,
-                                            chaptersCount = chaptersList.size,
-                                            specialsCount = detail.specials.size,
-                                            onSelectTab = onSelectTab,
-                                        )
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                    }
-
-                                    seriesTabItems(
-                                        selectedTab = uiState.selectedTab,
+                                    SeriesHeaderSection(
                                         series = series,
-                                        volumes = detail.volumes,
-                                        chapters = chaptersList,
-                                        specials = detail.specials,
-                                        expandedVolumes = expandedVolumes,
-                                        horizontalPadding = 16.dp,
-                                        onOpenChapter = { chapter ->
+                                        primaryChapter = uiState.primaryChapter,
+                                        isSynopsisExpanded = uiState.isSynopsisExpanded,
+                                        onToggleSynopsis = onToggleSynopsis,
+                                        onToggleWantToRead = onToggleWantToRead,
+                                        onDownloadSeries = onDownloadSeries,
+                                        onRemoveSeriesDownload = onRemoveSeriesDownload,
+                                        onPrimaryCtaClick = { chapter ->
                                             onOpenChapter(
                                                 series.serverId,
                                                 chapter.id,
@@ -389,15 +283,122 @@ internal fun SeriesDetailContent(
                                                 series.libraryId,
                                             )
                                         },
-                                        onDownloadVolume = onDownloadVolume,
-                                        onRemoveVolumeDownload = onRemoveVolumeDownload,
-                                        onVolumeLongClick = { sheetVolume = it },
-                                        onDownloadChapter = onDownloadChapter,
-                                        onCancelChapterDownload = onCancelChapterDownload,
-                                        onRemoveChapterDownload = onRemoveChapterDownload,
-                                        onChapterLongClick = { sheetChapter = it },
+                                    )
+                                    Spacer(modifier = Modifier.height(24.dp))
+                                }
+
+                                Column(
+                                    modifier = Modifier
+                                        .weight(0.58f)
+                                        .fillMaxHeight()
+                                        .statusBarsPadding()
+                                        .padding(top = 56.dp),
+                                ) {
+                                    SeriesDetailTabBar(
+                                        selectedTab = uiState.selectedTab,
+                                        volumesCount = detail.volumes.size,
+                                        chaptersCount = chaptersList.size,
+                                        specialsCount = detail.specials.size,
+                                        onSelectTab = onSelectTab,
+                                    )
+
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentPadding = PaddingValues(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        seriesTabItems(
+                                            selectedTab = uiState.selectedTab,
+                                            series = series,
+                                            volumes = detail.volumes,
+                                            chapters = chaptersList,
+                                            specials = detail.specials,
+                                            expandedVolumes = expandedVolumes,
+                                            onOpenChapter = { chapter ->
+                                                onOpenChapter(
+                                                    series.serverId,
+                                                    chapter.id,
+                                                    series.id,
+                                                    chapter.volumeId,
+                                                    series.libraryId,
+                                                )
+                                            },
+                                            onDownloadVolume = onDownloadVolume,
+                                            onRemoveVolumeDownload = onRemoveVolumeDownload,
+                                            onVolumeLongClick = { sheetVolume = it },
+                                            onDownloadChapter = onDownloadChapter,
+                                            onCancelChapterDownload = onCancelChapterDownload,
+                                            onRemoveChapterDownload = onRemoveChapterDownload,
+                                            onChapterLongClick = { sheetChapter = it },
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("series_detail_single_pane"),
+                                contentPadding = PaddingValues(bottom = 24.dp),
+                            ) {
+                                item(key = "series_header", contentType = "series_header") {
+                                    SeriesHeaderSection(
+                                        series = series,
+                                        primaryChapter = uiState.primaryChapter,
+                                        isSynopsisExpanded = uiState.isSynopsisExpanded,
+                                        onToggleSynopsis = onToggleSynopsis,
+                                        onToggleWantToRead = onToggleWantToRead,
+                                        onDownloadSeries = onDownloadSeries,
+                                        onRemoveSeriesDownload = onRemoveSeriesDownload,
+                                        onPrimaryCtaClick = { chapter ->
+                                            onOpenChapter(
+                                                series.serverId,
+                                                chapter.id,
+                                                series.id,
+                                                chapter.volumeId,
+                                                series.libraryId,
+                                            )
+                                        },
                                     )
                                 }
+
+                                item(key = "series_tabs", contentType = "series_tabs") {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    SeriesDetailTabBar(
+                                        selectedTab = uiState.selectedTab,
+                                        volumesCount = detail.volumes.size,
+                                        chaptersCount = chaptersList.size,
+                                        specialsCount = detail.specials.size,
+                                        onSelectTab = onSelectTab,
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                }
+
+                                seriesTabItems(
+                                    selectedTab = uiState.selectedTab,
+                                    series = series,
+                                    volumes = detail.volumes,
+                                    chapters = chaptersList,
+                                    specials = detail.specials,
+                                    expandedVolumes = expandedVolumes,
+                                    horizontalPadding = 16.dp,
+                                    onOpenChapter = { chapter ->
+                                        onOpenChapter(
+                                            series.serverId,
+                                            chapter.id,
+                                            series.id,
+                                            chapter.volumeId,
+                                            series.libraryId,
+                                        )
+                                    },
+                                    onDownloadVolume = onDownloadVolume,
+                                    onRemoveVolumeDownload = onRemoveVolumeDownload,
+                                    onVolumeLongClick = { sheetVolume = it },
+                                    onDownloadChapter = onDownloadChapter,
+                                    onCancelChapterDownload = onCancelChapterDownload,
+                                    onRemoveChapterDownload = onRemoveChapterDownload,
+                                    onChapterLongClick = { sheetChapter = it },
+                                )
                             }
                         }
                     }
