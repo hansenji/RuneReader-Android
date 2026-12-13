@@ -35,8 +35,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -292,7 +292,7 @@ private fun EpubPaginatedCanvas(
                 }
             }
 
-            DisposableEffect(canvasActions, pagerState, spreads.size, onNextChapter, onPreviousChapter) {
+            SideEffect(canvasActions, pagerState, spreads.size, onNextChapter, onPreviousChapter) {
                 canvasActions.nextPage = goNext
                 canvasActions.previousPage = goPrev
                 canvasActions.firstPage = {
@@ -303,7 +303,6 @@ private fun EpubPaginatedCanvas(
                         pagerState.animateScrollToPage((spreads.size - 1).coerceAtLeast(0))
                     }
                 }
-                onDispose {}
             }
 
             // Edge-overscroll chapter transition
@@ -694,7 +693,7 @@ private fun EpubScrollCanvas(
             }
     }
 
-    DisposableEffect(canvasActions, listState, onNextChapter, onPreviousChapter) {
+    SideEffect(canvasActions, listState, chapter, onNextChapter, onPreviousChapter) {
         canvasActions.nextPage = {
             coroutineScope.launch {
                 val viewport = listState.layoutInfo.viewportSize.height.toFloat().coerceAtLeast(400f)
@@ -721,7 +720,6 @@ private fun EpubScrollCanvas(
         canvasActions.lastPage = {
             coroutineScope.launch { listState.scrollToItem(chapter.blocks.size) }
         }
-        onDispose {}
     }
 
     LazyColumn(

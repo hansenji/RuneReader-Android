@@ -49,7 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -319,8 +319,8 @@ private fun ReaderBottomBar(
     val previewPage = sliderValue.roundToInt().coerceIn(0, maxPage)
     val isRtl = state.settings.readerMode == ReaderMode.RTL
 
-    LaunchedEffect(isScrubbing, previewPage, state.chapterInfo.isLocal) {
-        if (isScrubbing && state.chapterInfo.isLocal) {
+    if (isScrubbing && state.chapterInfo.isLocal) {
+        SideEffect(previewPage, onRequestPage) {
             onRequestPage(previewPage)
         }
     }
