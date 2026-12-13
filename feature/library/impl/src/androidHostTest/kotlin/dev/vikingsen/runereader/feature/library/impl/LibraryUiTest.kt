@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.Chapter
 import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.ContentSource
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.Series
@@ -236,7 +237,74 @@ class LibraryUiTest {
         composeRule.onNodeWithText("Local Manga").assertIsDisplayed()
         composeRule.onNodeWithText("Open Settings").performClick()
         assertTrue(openSettingsClicked)
-        composeRule.onNodeWithText("Import CBZ / PDF / EPUB").performClick()
+        composeRule.onNodeWithContentDescription("Import CBZ / PDF / EPUB").performClick()
+        assertTrue(importClicked)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun libraryScreen_localDownloadsTopBar_usesIconImportAndCompactSourceChip() {
+        var importClicked = false
+        val profile = ServerProfile(
+            id = "default",
+            name = "Home Kavita",
+            serverUrl = "https://example.com",
+            username = "reader",
+        )
+        val uiState = LibraryUiState(
+            authState = AuthState.Authenticated(
+                profiles = listOf(profile),
+                activeServerId = "default",
+            ),
+            serverProfiles = listOf(profile),
+            activeServerId = "default",
+            sources = listOf(ContentSource.Kavita(profile), ContentSource.Local),
+            selectedSegment = LibrarySegment.LOCAL_DOWNLOADS,
+            localComics = listOf(
+                LocalComic(
+                    id = 5L,
+                    uri = "file:///sample.cbz",
+                    title = "Local Manga",
+                    pageCount = 15,
+                    lastOpenedAtEpochMs = 100L,
+                    createdAtEpochMs = 50L,
+                ),
+            ),
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                LibraryContent(
+                    uiState = uiState,
+                    pagedSeries = null,
+                    snackbarHostState = SnackbarHostState(),
+                    onSelectLibrary = {},
+                    onSelectLocalDownloads = {},
+                    onSwitchServer = {},
+                    onAddServer = {},
+                    onSearchQueryChange = {},
+                    onSortFieldChange = {},
+                    onToggleSortAscending = {},
+                    onReadFilterChange = {},
+                    onRefresh = {},
+                    onImportCbzClick = { importClicked = true },
+                    onOpenSeries = { _, _ -> },
+                    onOpenLocalComic = {},
+                    onOpenSettings = {},
+                    onToggleWantToRead = {},
+                    onMarkSeriesRead = { _, _, _ -> },
+                    onDownloadSeries = { _, _ -> },
+                    onRemoveSeriesDownload = { _, _ -> },
+                    onResetSeriesProgress = { _, _ -> },
+                    onDeleteLocalComic = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Library").assertIsDisplayed()
+        composeRule.onNodeWithText("Local").assertIsDisplayed()
+        composeRule.onNodeWithText("Import CBZ / PDF / EPUB").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Import CBZ / PDF / EPUB").assertIsDisplayed().performClick()
         assertTrue(importClicked)
     }
 
