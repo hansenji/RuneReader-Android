@@ -106,8 +106,8 @@
     <string name="epub_illustration_cd">Book illustration</string>
 
     <string name="reader_kosync_prompt_title">Sync Reading Progress?</string>
-    <string name="reader_kosync_prompt_message_with_device">Remote progress from %1$s is at %2$d%%. Jump to that position?</string>
-    <string name="reader_kosync_prompt_message">Remote KOSync progress is at %1$d%%. Jump to that position?</string>
+    <string name="reader_kosync_prompt_message_with_device">Remote progress from %1$s is at %2$d%. Jump to that position?</string>
+    <string name="reader_kosync_prompt_message">Remote KOSync progress is at %1$d%. Jump to that position?</string>
     <string name="reader_kosync_prompt_accept">Sync</string>
     <string name="reader_kosync_prompt_dismiss">Keep Local</string>
 </resources>

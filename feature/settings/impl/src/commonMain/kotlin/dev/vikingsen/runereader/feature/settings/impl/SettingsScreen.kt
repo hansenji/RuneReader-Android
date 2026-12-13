@@ -1524,63 +1524,65 @@ private fun KosyncCard(
     onClearClick: () -> Unit,
 ) {
     SettingsCard {
-        if (!config.isConfigured) {
-            Text(
-                text = stringResource(Res.string.settings_kosync_empty),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = onConfigureClick,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(Res.string.settings_kosync_configure))
-            }
-        } else {
-            SwitchSettingRow(
-                title = stringResource(Res.string.settings_kosync_enable_title),
-                subtitle = stringResource(Res.string.settings_kosync_enable_subtitle),
-                checked = config.enabled,
-                onCheckedChange = onToggleEnabled,
-            )
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-            Text(
-                text = kosyncServerTypeLabel(config.serverType),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = config.serverUrl,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (config.username.isNotBlank()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            if (!config.isConfigured) {
                 Text(
-                    text = "${config.username} • ${config.deviceName.ifBlank { "Rune Reader" }}",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = stringResource(Res.string.settings_kosync_empty),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+                Spacer(modifier = Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = onConfigureClick,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(stringResource(Res.string.settings_kosync_edit))
+                    Text(stringResource(Res.string.settings_kosync_configure))
                 }
-                TextButton(onClick = onClearClick) {
+            } else {
+                SwitchSettingRow(
+                    title = stringResource(Res.string.settings_kosync_enable_title),
+                    subtitle = stringResource(Res.string.settings_kosync_enable_subtitle),
+                    checked = config.enabled,
+                    onCheckedChange = onToggleEnabled,
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                Text(
+                    text = kosyncServerTypeLabel(config.serverType),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = config.serverUrl,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (config.username.isNotBlank()) {
                     Text(
-                        text = stringResource(Res.string.settings_kosync_clear),
-                        color = MaterialTheme.colorScheme.error,
+                        text = "${config.username} • ${config.deviceName.ifBlank { "Rune Reader" }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onConfigureClick,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(Res.string.settings_kosync_edit))
+                    }
+                    TextButton(onClick = onClearClick) {
+                        Text(
+                            text = stringResource(Res.string.settings_kosync_clear),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
         }
