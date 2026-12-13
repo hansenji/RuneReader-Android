@@ -176,7 +176,6 @@ internal sealed interface EpubPageSlice {
     ) : EpubPageSlice
 }
 
-@Immutable
 internal data class EpubPage(
     val pageIndexInChapter: Int,
     val slices: List<EpubPageSlice>,
@@ -184,18 +183,15 @@ internal data class EpubPage(
     val firstCharOffset: Int,
 )
 
-@Immutable
 internal sealed interface EpubSpread {
     val primaryPage: EpubPage
 
-    @Immutable
     data class Single(
         val page: EpubPage,
     ) : EpubSpread {
         override val primaryPage: EpubPage = page
     }
 
-    @Immutable
     data class Double(
         val leading: EpubPage,
         val trailing: EpubPage?,

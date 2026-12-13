@@ -1,6 +1,5 @@
 package dev.vikingsen.runereader.feature.library.impl.ui
 
-import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.vikingsen.runereader.core.model.DownloadStatus
@@ -21,7 +20,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-@Immutable
 data class CollectionDetailUiState(
     val title: String = "",
     val isLoading: Boolean = true,

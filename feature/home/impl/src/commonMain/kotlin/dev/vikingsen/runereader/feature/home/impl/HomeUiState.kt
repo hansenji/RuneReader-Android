@@ -1,6 +1,5 @@
 package dev.vikingsen.runereader.feature.home.impl
 
-import androidx.compose.runtime.Immutable
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.Collection
 import dev.vikingsen.runereader.core.model.LocalComic
@@ -8,7 +7,6 @@ import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.core.model.ServerProfile
 
-@Immutable
 data class HomeUiState(
     val authState: AuthState = AuthState.Loading,
     val isOnline: Boolean = true,
