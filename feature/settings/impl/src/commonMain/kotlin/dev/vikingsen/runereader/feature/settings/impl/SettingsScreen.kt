@@ -1359,87 +1359,89 @@ private fun OpdsCatalogsCard(
     onRemoveCatalog: (OpdsCatalogProfile) -> Unit,
 ) {
     SettingsCard {
-        if (catalogs.isEmpty()) {
-            Text(
-                text = "No OPDS catalogs configured yet. Add an OPDS 1.2 or 2.0 catalog to browse and download books.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-        } else {
-            catalogs.forEachIndexed { index, catalog ->
-                if (index > 0) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = catalog.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = catalog.catalogUrl,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val badgeParts = buildList {
-                            when (catalog.serverType) {
-                                OpdsServerType.CALIBRE_WEB_AUTOMATED -> add("Calibre-Web-Automated")
-                                OpdsServerType.KAVITA -> add("Kavita")
-                                OpdsServerType.GENERIC -> Unit
+        Column(modifier = Modifier.padding(16.dp)) {
+            if (catalogs.isEmpty()) {
+                Text(
+                    text = "No OPDS catalogs configured yet. Add an OPDS 1.2 or 2.0 catalog to browse and download books.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            } else {
+                catalogs.forEachIndexed { index, catalog ->
+                    if (index > 0) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = catalog.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = catalog.catalogUrl,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val badgeParts = buildList {
+                                when (catalog.serverType) {
+                                    OpdsServerType.CALIBRE_WEB_AUTOMATED -> add("Calibre-Web-Automated")
+                                    OpdsServerType.KAVITA -> add("Kavita")
+                                    OpdsServerType.GENERIC -> Unit
+                                }
+                                if (catalog.kosyncEnabled && catalog.resolvedKosyncUrl() != null) {
+                                    add("KOSync")
+                                }
+                                if (!catalog.username.isNullOrBlank()) {
+                                    add("Basic Auth (${catalog.username})")
+                                }
                             }
-                            if (catalog.kosyncEnabled && catalog.resolvedKosyncUrl() != null) {
-                                add("KOSync")
-                            }
-                            if (!catalog.username.isNullOrBlank()) {
-                                add("Basic Auth (${catalog.username})")
+                            if (badgeParts.isNotEmpty()) {
+                                Text(
+                                    text = badgeParts.joinToString(" • "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
                             }
                         }
-                        if (badgeParts.isNotEmpty()) {
-                            Text(
-                                text = badgeParts.joinToString(" • "),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
+                        IconButton(onClick = { onEditCatalog(catalog) }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Edit,
+                                contentDescription = "Edit ${catalog.name}",
+                            )
+                        }
+                        IconButton(onClick = { onRemoveCatalog(catalog) }) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "Remove ${catalog.name}",
+                                tint = MaterialTheme.colorScheme.error,
                             )
                         }
                     }
-                    IconButton(onClick = { onEditCatalog(catalog) }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = "Edit ${catalog.name}",
-                        )
-                    }
-                    IconButton(onClick = { onRemoveCatalog(catalog) }) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = "Remove ${catalog.name}",
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                    }
                 }
+                Spacer(modifier = Modifier.height(12.dp))
             }
-            Spacer(modifier = Modifier.height(12.dp))
-        }
 
-        OutlinedButton(
-            onClick = onAddCatalog,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Add,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Add OPDS Catalog")
+            OutlinedButton(
+                onClick = onAddCatalog,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Add OPDS Catalog")
+            }
         }
     }
 }
