@@ -207,7 +207,8 @@ internal fun CollectionDetailContent(
                     ) {
                         items(
                             items = uiState.series,
-                            key = { "col_series_${it.id}" },
+                            key = { it.id },
+                            contentType = { "series_card" },
                         ) { series ->
                             val subtitle = series.libraryName?.takeIf { it.isNotBlank() }
                                 ?: pluralStringResource(

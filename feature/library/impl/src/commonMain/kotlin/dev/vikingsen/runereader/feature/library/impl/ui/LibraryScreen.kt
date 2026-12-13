@@ -655,7 +655,7 @@ private fun LibrarySwitcherRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!uiState.showConnectServerPrompt) {
-            item(key = "all_libraries") {
+            item(key = "all_libraries", contentType = "library_chip") {
                 FilterChip(
                     selected = uiState.selectedSegment == LibrarySegment.KAVITA &&
                         uiState.selectedLibraryId == null,
@@ -666,7 +666,8 @@ private fun LibrarySwitcherRow(
             }
             items(
                 items = uiState.libraries,
-                key = { "lib_${it.id}" },
+                key = { it.id },
+                contentType = { "library_chip" },
             ) { library ->
                 FilterChip(
                     selected = uiState.selectedSegment == LibrarySegment.KAVITA &&
@@ -677,7 +678,7 @@ private fun LibrarySwitcherRow(
                 )
             }
         }
-        item(key = "opds_catalogs") {
+        item(key = "opds_catalogs", contentType = "library_icon_chip") {
             FilterChip(
                 selected = uiState.selectedSegment == LibrarySegment.OPDS,
                 onClick = onSelectOpds,
@@ -692,7 +693,7 @@ private fun LibrarySwitcherRow(
                 colors = chipColors(),
             )
         }
-        item(key = "local_downloads") {
+        item(key = "local_downloads", contentType = "library_icon_chip") {
             FilterChip(
                 selected = uiState.selectedSegment == LibrarySegment.LOCAL_DOWNLOADS,
                 onClick = onSelectLocalDownloads,
@@ -775,7 +776,7 @@ private fun SearchSortFilterBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                item(key = "sort_dropdown") {
+                item(key = "sort_dropdown", contentType = "sort_dropdown") {
                     Box {
                         FilterChip(
                             selected = true,
@@ -814,7 +815,7 @@ private fun SearchSortFilterBar(
                     }
                 }
 
-                item(key = "sort_direction") {
+                item(key = "sort_direction", contentType = "sort_direction") {
                     IconButton(onClick = onToggleSortAscending) {
                         Icon(
                             imageVector = if (sortAscending) {
@@ -836,7 +837,8 @@ private fun SearchSortFilterBar(
 
                 items(
                     items = ReadStatusFilter.entries,
-                    key = { "filter_${it.name}" },
+                    key = { it.ordinal },
+                    contentType = { "filter_chip" },
                 ) { filter ->
                     FilterChip(
                         selected = readFilter == filter,
@@ -908,6 +910,9 @@ private fun KavitaSeriesGrid(
                             val item = pagedSeries.peek(index)
                             if (item != null) "${item.serverId}_${item.id}" else "placeholder_$index"
                         },
+                        contentType = { index ->
+                            if (pagedSeries.peek(index) != null) "series_card" else "series_placeholder"
+                        },
                     ) { index ->
                         val series = pagedSeries[index]
                         if (series != null) {
@@ -935,7 +940,11 @@ private fun KavitaSeriesGrid(
                     }
 
                     if (pagedSeries.loadState.append is LoadState.Loading) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
+                        item(
+                            key = "append_loading",
+                            span = { GridItemSpan(maxLineSpan) },
+                            contentType = "loading_spinner",
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -986,7 +995,11 @@ private fun LocalAndDownloadsView(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (isImporting) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(
+                key = "importing_spinner",
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = "loading_spinner",
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1003,7 +1016,11 @@ private fun LocalAndDownloadsView(
         }
 
         if (localComics.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "header_local_comics") {
+            item(
+                key = "header_local_comics",
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = "section_header",
+            ) {
                 Text(
                     text = stringResource(Res.string.library_local_comics_section),
                     style = MaterialTheme.typography.titleMedium,
@@ -1013,7 +1030,8 @@ private fun LocalAndDownloadsView(
             }
             items(
                 items = localComics,
-                key = { "local_${it.id}" },
+                key = { it.id },
+                contentType = { "local_comic_card" },
             ) { comic ->
                 val pagesRead = if (comic.currentPage > 0) {
                     (comic.currentPage + 1).coerceAtMost(comic.pageCount)
@@ -1038,7 +1056,11 @@ private fun LocalAndDownloadsView(
         }
 
         if (downloadedSeries.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "header_downloaded_series") {
+            item(
+                key = "header_downloaded_series",
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = "section_header",
+            ) {
                 Text(
                     text = stringResource(Res.string.library_downloaded_series_section),
                     style = MaterialTheme.typography.titleMedium,
@@ -1051,6 +1073,7 @@ private fun LocalAndDownloadsView(
                 items = downloadedSeries,
                 span = { GridItemSpan(maxLineSpan) },
                 key = { "dl_series_${it.serverId}_${it.seriesId}" },
+                contentType = { "downloaded_series_row" },
             ) { group ->
                 DownloadedSeriesRow(
                     group = group,

@@ -334,7 +334,7 @@ private fun ConnectedHomeContent(
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     if (!uiState.isOnline) {
-                        item(key = "offline_banner") {
+                        item(key = "offline_banner", contentType = "offline_banner") {
                             OfflineBanner(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                             )
@@ -342,7 +342,7 @@ private fun ConnectedHomeContent(
                     }
 
                     if (uiState.isSessionExpired) {
-                        item(key = "session_expired_banner") {
+                        item(key = "session_expired_banner", contentType = "session_expired_banner") {
                             SessionExpiredBanner(
                                 onSignInClick = onOpenSettings,
                                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -351,9 +351,13 @@ private fun ConnectedHomeContent(
                     }
 
                     if (uiState.onDeck.isNotEmpty()) {
-                        item(key = "section_on_deck") {
+                        item(key = "section_on_deck", contentType = "carousel_section") {
                             CarouselSection(titleRes = Res.string.home_section_on_deck) {
-                                items(uiState.onDeck, key = { "on_deck_${it.serverId}_${it.id}" }) { series ->
+                                items(
+                                    items = uiState.onDeck,
+                                    key = { "on_deck_${it.serverId}_${it.id}" },
+                                    contentType = { "series_card" },
+                                ) { series ->
                                     val key = series.serverId to series.id
                                     SeriesComicCard(
                                         series = series,
@@ -369,9 +373,13 @@ private fun ConnectedHomeContent(
                     }
 
                     if (uiState.recentlyUpdated.isNotEmpty()) {
-                        item(key = "section_recently_updated") {
+                        item(key = "section_recently_updated", contentType = "carousel_section") {
                             CarouselSection(titleRes = Res.string.home_section_recently_updated) {
-                                items(uiState.recentlyUpdated, key = { "updated_${it.serverId}_${it.id}" }) { series ->
+                                items(
+                                    items = uiState.recentlyUpdated,
+                                    key = { "updated_${it.serverId}_${it.id}" },
+                                    contentType = { "series_card" },
+                                ) { series ->
                                     val key = series.serverId to series.id
                                     SeriesComicCard(
                                         series = series,
@@ -387,9 +395,13 @@ private fun ConnectedHomeContent(
                     }
 
                     if (uiState.recentlyAdded.isNotEmpty()) {
-                        item(key = "section_recently_added") {
+                        item(key = "section_recently_added", contentType = "carousel_section") {
                             CarouselSection(titleRes = Res.string.home_section_recently_added) {
-                                items(uiState.recentlyAdded, key = { "added_${it.serverId}_${it.id}" }) { series ->
+                                items(
+                                    items = uiState.recentlyAdded,
+                                    key = { "added_${it.serverId}_${it.id}" },
+                                    contentType = { "series_card" },
+                                ) { series ->
                                     val key = series.serverId to series.id
                                     SeriesComicCard(
                                         series = series,
@@ -405,9 +417,13 @@ private fun ConnectedHomeContent(
                     }
 
                     if (uiState.wantToRead.isNotEmpty()) {
-                        item(key = "section_want_to_read") {
+                        item(key = "section_want_to_read", contentType = "carousel_section") {
                             CarouselSection(titleRes = Res.string.home_section_want_to_read) {
-                                items(uiState.wantToRead, key = { "want_${it.serverId}_${it.id}" }) { series ->
+                                items(
+                                    items = uiState.wantToRead,
+                                    key = { "want_${it.serverId}_${it.id}" },
+                                    contentType = { "series_card" },
+                                ) { series ->
                                     val key = series.serverId to series.id
                                     SeriesComicCard(
                                         series = series,
@@ -423,9 +439,13 @@ private fun ConnectedHomeContent(
                     }
 
                     if (uiState.readingLists.isNotEmpty()) {
-                        item(key = "section_reading_lists") {
+                        item(key = "section_reading_lists", contentType = "carousel_section") {
                             CarouselSection(titleRes = Res.string.home_section_reading_lists) {
-                                items(uiState.readingLists, key = { "rl_${it.serverId}_${it.id}" }) { readingList ->
+                                items(
+                                    items = uiState.readingLists,
+                                    key = { "rl_${it.serverId}_${it.id}" },
+                                    contentType = { "reading_list_card" },
+                                ) { readingList ->
                                     ReadingListCard(
                                         readingList = readingList,
                                         serverLabel = if (showServerBadges) serverNames[readingList.serverId] else null,
@@ -437,9 +457,13 @@ private fun ConnectedHomeContent(
                     }
 
                     if (uiState.collections.isNotEmpty()) {
-                        item(key = "section_collections") {
+                        item(key = "section_collections", contentType = "carousel_section") {
                             CarouselSection(titleRes = Res.string.home_section_collections) {
-                                items(uiState.collections, key = { "col_${it.serverId}_${it.id}" }) { collection ->
+                                items(
+                                    items = uiState.collections,
+                                    key = { "col_${it.serverId}_${it.id}" },
+                                    contentType = { "collection_card" },
+                                ) { collection ->
                                     CollectionCard(
                                         collection = collection,
                                         serverLabel = if (showServerBadges) serverNames[collection.serverId] else null,
@@ -451,9 +475,13 @@ private fun ConnectedHomeContent(
                     }
 
                     if (uiState.localComics.isNotEmpty()) {
-                        item(key = "section_local_comics") {
+                        item(key = "section_local_comics", contentType = "carousel_section") {
                             CarouselSection(titleRes = Res.string.home_section_local_comics) {
-                                items(uiState.localComics, key = { "local_${it.id}" }) { comic ->
+                                items(
+                                    items = uiState.localComics,
+                                    key = { it.id },
+                                    contentType = { "local_comic_card" },
+                                ) { comic ->
                                     LocalComicCard(
                                         comic = comic,
                                         onClick = { onOpenLocalComic(comic.id) },
@@ -464,7 +492,7 @@ private fun ConnectedHomeContent(
                     }
 
                     if (!uiState.hasAnyContent && !uiState.isLoading) {
-                        item(key = "empty_connected") {
+                        item(key = "empty_connected", contentType = "empty_message") {
                             HomeEmptyMessage(
                                 title = stringResource(Res.string.home_empty_connected_title),
                                 subtitle = stringResource(Res.string.home_empty_connected_subtitle),
@@ -496,6 +524,7 @@ private fun LocalOnlyHomeContent(
         item(
             key = "local_only_banner",
             span = { GridItemSpan(maxLineSpan) },
+            contentType = "local_only_banner",
         ) {
             LocalOnlyConnectBanner(onConnectClick = onOpenSettings)
         }
@@ -504,6 +533,7 @@ private fun LocalOnlyHomeContent(
             item(
                 key = "local_section_header",
                 span = { GridItemSpan(maxLineSpan) },
+                contentType = "section_header",
             ) {
                 Text(
                     text = stringResource(Res.string.home_section_local_comics),
@@ -514,7 +544,8 @@ private fun LocalOnlyHomeContent(
 
             items(
                 items = uiState.localComics,
-                key = { "local_grid_${it.id}" },
+                key = { it.id },
+                contentType = { "local_comic_card" },
             ) { comic ->
                 LocalComicCard(
                     comic = comic,
@@ -526,6 +557,7 @@ private fun LocalOnlyHomeContent(
             item(
                 key = "local_only_empty",
                 span = { GridItemSpan(maxLineSpan) },
+                contentType = "empty_message",
             ) {
                 HomeEmptyMessage(
                     title = stringResource(Res.string.home_empty_local_title),

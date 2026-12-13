@@ -142,6 +142,7 @@ internal fun EpubTocSheet(
                     items(
                         items = flatItems,
                         key = { "${it.spineIndex}_${it.fragment.orEmpty()}_${it.title}_${it.depth}" },
+                        contentType = { "toc_entry" },
                     ) { item ->
                         val isSelected = item.spineIndex == currentSpineIndex
                         val label = item.title.ifBlank {

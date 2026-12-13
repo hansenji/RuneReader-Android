@@ -744,7 +744,8 @@ internal fun VerticalWebtoonReader(
         ) {
             items(
                 count = state.totalPages,
-                key = { pageIdx -> "webtoon_page_$pageIdx" },
+                key = { it },
+                contentType = { "webtoon_page" },
             ) { pageIndex ->
                 LaunchedEffect(pageIndex) {
                     onRequestPage(pageIndex)
