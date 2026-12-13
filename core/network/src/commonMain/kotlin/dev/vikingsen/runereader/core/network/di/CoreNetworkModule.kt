@@ -3,6 +3,7 @@ package dev.vikingsen.runereader.core.network.di
 import dev.vikingsen.runereader.core.network.AuthEventBus
 import dev.vikingsen.runereader.core.network.HttpClientFactory
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
+import dev.vikingsen.runereader.core.network.KosyncRemoteDataSource
 import dev.vikingsen.runereader.core.network.OpdsRemoteDataSource
 import dev.vikingsen.runereader.core.network.SanitizedKtorLogger
 import dev.vikingsen.runereader.core.network.coil.KavitaImageFetcher
@@ -45,6 +46,12 @@ val coreNetworkModule = module {
             httpClient = get(OPDS_HTTP_CLIENT_QUALIFIER),
             preferencesManager = get(),
             tokenStorage = get(),
+        )
+    }
+    single {
+        KosyncRemoteDataSource(
+            httpClient = get(OPDS_HTTP_CLIENT_QUALIFIER),
+            json = get(),
         )
     }
     single {

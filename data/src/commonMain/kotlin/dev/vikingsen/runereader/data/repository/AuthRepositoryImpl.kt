@@ -158,6 +158,7 @@ class AuthRepositoryImpl(
         username: String,
         password: String,
         displayName: String?,
+        kosyncEnabled: Boolean,
     ): Result<Unit> {
         val cleanUrl = serverUrl.trim().trimEnd('/')
         return try {
@@ -187,6 +188,7 @@ class AuthRepositoryImpl(
                 name = resolvedName,
                 serverUrl = effectiveUrl,
                 username = userDto.username,
+                kosyncEnabled = kosyncEnabled,
             ) ?: ServerProfile(
                 id = profileId,
                 name = resolvedName,
@@ -194,6 +196,7 @@ class AuthRepositoryImpl(
                 username = userDto.username,
                 selectedLibraryId = null,
                 createdAtEpochMs = clock(),
+                kosyncEnabled = kosyncEnabled,
             )
 
             tokenStorage.saveTokens(
@@ -266,6 +269,33 @@ class AuthRepositoryImpl(
         val prefs = preferencesManager.getPreferences()
         val updatedProfiles = prefs.serverProfiles.map { profile ->
             if (profile.id == serverId) profile.copy(name = trimmed) else profile
+        }
+        preferencesManager.updatePreferences { current ->
+            current.copy(serverProfiles = updatedProfiles)
+        }
+        val tokensByServer = tokenStorage.getAllTokens()
+        _authState.value = buildAuthState(
+            profiles = updatedProfiles,
+            activeServerId = prefs.activeServerId,
+            isLocalOnlyMode = prefs.isLocalOnlyMode,
+            tokensByServer = tokensByServer,
+        )
+    }
+
+    override suspend fun updateServerProfile(
+        serverId: String,
+        name: String,
+        kosyncEnabled: Boolean,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val prefs = preferencesManager.getPreferences()
+        val updatedProfiles = prefs.serverProfiles.map { profile ->
+            if (profile.id == serverId) {
+                profile.copy(name = trimmed, kosyncEnabled = kosyncEnabled)
+            } else {
+                profile
+            }
         }
         preferencesManager.updatePreferences { current ->
             current.copy(serverProfiles = updatedProfiles)

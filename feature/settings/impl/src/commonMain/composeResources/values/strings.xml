@@ -2,7 +2,7 @@
 <resources>
     <string name="settings_title">Settings</string>
 
-    <string name="settings_section_account">Kavita Account &amp; Server</string>
+    <string name="settings_section_account">Servers</string>
     <string name="settings_section_reader_defaults">Reader Defaults</string>
     <string name="settings_section_offline_storage">Offline &amp; Storage</string>
     <string name="settings_section_pinned_downloads">Pinned Downloads</string>
@@ -119,4 +119,36 @@
     <string name="settings_msg_pinned_removed">Removed offline download.</string>
     <string name="settings_msg_download_cancelled">Download cancelled.</string>
     <string name="settings_msg_disconnected">Disconnected from Kavita server.</string>
+    <string name="settings_msg_kosync_saved">KOSync settings saved.</string>
+    <string name="settings_msg_kosync_cleared">KOSync configuration cleared.</string>
+
+    <string name="settings_section_kosync">KOSync Progress Sync</string>
+    <string name="settings_kosync_empty">Sync reading progress for OPDS and local books with KOReader, Calibre-Web-Automated, or Kavita KOReader Sync.</string>
+    <string name="settings_kosync_enable_title">Enable KOSync</string>
+    <string name="settings_kosync_enable_subtitle">Automatically sync progress for local and OPDS books</string>
+    <string name="settings_kosync_configure">Configure KOSync</string>
+    <string name="settings_kosync_edit">Edit KOSync</string>
+    <string name="settings_kosync_clear">Clear</string>
+    <string name="settings_kosync_dialog_title">KOSync Setup</string>
+    <string name="settings_kosync_server_type_label">Server Type</string>
+    <string name="settings_kosync_server_type_standard">Standard KOSync</string>
+    <string name="settings_kosync_server_type_cwa">Calibre-Web-Automated</string>
+    <string name="settings_kosync_server_type_kavita">Kavita (KOReader)</string>
+    <string name="settings_kosync_server_type_standard_hint">Uses standard KOSync headers (x-auth-user / MD5 x-auth-key), e.g. sync.koreader.rocks or self-hosted koreader-sync-server.</string>
+    <string name="settings_kosync_server_type_cwa_hint">Uses HTTP Basic Auth with your Calibre-Web-Automated credentials. Automatically appends /kosync if omitted.</string>
+    <string name="settings_kosync_server_type_kavita_hint">Enter your Kavita KOReader sync URL including your Auth Key (e.g. https://kavita.example.com/api/koreader/&lt;AuthKey&gt;).</string>
+    <string name="settings_kosync_server_url_label">Server URL</string>
+    <string name="settings_kosync_username_label">Username</string>
+    <string name="settings_kosync_username_optional_label">Username (optional)</string>
+    <string name="settings_kosync_password_label">Password</string>
+    <string name="settings_kosync_password_keep_label">Password (leave blank to keep existing)</string>
+    <string name="settings_kosync_password_optional_label">Password (optional)</string>
+    <string name="settings_kosync_device_name_label">Device Name</string>
+    <string name="settings_kosync_match_mode_label">Document Matching</string>
+    <string name="settings_kosync_match_partial_md5">Partial MD5 (Default)</string>
+    <string name="settings_kosync_match_filename">Filename</string>
+    <string name="settings_kosync_test_connection">Test</string>
+    <string name="settings_kosync_register">Register</string>
+    <string name="settings_kosync_save">Save</string>
+    <string name="settings_kosync_cancel">Cancel</string>
 </resources>

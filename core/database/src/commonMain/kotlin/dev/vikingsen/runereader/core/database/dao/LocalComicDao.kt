@@ -32,6 +32,9 @@ interface LocalComicDao {
     @Query("UPDATE local_comics SET lastOpenedAtEpochMs = :lastOpenedAtEpochMs WHERE id = :id")
     suspend fun updateLastOpened(id: Long, lastOpenedAtEpochMs: Long)
 
+    @Query("UPDATE local_comics SET kosyncHash = :kosyncHash WHERE id = :id")
+    suspend fun updateKosyncHash(id: Long, kosyncHash: String)
+
     @Query("DELETE FROM local_comics WHERE id = :id")
     suspend fun deleteById(id: Long)
 
@@ -47,6 +50,8 @@ interface LocalComicDao {
                     } else {
                         comic.createdAtEpochMs
                     },
+                    kosyncHash = comic.kosyncHash ?: existing.kosyncHash,
+                    sourceOpdsCatalogId = comic.sourceOpdsCatalogId ?: existing.sourceOpdsCatalogId,
                 ),
             )
             existing.id

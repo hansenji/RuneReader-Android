@@ -135,6 +135,7 @@ class RuneReaderDatabaseMigrationTest {
                 RuneReaderDatabase.MIGRATION_2_3,
                 RuneReaderDatabase.MIGRATION_3_4,
                 RuneReaderDatabase.MIGRATION_4_5,
+                RuneReaderDatabase.MIGRATION_5_6,
             )
             .allowMainThreadQueries()
             .build()
@@ -209,6 +210,7 @@ class RuneReaderDatabaseMigrationTest {
                 RuneReaderDatabase.MIGRATION_2_3,
                 RuneReaderDatabase.MIGRATION_3_4,
                 RuneReaderDatabase.MIGRATION_4_5,
+                RuneReaderDatabase.MIGRATION_5_6,
             )
             .allowMainThreadQueries()
             .build()
@@ -256,6 +258,7 @@ class RuneReaderDatabaseMigrationTest {
             .addMigrations(
                 RuneReaderDatabase.MIGRATION_3_4,
                 RuneReaderDatabase.MIGRATION_4_5,
+                RuneReaderDatabase.MIGRATION_5_6,
             )
             .allowMainThreadQueries()
             .build()
@@ -350,7 +353,10 @@ class RuneReaderDatabaseMigrationTest {
         }
 
         val migratedDb = Room.databaseBuilder(context, RuneReaderDatabase::class.java, dbName)
-            .addMigrations(RuneReaderDatabase.MIGRATION_4_5)
+            .addMigrations(
+                RuneReaderDatabase.MIGRATION_4_5,
+                RuneReaderDatabase.MIGRATION_5_6,
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -365,6 +371,39 @@ class RuneReaderDatabaseMigrationTest {
             val override = migratedDb.seriesReaderOverrideDao().getBySeriesId(s, 42)
             assertEquals("kavita_default_series_42", override?.id)
             assertEquals("RTL", override?.readerModeValue)
+        } finally {
+            migratedDb.close()
+        }
+    }
+
+    @Test
+    fun `migrate 5 to 6 adds kosyncHash column and preserves local comics`() = runTest {
+        val dbName = "migration_test_5_to_6.db"
+        createDatabaseFromSchema(dbName, version = 5) { db ->
+            db.execSQL(
+                """
+                INSERT INTO local_comics (
+                    id, uri, title, pageCount, coverCachePath, lastOpenedAtEpochMs, createdAtEpochMs
+                ) VALUES (
+                    11, 'file:///books/dune.epub', 'Dune', 24, NULL, 1700000009000, 1700000000000
+                )
+                """.trimIndent(),
+            )
+        }
+
+        val migratedDb = Room.databaseBuilder(context, RuneReaderDatabase::class.java, dbName)
+            .addMigrations(RuneReaderDatabase.MIGRATION_5_6)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val comic = migratedDb.localComicDao().getById(11L)
+            assertNotNull(comic)
+            assertEquals("Dune", comic?.title)
+            assertEquals(null, comic?.kosyncHash)
+
+            migratedDb.localComicDao().updateKosyncHash(11L, "abc123def456")
+            assertEquals("abc123def456", migratedDb.localComicDao().getById(11L)?.kosyncHash)
         } finally {
             migratedDb.close()
         }

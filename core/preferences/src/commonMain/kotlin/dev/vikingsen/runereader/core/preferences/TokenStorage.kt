@@ -13,4 +13,7 @@ interface TokenStorage {
     suspend fun getOpdsPassword(catalogId: String): String? = null
     suspend fun saveOpdsPassword(catalogId: String, password: String) {}
     suspend fun removeOpdsPassword(catalogId: String) {}
+    suspend fun getKosyncPassword(): String? = null
+    suspend fun saveKosyncPassword(password: String) {}
+    suspend fun removeKosyncPassword() {}
 }

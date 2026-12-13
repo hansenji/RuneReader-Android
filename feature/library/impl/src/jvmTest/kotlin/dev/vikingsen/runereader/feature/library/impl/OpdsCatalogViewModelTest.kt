@@ -8,6 +8,7 @@ import dev.vikingsen.runereader.core.model.OpdsEntry
 import dev.vikingsen.runereader.core.model.OpdsFeed
 import dev.vikingsen.runereader.core.model.OpdsFeedVersion
 import dev.vikingsen.runereader.core.model.OpdsSearchLink
+import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.domain.repository.OpdsRepository
 import dev.vikingsen.runereader.feature.library.impl.ui.OpdsCatalogEvent
 import dev.vikingsen.runereader.feature.library.impl.ui.OpdsCatalogViewModel
@@ -69,12 +70,18 @@ class OpdsCatalogViewModelTest {
             username: String?,
             password: String?,
             editingCatalogId: String?,
+            serverType: OpdsServerType,
+            kosyncEnabled: Boolean,
+            kosyncUrlOverride: String?,
         ): Result<OpdsCatalogProfile> {
             val profile = OpdsCatalogProfile(
                 id = editingCatalogId ?: "cat-new",
                 name = name.ifBlank { "New Catalog" },
                 catalogUrl = catalogUrl,
                 username = username,
+                serverType = serverType,
+                kosyncEnabled = kosyncEnabled,
+                kosyncUrlOverride = kosyncUrlOverride,
             )
             catalogs.value = catalogs.value + profile
             activeId.value = profile.id

@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +53,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,6 +75,7 @@ import dev.vikingsen.runereader.core.model.OpdsAcquisition
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.OpdsEntry
 import dev.vikingsen.runereader.core.model.OpdsImage
+import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.feature.library.impl.ui.components.CoverArtwork
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,7 +95,14 @@ fun OpdsCatalogSection(
     onDownloadAndOpen: (OpdsEntry, OpdsAcquisition) -> Unit,
     onOpenAddCatalogDialog: (OpdsCatalogProfile?) -> Unit,
     onDismissAddCatalogDialog: () -> Unit,
-    onSaveCatalog: (name: String, url: String, username: String, password: String) -> Unit,
+    onSaveCatalog: (
+        name: String,
+        url: String,
+        username: String,
+        password: String,
+        serverType: OpdsServerType,
+        kosyncEnabled: Boolean,
+    ) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val activeCatalog = uiState.activeCatalog
@@ -818,29 +829,76 @@ private fun OpdsEntryDetailSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OpdsAddCatalogDialog(
     editing: OpdsCatalogProfile?,
     isSaving: Boolean,
     errorMessage: String?,
     onDismiss: () -> Unit,
-    onSave: (name: String, url: String, username: String, password: String) -> Unit,
+    onSave: (
+        name: String,
+        url: String,
+        username: String,
+        password: String,
+        serverType: OpdsServerType,
+        kosyncEnabled: Boolean,
+    ) -> Unit,
 ) {
     var name by remember(editing?.id) { mutableStateOf(editing?.name.orEmpty()) }
     var url by remember(editing?.id) { mutableStateOf(editing?.catalogUrl.orEmpty()) }
     var username by remember(editing?.id) { mutableStateOf(editing?.username.orEmpty()) }
     var password by remember(editing?.id) { mutableStateOf("") }
+    var serverType by remember(editing?.id) { mutableStateOf(editing?.serverType ?: OpdsServerType.GENERIC) }
+    var kosyncEnabled by remember(editing?.id) { mutableStateOf(editing?.kosyncEnabled ?: false) }
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         title = { Text(if (editing != null) "Edit OPDS Catalog" else "Add OPDS Catalog") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Server Type",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    OpdsServerType.entries.forEach { option ->
+                        val label = when (option) {
+                            OpdsServerType.GENERIC -> "Generic OPDS"
+                            OpdsServerType.CALIBRE_WEB_AUTOMATED -> "Calibre-Web"
+                            OpdsServerType.KAVITA -> "Kavita OPDS"
+                        }
+                        FilterChip(
+                            selected = serverType == option,
+                            onClick = {
+                                serverType = option
+                                kosyncEnabled = option != OpdsServerType.GENERIC
+                            },
+                            enabled = !isSaving,
+                            label = { Text(label) },
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
                     label = { Text("Catalog URL") },
-                    placeholder = { Text("https://example.com/opds") },
+                    placeholder = {
+                        Text(
+                            when (serverType) {
+                                OpdsServerType.CALIBRE_WEB_AUTOMATED -> "https://cwa.example.com/opds"
+                                OpdsServerType.KAVITA -> "https://kavita.example.com/api/opds/<AuthKey>"
+                                OpdsServerType.GENERIC -> "https://example.com/opds"
+                            },
+                        )
+                    },
                     singleLine = true,
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
@@ -878,6 +936,34 @@ fun OpdsAddCatalogDialog(
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (serverType != OpdsServerType.GENERIC) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Sync progress via KOSync",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = when (serverType) {
+                                    OpdsServerType.CALIBRE_WEB_AUTOMATED -> "Uses /kosync with CWA credentials"
+                                    OpdsServerType.KAVITA -> "Uses /api/koreader/<AuthKey>"
+                                    OpdsServerType.GENERIC -> ""
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = kosyncEnabled,
+                            onCheckedChange = { kosyncEnabled = it },
+                            enabled = !isSaving,
+                        )
+                    }
+                }
                 if (!errorMessage.isNullOrBlank()) {
                     Text(
                         text = errorMessage,
@@ -889,7 +975,7 @@ fun OpdsAddCatalogDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(name, url, username, password) },
+                onClick = { onSave(name, url, username, password, serverType, kosyncEnabled) },
                 enabled = url.trim().isNotEmpty() && !isSaving,
             ) {
                 if (isSaving) {

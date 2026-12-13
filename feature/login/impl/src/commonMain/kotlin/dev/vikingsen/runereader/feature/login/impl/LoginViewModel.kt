@@ -3,7 +3,10 @@ package dev.vikingsen.runereader.feature.login.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.OpdsServerType
+import dev.vikingsen.runereader.core.model.ServerType
 import dev.vikingsen.runereader.domain.repository.AuthRepository
+import dev.vikingsen.runereader.domain.repository.OpdsRepository
 import dev.vikingsen.runereader.domain.usecase.LoginUseCase
 import dev.vikingsen.runereader.domain.usecase.NormalizeServerUrlUseCase
 import dev.vikingsen.runereader.feature.login.api.LoginRoute
@@ -40,6 +43,7 @@ class LoginViewModel(
     private val authRepository: AuthRepository,
     private val loginUseCase: LoginUseCase,
     private val normalizeServerUrlUseCase: NormalizeServerUrlUseCase,
+    private val opdsRepository: OpdsRepository? = null,
 ) : ViewModel() {
 
     private val isReauth: Boolean get() = route.isReauth
@@ -98,12 +102,34 @@ class LoginViewModel(
         }
     }
 
+    fun onServerTypeSelected(serverType: ServerType) {
+        if (isReauth) return
+        _uiState.update { current ->
+            current.copy(
+                serverType = serverType,
+                kosyncEnabled = serverType == ServerType.KAVITA || serverType == ServerType.CALIBRE_WEB,
+                serverUrlErrorRes = null,
+                usernameErrorRes = null,
+                passwordErrorRes = null,
+                generalErrorRes = null,
+                generalErrorMessage = null,
+            )
+        }
+    }
+
+    fun onKosyncEnabledChanged(enabled: Boolean) {
+        _uiState.update { current ->
+            current.copy(kosyncEnabled = enabled)
+        }
+    }
+
     fun onServerNameChanged(value: String) {
         hasUserEditedServerName = true
         _uiState.update { current ->
             current.copy(
                 serverName = value,
                 generalErrorRes = null,
+                generalErrorMessage = null,
             )
         }
     }
@@ -116,6 +142,7 @@ class LoginViewModel(
                 normalizedServerUrl = computeNormalizedPreview(value),
                 serverUrlErrorRes = null,
                 generalErrorRes = null,
+                generalErrorMessage = null,
             )
         }
     }
@@ -127,6 +154,7 @@ class LoginViewModel(
                 username = value,
                 usernameErrorRes = null,
                 generalErrorRes = null,
+                generalErrorMessage = null,
             )
         }
     }
@@ -137,6 +165,7 @@ class LoginViewModel(
                 password = value,
                 passwordErrorRes = null,
                 generalErrorRes = null,
+                generalErrorMessage = null,
             )
         }
     }
@@ -155,12 +184,13 @@ class LoginViewModel(
         val serverUrlError = serverUrlResult.exceptionOrNull()?.let { error ->
             mapServerUrlError(current.serverUrl, error)
         }
-        val usernameError = if (current.username.isBlank()) {
+        val requiresCredentials = current.serverType == ServerType.KAVITA
+        val usernameError = if (requiresCredentials && current.username.isBlank()) {
             Res.string.login_error_username_empty
         } else {
             null
         }
-        val passwordError = if (current.password.isEmpty()) {
+        val passwordError = if (requiresCredentials && current.password.isEmpty()) {
             Res.string.login_error_password_empty
         } else {
             null
@@ -173,6 +203,7 @@ class LoginViewModel(
                     usernameErrorRes = usernameError,
                     passwordErrorRes = passwordError,
                     generalErrorRes = null,
+                    generalErrorMessage = null,
                 )
             }
             return
@@ -186,31 +217,79 @@ class LoginViewModel(
                 usernameErrorRes = null,
                 passwordErrorRes = null,
                 generalErrorRes = null,
+                generalErrorMessage = null,
                 isLoading = true,
             )
         }
 
         viewModelScope.launch {
-            val result = loginUseCase(
-                serverUrl = normalizedUrl,
-                username = current.username,
-                password = current.password,
-                displayName = current.serverName,
-            )
-            result.fold(
-                onSuccess = {
-                    _uiState.update { it.copy(isLoading = false, password = "") }
-                    _events.send(LoginEvent.LoginSuccess(shouldPop = isReauth || isAddingServer))
-                },
-                onFailure = { throwable ->
+            if (current.serverType == ServerType.KAVITA) {
+                val result = loginUseCase(
+                    serverUrl = normalizedUrl,
+                    username = current.username,
+                    password = current.password,
+                    displayName = current.serverName,
+                    kosyncEnabled = current.kosyncEnabled,
+                )
+                result.fold(
+                    onSuccess = {
+                        _uiState.update { it.copy(isLoading = false, password = "") }
+                        _events.send(LoginEvent.LoginSuccess(shouldPop = isReauth || isAddingServer))
+                    },
+                    onFailure = { throwable ->
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                generalErrorRes = mapLoginError(throwable),
+                                generalErrorMessage = null,
+                            )
+                        }
+                    },
+                )
+            } else {
+                val repo = opdsRepository
+                if (repo == null) {
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            generalErrorRes = mapLoginError(throwable),
+                            generalErrorRes = Res.string.login_error_generic,
                         )
                     }
-                },
-            )
+                    return@launch
+                }
+                val opdsServerType = when (current.serverType) {
+                    ServerType.CALIBRE_WEB -> OpdsServerType.CALIBRE_WEB_AUTOMATED
+                    ServerType.GENERIC_OPDS -> OpdsServerType.GENERIC
+                    ServerType.KAVITA -> OpdsServerType.KAVITA
+                }
+                val result = repo.addOrUpdateCatalog(
+                    name = current.serverName,
+                    catalogUrl = normalizedUrl,
+                    username = current.username.trim().ifBlank { null },
+                    password = current.password.ifEmpty { null },
+                    serverType = opdsServerType,
+                    kosyncEnabled = current.kosyncEnabled && current.serverType == ServerType.CALIBRE_WEB,
+                )
+                result.fold(
+                    onSuccess = {
+                        if (!isAddingServer && authRepository.authState.value is AuthState.Unauthenticated) {
+                            authRepository.enterLocalOnlyMode()
+                        }
+                        _uiState.update { it.copy(isLoading = false, password = "") }
+                        _events.send(LoginEvent.LoginSuccess(shouldPop = isReauth || isAddingServer))
+                    },
+                    onFailure = { throwable ->
+                        val msg = throwable.message?.takeIf { it.isNotBlank() }
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                generalErrorRes = if (msg == null) mapLoginError(throwable) else null,
+                                generalErrorMessage = msg,
+                            )
+                        }
+                    },
+                )
+            }
         }
     }
 
@@ -235,10 +314,12 @@ class LoginViewModel(
         return LoginUiState(
             isReauth = isReauth,
             isAddingServer = isAddingServer,
+            serverType = ServerType.KAVITA,
             serverName = targetProfile?.name.orEmpty(),
             serverUrl = prefilledUrl,
             normalizedServerUrl = computeNormalizedPreview(prefilledUrl),
             username = targetProfile?.username.orEmpty(),
+            kosyncEnabled = targetProfile?.kosyncEnabled ?: true,
         )
     }
 

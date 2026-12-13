@@ -10,8 +10,11 @@ import dev.vikingsen.runereader.core.database.dao.LocalComicDao
 import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
 import dev.vikingsen.runereader.core.database.dao.SeriesReaderOverrideDao
 import dev.vikingsen.runereader.core.epub.EpubDocumentParser
+import dev.vikingsen.runereader.core.network.KosyncHasher
 import dev.vikingsen.runereader.data.offline.AndroidAppStorageProvider
 import dev.vikingsen.runereader.data.offline.AppStorageProvider
+import java.io.FileInputStream
+import java.nio.ByteBuffer
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -111,6 +114,40 @@ class AndroidLocalComicUriHandler(
         if (!parsed.scheme.equals("file", ignoreCase = true)) return null
         return parsed.path?.toPath()
     }
+
+    override fun computePartialMd5(uri: String): String? = runCatching {
+        val parsed = Uri.parse(uri)
+        if (parsed.scheme.equals("content", ignoreCase = true)) {
+            context.contentResolver.openFileDescriptor(parsed, "r")?.use { pfd ->
+                FileInputStream(pfd.fileDescriptor).channel.use { channel ->
+                    val fileSize = channel.size()
+                    if (fileSize <= 0L) return null
+                    KosyncHasher.partialMd5 { offset, buffer ->
+                        if (offset >= fileSize) return@partialMd5 0
+                        channel.position(offset)
+                        val byteBuffer = ByteBuffer.wrap(buffer)
+                        var totalRead = 0
+                        while (byteBuffer.hasRemaining()) {
+                            val read = channel.read(byteBuffer)
+                            if (read <= 0) break
+                            totalRead += read
+                        }
+                        totalRead
+                    }
+                }
+            }
+        } else {
+            val filePath = extractFilePathIfFileUri(uri) ?: uri.toPath()
+            fileSystem.openReadOnly(filePath).use { handle ->
+                val fileSize = handle.size()
+                if (fileSize <= 0L) return null
+                KosyncHasher.partialMd5 { offset, buffer ->
+                    if (offset >= fileSize) return@partialMd5 0
+                    handle.read(offset, buffer, 0, buffer.size)
+                }
+            }
+        }
+    }.getOrNull()
 
     @OptIn(ExperimentalUuidApi::class)
     private fun copyToPrivateStorage(

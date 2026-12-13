@@ -10,6 +10,7 @@ import dev.vikingsen.runereader.core.network.UnauthenticatedException
 import dev.vikingsen.runereader.core.network.dto.ProgressDto
 import dev.vikingsen.runereader.data.mapper.parseKavitaIsoEpochMs
 import dev.vikingsen.runereader.data.mapper.toEntity
+import dev.vikingsen.runereader.domain.repository.KosyncRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,7 @@ class ProgressSyncEngine(
     private val localDebounceMs: Long = 300L,
     private val remoteDebounceMs: Long = 1000L,
     private val syncScheduler: ProgressSyncScheduler = NoOpProgressSyncScheduler,
+    private val kosyncRepository: KosyncRepository? = null,
 ) {
     private val jobsMutex = Mutex()
     private val localJobs = mutableMapOf<String, Job>()
@@ -45,22 +47,46 @@ class ProgressSyncEngine(
             (progress.totalPages > 0 && progress.pageNum >= progress.totalPages - 1)
 
         if (progress.localComicId != null && progress.chapterId == null) {
-            val key = ReadingProgressEntity.localKey(progress.localComicId!!)
+            val localComicId = progress.localComicId!!
+            val key = ReadingProgressEntity.localKey(localComicId)
+            val kosyncEnabled = kosyncRepository?.isSyncEnabledForBook(localComicId) == true
             val entity = progress.copy(
                 id = key,
                 serverId = null,
                 isCompleted = isCompleted,
-            ).toEntity(isDirtyOverride = false, updatedAtOverride = now)
+            ).toEntity(isDirtyOverride = kosyncEnabled, updatedAtOverride = now)
 
-            jobsMutex.withLock { localJobs.remove(key) }?.cancel()
-            if (immediate || isCompleted || localDebounceMs <= 0L) {
+            jobsMutex.withLock {
+                localJobs.remove(key)?.cancel()
+                remoteJobs.remove(key)?.cancel()
+            }
+            if (immediate || isCompleted) {
                 readingProgressDao.upsert(entity)
-            } else {
-                val job = scope.launch {
-                    delay(localDebounceMs)
-                    readingProgressDao.upsert(entity)
+                if (kosyncEnabled) {
+                    syncSingleLocalToKosync(entity)
                 }
-                jobsMutex.withLock { localJobs[key] = job }
+            } else {
+                if (localDebounceMs <= 0L) {
+                    readingProgressDao.upsert(entity)
+                } else {
+                    val job = scope.launch {
+                        delay(localDebounceMs)
+                        readingProgressDao.upsert(entity)
+                    }
+                    jobsMutex.withLock { localJobs[key] = job }
+                }
+
+                if (kosyncEnabled) {
+                    if (remoteDebounceMs <= 0L) {
+                        syncSingleLocalToKosync(entity)
+                    } else {
+                        val job = scope.launch {
+                            delay(remoteDebounceMs)
+                            syncSingleLocalToKosync(entity)
+                        }
+                        jobsMutex.withLock { remoteJobs[key] = job }
+                    }
+                }
             }
             return
         }
@@ -131,6 +157,13 @@ class ProgressSyncEngine(
                 failedServers.add(rowServerId)
                 if (firstError == null) firstError = t
             }
+        }
+        if (serverId == null && kosyncRepository != null) {
+            val kosyncResult = kosyncRepository.flushDirtyLocalProgress()
+            kosyncResult.fold(
+                onSuccess = { count -> flushed += count },
+                onFailure = { err -> if (firstError == null) firstError = err },
+            )
         }
         if (firstError != null && (serverId != null || flushed == 0)) {
             Result.failure(firstError)
@@ -240,6 +273,27 @@ class ProgressSyncEngine(
             pagesRead = entity.effectiveKavitaPagesRead(),
             updatedAtEpochMs = entity.updatedAtEpochMs,
         )
+    }
+
+    private suspend fun syncSingleLocalToKosync(entity: ReadingProgressEntity) {
+        val localComicId = entity.localComicId ?: return
+        val repo = kosyncRepository ?: return
+        try {
+            repo.pushLocalProgress(
+                localComicId = localComicId,
+                pageNum = entity.pageNum,
+                totalPages = entity.totalPages,
+                locator = entity.locator,
+            ).getOrThrow()
+            val current = readingProgressDao.getById(entity.id)
+            if (current != null && current.updatedAtEpochMs == entity.updatedAtEpochMs) {
+                readingProgressDao.markClean(entity.id)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            syncScheduler.scheduleSync()
+        }
     }
 
     private suspend fun syncSingleToRemote(entity: ReadingProgressEntity) {

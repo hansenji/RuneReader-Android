@@ -52,7 +52,7 @@ import dev.vikingsen.runereader.core.database.entity.VolumeEntity
         CollectionSeriesEntity::class,
         ReadingListItemEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 @ConstructedBy(RuneReaderDatabaseConstructor::class)
@@ -673,6 +673,13 @@ abstract class RuneReaderDatabase : RoomDatabase() {
                 connection.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_series_reader_override_serverId_seriesId` ON `series_reader_override` (`serverId`, `seriesId`)",
                 )
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE `local_comics` ADD COLUMN `kosyncHash` TEXT")
+                connection.execSQL("ALTER TABLE `local_comics` ADD COLUMN `sourceOpdsCatalogId` TEXT")
             }
         }
     }

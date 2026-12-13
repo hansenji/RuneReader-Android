@@ -6,6 +6,7 @@ import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.OpdsEntry
 import dev.vikingsen.runereader.core.model.OpdsFeed
 import dev.vikingsen.runereader.core.model.OpdsSearchLink
+import dev.vikingsen.runereader.core.model.OpdsServerType
 import kotlinx.coroutines.flow.Flow
 
 interface OpdsRepository {
@@ -21,6 +22,9 @@ interface OpdsRepository {
         username: String? = null,
         password: String? = null,
         editingCatalogId: String? = null,
+        serverType: OpdsServerType = OpdsServerType.GENERIC,
+        kosyncEnabled: Boolean = false,
+        kosyncUrlOverride: String? = null,
     ): Result<OpdsCatalogProfile>
 
     suspend fun removeCatalog(catalogId: String)

@@ -176,6 +176,8 @@ internal fun ReaderRouteScreen(
         onEpubLineHeightChange = viewModel::setEpubLineHeight,
         onEpubMarginChange = viewModel::setEpubHorizontalMarginDp,
         onEpubTextAlignChange = viewModel::setEpubTextAlign,
+        onAcceptKosyncPrompt = viewModel::acceptKosyncPrompt,
+        onDismissKosyncPrompt = viewModel::dismissKosyncPrompt,
     )
 }
 
@@ -226,6 +228,8 @@ internal fun ReaderScreen(
     onEpubLineHeightChange: (Float) -> Unit = {},
     onEpubMarginChange: (Int) -> Unit = {},
     onEpubTextAlignChange: (EpubTextAlign) -> Unit = {},
+    onAcceptKosyncPrompt: () -> Unit = {},
+    onDismissKosyncPrompt: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val readingState = uiState as? ReaderUiState.Reading
@@ -519,6 +523,38 @@ internal fun ReaderScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+        }
+
+        val activeKosyncPrompt = readingState?.kosyncPrompt ?: epubState?.kosyncPrompt
+        if (activeKosyncPrompt != null) {
+            val pct = kotlin.math.round(activeKosyncPrompt.remotePercentage * 100.0).toInt().coerceIn(0, 100)
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = onDismissKosyncPrompt,
+                title = { Text(stringResource(Res.string.reader_kosync_prompt_title)) },
+                text = {
+                    Text(
+                        text = if (activeKosyncPrompt.remoteDevice.isNotBlank()) {
+                            stringResource(
+                                Res.string.reader_kosync_prompt_message_with_device,
+                                activeKosyncPrompt.remoteDevice,
+                                pct,
+                            )
+                        } else {
+                            stringResource(Res.string.reader_kosync_prompt_message, pct)
+                        },
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = onAcceptKosyncPrompt) {
+                        Text(stringResource(Res.string.reader_kosync_prompt_accept))
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = onDismissKosyncPrompt) {
+                        Text(stringResource(Res.string.reader_kosync_prompt_dismiss))
+                    }
+                },
+            )
         }
     }
 }

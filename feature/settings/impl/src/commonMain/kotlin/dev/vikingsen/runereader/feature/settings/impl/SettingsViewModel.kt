@@ -6,6 +6,7 @@ import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
+import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
@@ -157,6 +158,13 @@ class SettingsViewModel(
         viewModelScope.launch {
             localUiState.update { it.copy(renameTargetProfile = null) }
             authRepository.renameServerProfile(serverId, newName)
+        }
+    }
+
+    fun onConfirmEditKavitaServer(serverId: String, newName: String, kosyncEnabled: Boolean) {
+        viewModelScope.launch {
+            localUiState.update { it.copy(renameTargetProfile = null) }
+            authRepository.updateServerProfile(serverId, newName, kosyncEnabled)
         }
     }
 
@@ -314,6 +322,9 @@ class SettingsViewModel(
         catalogUrl: String,
         username: String,
         password: String,
+        serverType: OpdsServerType = OpdsServerType.GENERIC,
+        kosyncEnabled: Boolean = false,
+        kosyncUrlOverride: String? = null,
     ) {
         val repo = opdsRepository ?: return
         if (localUiState.value.isSavingOpdsCatalog) return
@@ -326,6 +337,9 @@ class SettingsViewModel(
                 username = username.trim().ifBlank { null },
                 password = password.ifEmpty { null },
                 editingCatalogId = editingId,
+                serverType = serverType,
+                kosyncEnabled = kosyncEnabled && serverType != OpdsServerType.GENERIC,
+                kosyncUrlOverride = kosyncUrlOverride?.trim()?.ifBlank { null },
             ).fold(
                 onSuccess = {
                     localUiState.update {

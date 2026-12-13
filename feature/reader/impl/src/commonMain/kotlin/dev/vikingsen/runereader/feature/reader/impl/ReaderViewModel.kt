@@ -24,6 +24,7 @@ import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ReaderSpread
 import dev.vikingsen.runereader.core.model.ReadingProgress
 import dev.vikingsen.runereader.core.model.SeriesReaderOverride
+import dev.vikingsen.runereader.domain.repository.KosyncRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
@@ -55,6 +56,7 @@ internal class ReaderViewModel(
     private val settingsRepository: SettingsRepository,
     private val computeReaderSpreadsUseCase: ComputeReaderSpreadsUseCase,
     private val epubParser: EpubDocumentParser,
+    private val kosyncRepository: KosyncRepository? = null,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ViewModel() {
 
@@ -87,6 +89,7 @@ internal class ReaderViewModel(
         val epubFootnote: EpubFootnoteState? = null,
         val epubTransitionBanner: String? = null,
         val epubChapterErrorMessage: String? = null,
+        val kosyncPrompt: KosyncSyncPrompt? = null,
     )
 
     private val internalState = MutableStateFlow(InternalState())
@@ -154,6 +157,20 @@ internal class ReaderViewModel(
                 it
             }
         }
+    }
+
+    fun acceptKosyncPrompt() {
+        val prompt = internalState.value.kosyncPrompt ?: return
+        internalState.update { it.copy(kosyncPrompt = null) }
+        if (prompt.isEpub) {
+            selectEpubSpine(spineIndex = prompt.targetIndex, showTransitionBanner = false)
+        } else {
+            goToPage(prompt.targetIndex)
+        }
+    }
+
+    fun dismissKosyncPrompt() {
+        internalState.update { it.copy(kosyncPrompt = null) }
     }
 
     fun cycleReadingMode() {
@@ -881,6 +898,14 @@ internal class ReaderViewModel(
                     )
                     resolveAround(info, startPage, startSpread)
                     offlineRepository.startPrefetch(info, startPage)
+                    if (info.isLocal && info.localComicId != null) {
+                        checkKosyncRemoteProgress(
+                            localComicId = info.localComicId!!,
+                            totalItems = info.pageCount,
+                            localIndex = startPage,
+                            isEpub = false,
+                        )
+                    }
                 },
                 onFailure = { throwable ->
                     internalState.update {
@@ -1015,6 +1040,58 @@ internal class ReaderViewModel(
                 epubChapterErrorMessage = chapterError,
                 errorMessage = null,
             )
+        }
+        if (info.isLocal && info.localComicId != null) {
+            checkKosyncRemoteProgress(
+                localComicId = info.localComicId!!,
+                totalItems = book.spine.size,
+                localIndex = initialSpineIndex,
+                isEpub = true,
+            )
+        }
+    }
+
+    private fun checkKosyncRemoteProgress(
+        localComicId: Long,
+        totalItems: Int,
+        localIndex: Int,
+        isEpub: Boolean,
+    ) {
+        val repo = kosyncRepository ?: return
+        if (totalItems <= 0) return
+        viewModelScope.launch {
+            val remote = repo.fetchRemoteProgress(localComicId).getOrNull() ?: return@launch
+            val remoteTargetIndex = if (!isEpub) {
+                val parsedPage = remote.progress.trim().toIntOrNull()
+                if (parsedPage != null && parsedPage in 1..totalItems) {
+                    (parsedPage - 1).coerceIn(0, totalItems - 1)
+                } else {
+                    kotlin.math.round(remote.percentage * (totalItems - 1)).toInt()
+                        .coerceIn(0, totalItems - 1)
+                }
+            } else {
+                kotlin.math.round(remote.percentage * (totalItems - 1)).toInt()
+                    .coerceIn(0, totalItems - 1)
+            }
+            val localPercentage = if (totalItems <= 1) {
+                if (localIndex > 0) 1.0 else 0.0
+            } else {
+                localIndex.toDouble() / (totalItems - 1).toDouble()
+            }
+            val differsMeaningfully = remoteTargetIndex != localIndex &&
+                kotlin.math.abs(remote.percentage - localPercentage) >= 0.01
+            if (differsMeaningfully) {
+                internalState.update { state ->
+                    state.copy(
+                        kosyncPrompt = KosyncSyncPrompt(
+                            remotePercentage = remote.percentage,
+                            remoteDevice = remote.device,
+                            targetIndex = remoteTargetIndex,
+                            isEpub = isEpub,
+                        ),
+                    )
+                }
+            }
         }
     }
 
@@ -1152,6 +1229,7 @@ internal class ReaderViewModel(
                 navigationEventId = epubNavigationEventId,
                 screenTimeout = settings.screenTimeout,
                 volumeKeysEnabled = settings.volumeKeysEnabled,
+                kosyncPrompt = kosyncPrompt,
             )
         }
         if (!info.format.isComicReadable) {
@@ -1189,6 +1267,7 @@ internal class ReaderViewModel(
             isSettingsSheetVisible = isSettingsSheetVisible,
             resolvedPages = pages,
             showChapterTransitionBanner = showChapterTransitionBanner,
+            kosyncPrompt = kosyncPrompt,
         )
     }
 

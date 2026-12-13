@@ -6,6 +6,7 @@ data class AppPreferences(
     val homeServerFilterId: String? = null,
     val opdsCatalogs: List<OpdsCatalogProfile> = emptyList(),
     val activeOpdsCatalogId: String? = null,
+    val kosyncConfig: KosyncConfig = KosyncConfig(),
     val serverUrl: String? = null,
     val username: String? = null,
     val isLocalOnlyMode: Boolean = false,

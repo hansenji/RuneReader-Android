@@ -36,6 +36,14 @@ internal data class EpubFootnoteState(
 )
 
 @Immutable
+internal data class KosyncSyncPrompt(
+    val remotePercentage: Double,
+    val remoteDevice: String,
+    val targetIndex: Int,
+    val isEpub: Boolean,
+)
+
+@Immutable
 internal sealed interface ReaderUiState {
     data object Loading : ReaderUiState
 
@@ -70,6 +78,7 @@ internal sealed interface ReaderUiState {
         val isSettingsSheetVisible: Boolean,
         val resolvedPages: Map<Int, PageSource>,
         val showChapterTransitionBanner: Boolean = false,
+        val kosyncPrompt: KosyncSyncPrompt? = null,
     ) : ReaderUiState {
         val totalPages: Int
             get() = chapterInfo.pageCount
@@ -98,6 +107,7 @@ internal sealed interface ReaderUiState {
         val navigationEventId: Long = 0L,
         val screenTimeout: ReaderScreenTimeout = preferences.readerScreenTimeout,
         val volumeKeysEnabled: Boolean = preferences.volumeKeysEnabled,
+        val kosyncPrompt: KosyncSyncPrompt? = null,
     ) : ReaderUiState
 }
 
