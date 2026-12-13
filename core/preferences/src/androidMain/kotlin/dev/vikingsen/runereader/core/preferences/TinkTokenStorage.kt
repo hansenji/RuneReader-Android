@@ -46,6 +46,7 @@ class TinkTokenStorage(context: Context) : TokenStorage {
             SecureTokenStore(
                 tokensByServer = updated,
                 opdsPasswordsByCatalog = current.opdsPasswordsByCatalog,
+                kosyncPassword = current.kosyncPassword,
             )
         }
     }
@@ -61,6 +62,7 @@ class TinkTokenStorage(context: Context) : TokenStorage {
             SecureTokenStore(
                 tokensByServer = updated,
                 opdsPasswordsByCatalog = current.opdsPasswordsByCatalog,
+                kosyncPassword = current.kosyncPassword,
             )
         }
     }
@@ -72,13 +74,17 @@ class TinkTokenStorage(context: Context) : TokenStorage {
             SecureTokenStore(
                 tokensByServer = updated,
                 opdsPasswordsByCatalog = current.opdsPasswordsByCatalog,
+                kosyncPassword = current.kosyncPassword,
             )
         }
     }
 
     override suspend fun clearAll() {
         dataStore.updateData { current ->
-            SecureTokenStore(opdsPasswordsByCatalog = current.opdsPasswordsByCatalog)
+            SecureTokenStore(
+                opdsPasswordsByCatalog = current.opdsPasswordsByCatalog,
+                kosyncPassword = current.kosyncPassword,
+            )
         }
     }
 
@@ -92,6 +98,7 @@ class TinkTokenStorage(context: Context) : TokenStorage {
             SecureTokenStore(
                 tokensByServer = current.normalized(),
                 opdsPasswordsByCatalog = updated,
+                kosyncPassword = current.kosyncPassword,
             )
         }
     }
@@ -103,6 +110,30 @@ class TinkTokenStorage(context: Context) : TokenStorage {
             SecureTokenStore(
                 tokensByServer = current.normalized(),
                 opdsPasswordsByCatalog = updated,
+                kosyncPassword = current.kosyncPassword,
+            )
+        }
+    }
+
+    override suspend fun getKosyncPassword(): String? =
+        dataStore.data.first().kosyncPassword
+
+    override suspend fun saveKosyncPassword(password: String) {
+        dataStore.updateData { current ->
+            SecureTokenStore(
+                tokensByServer = current.normalized(),
+                opdsPasswordsByCatalog = current.opdsPasswordsByCatalog,
+                kosyncPassword = password,
+            )
+        }
+    }
+
+    override suspend fun removeKosyncPassword() {
+        dataStore.updateData { current ->
+            SecureTokenStore(
+                tokensByServer = current.normalized(),
+                opdsPasswordsByCatalog = current.opdsPasswordsByCatalog,
+                kosyncPassword = null,
             )
         }
     }

@@ -12,6 +12,7 @@ val featureSettingsModule = module {
             offlineRepository = get(),
             readerRepository = get(),
             opdsRepository = get(),
+            kosyncRepository = get(),
         )
     }
 }

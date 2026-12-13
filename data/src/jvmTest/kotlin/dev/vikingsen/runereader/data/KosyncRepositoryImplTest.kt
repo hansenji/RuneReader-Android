@@ -1,0 +1,226 @@
+package dev.vikingsen.runereader.data
+
+import androidx.room.Room
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import dev.vikingsen.runereader.core.database.RuneReaderDatabase
+import dev.vikingsen.runereader.core.database.entity.LocalComicEntity
+import dev.vikingsen.runereader.core.database.entity.ReadingProgressEntity
+import dev.vikingsen.runereader.core.model.AppPreferences
+import dev.vikingsen.runereader.core.model.KosyncConfig
+import dev.vikingsen.runereader.core.model.KosyncDocumentMatchMode
+import dev.vikingsen.runereader.core.model.KosyncServerType
+import dev.vikingsen.runereader.core.model.ServerProfile
+import dev.vikingsen.runereader.core.network.KosyncHasher
+import dev.vikingsen.runereader.core.network.KosyncRemoteDataSource
+import dev.vikingsen.runereader.core.preferences.PreferencesManager
+import dev.vikingsen.runereader.core.preferences.SecureTokens
+import dev.vikingsen.runereader.core.preferences.TokenStorage
+import dev.vikingsen.runereader.data.repository.KosyncRepositoryImpl
+import dev.vikingsen.runereader.data.repository.LocalComicUriHandler
+import dev.vikingsen.runereader.data.repository.PersistedLocalComicUri
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import okio.Path
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class KosyncRepositoryImplTest {
+
+    private lateinit var tempDir: File
+    private lateinit var db: RuneReaderDatabase
+
+    @Before
+    fun setUp() {
+        tempDir = Files.createTempDirectory("kosync-repo-test").toFile()
+        db = Room.databaseBuilder<RuneReaderDatabase>(
+            name = File(tempDir, "test.db").absolutePath,
+        )
+            .setDriver(BundledSQLiteDriver())
+            .setQueryCoroutineContext(Dispatchers.IO)
+            .build()
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+        tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun `pushLocalProgress computes and caches partial MD5 lazily and flushes dirty local progress`() = runTest {
+        val prefs = InMemoryPreferencesManager()
+        val tokens = InMemoryTokenStorage()
+        var putCount = 0
+        val engine = MockEngine { _ ->
+            putCount++
+            respond(
+                content = """{"document":"hash123","timestamp":1700000000}""",
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+            )
+        }
+        val uriHandler = object : LocalComicUriHandler {
+            override fun resolveDisplayName(uri: String): String = "book.epub"
+            override fun resolvePersistedUri(
+                sourceUri: String,
+                isActionView: Boolean,
+                localComicsDir: Path,
+            ): PersistedLocalComicUri = PersistedLocalComicUri(sourceUri, null)
+            override fun extractFilePathIfFileUri(uri: String): Path? = null
+            override fun computePartialMd5(uri: String): String = "computed-partial-md5"
+        }
+
+        val repo = KosyncRepositoryImpl(
+            remoteDataSource = KosyncRemoteDataSource(HttpClient(engine)),
+            preferencesManager = prefs,
+            tokenStorage = tokens,
+            localComicDao = db.localComicDao(),
+            readingProgressDao = db.readingProgressDao(),
+            uriHandler = uriHandler,
+        )
+
+        repo.saveConfig(
+            config = KosyncConfig(
+                enabled = true,
+                serverType = KosyncServerType.CALIBRE_WEB_AUTOMATED,
+                serverUrl = "https://cwa.example.com",
+                username = "reader",
+                deviceName = "Pixel 9",
+                matchMode = KosyncDocumentMatchMode.PARTIAL_MD5,
+            ),
+            password = "secret",
+        )
+        assertTrue(repo.isSyncEnabled())
+        assertTrue(repo.hasStoredPassword())
+        assertEquals("https://cwa.example.com/kosync", prefs.getPreferences().kosyncConfig.serverUrl)
+
+        val localId = db.localComicDao().insert(
+            LocalComicEntity(
+                uri = "file:///books/book.epub",
+                title = "Book",
+                pageCount = 10,
+                lastOpenedAtEpochMs = 1000L,
+                createdAtEpochMs = 1000L,
+            ),
+        )
+        db.readingProgressDao().upsert(
+            ReadingProgressEntity(
+                id = ReadingProgressEntity.localKey(localId),
+                localComicId = localId,
+                pageNum = 4,
+                totalPages = 10,
+                updatedAtEpochMs = 2000L,
+                isDirty = true,
+            ),
+        )
+
+        val flushed = repo.flushDirtyLocalProgress().getOrThrow()
+        assertEquals(1, flushed)
+        assertEquals(1, putCount)
+        assertEquals("computed-partial-md5", db.localComicDao().getById(localId)?.kosyncHash)
+        assertFalse(db.readingProgressDao().getByLocalComicId(localId)!!.isDirty)
+    }
+
+    @Test
+    fun `fetchRemoteProgress uses filename MD5 when FILENAME match mode is selected`() = runTest {
+        val prefs = InMemoryPreferencesManager()
+        val tokens = InMemoryTokenStorage()
+        var requestedPath: String? = null
+        val engine = MockEngine { request ->
+            requestedPath = request.url.encodedPath
+            respond(
+                content = """{"document":"doc","progress":"5","percentage":0.4,"device":"KOReader","device_id":"k","timestamp":1700000000}""",
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+            )
+        }
+        val uriHandler = object : LocalComicUriHandler {
+            override fun resolveDisplayName(uri: String): String = "MyManga.cbz"
+            override fun resolvePersistedUri(
+                sourceUri: String,
+                isActionView: Boolean,
+                localComicsDir: Path,
+            ): PersistedLocalComicUri = PersistedLocalComicUri(sourceUri, null)
+            override fun extractFilePathIfFileUri(uri: String): Path? = null
+            override fun computePartialMd5(uri: String): String = "ignored-partial-md5"
+        }
+
+        val repo = KosyncRepositoryImpl(
+            remoteDataSource = KosyncRemoteDataSource(HttpClient(engine)),
+            preferencesManager = prefs,
+            tokenStorage = tokens,
+            localComicDao = db.localComicDao(),
+            readingProgressDao = db.readingProgressDao(),
+            uriHandler = uriHandler,
+        )
+        repo.saveConfig(
+            config = KosyncConfig(
+                enabled = true,
+                serverType = KosyncServerType.STANDARD,
+                serverUrl = "https://sync.koreader.rocks",
+                username = "alice",
+                matchMode = KosyncDocumentMatchMode.FILENAME,
+            ),
+            password = "pw",
+        )
+        val localId = db.localComicDao().insert(
+            LocalComicEntity(
+                uri = "file:///books/MyManga.cbz",
+                title = "MyManga",
+                pageCount = 20,
+                lastOpenedAtEpochMs = 1000L,
+                createdAtEpochMs = 1000L,
+            ),
+        )
+
+        val remote = repo.fetchRemoteProgress(localId).getOrThrow()
+        assertEquals("/syncs/progress/${KosyncHasher.md5Hex("MyManga.cbz")}", requestedPath)
+        assertEquals(0.4, remote!!.percentage, 0.0001)
+    }
+
+    private class InMemoryPreferencesManager : PreferencesManager {
+        private val state = MutableStateFlow(AppPreferences())
+        override val preferencesFlow: Flow<AppPreferences> = state
+        override suspend fun getPreferences(): AppPreferences = state.value
+        override suspend fun getServerUrl(): String? = state.value.serverUrl
+        override suspend fun getServerUrl(serverId: String): String? = null
+        override suspend fun getServerProfile(serverId: String): ServerProfile? = null
+        override suspend fun updatePreferences(transform: (AppPreferences) -> AppPreferences) {
+            state.value = transform(state.value)
+        }
+        override suspend fun setSessionMetadata(serverUrl: String, username: String, isLocalOnly: Boolean) = Unit
+    }
+
+    private class InMemoryTokenStorage : TokenStorage {
+        private var kosyncPassword: String? = null
+        override val tokensByServerFlow: Flow<Map<String, SecureTokens>> = MutableStateFlow(emptyMap())
+        override suspend fun getAllTokens(): Map<String, SecureTokens> = emptyMap()
+        override suspend fun getTokens(serverId: String): SecureTokens = SecureTokens()
+        override suspend fun saveTokens(serverId: String, tokens: SecureTokens) = Unit
+        override suspend fun clearAuthTokens(serverId: String) = Unit
+        override suspend fun removeServerTokens(serverId: String) = Unit
+        override suspend fun clearAll() = Unit
+        override suspend fun getKosyncPassword(): String? = kosyncPassword
+        override suspend fun saveKosyncPassword(password: String) {
+            kosyncPassword = password
+        }
+        override suspend fun removeKosyncPassword() {
+            kosyncPassword = null
+        }
+    }
+}

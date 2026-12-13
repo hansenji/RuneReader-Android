@@ -5,6 +5,7 @@ import dev.vikingsen.runereader.data.offline.OfflineStorageHelper
 import dev.vikingsen.runereader.data.offline.PinnedDownloadManager
 import dev.vikingsen.runereader.data.offline.TwoTierPrefetchEngine
 import dev.vikingsen.runereader.data.repository.AuthRepositoryImpl
+import dev.vikingsen.runereader.data.repository.KosyncRepositoryImpl
 import dev.vikingsen.runereader.data.repository.LibraryRepositoryImpl
 import dev.vikingsen.runereader.data.repository.LocalComicRepositoryImpl
 import dev.vikingsen.runereader.data.repository.OfflineRepositoryImpl
@@ -14,6 +15,7 @@ import dev.vikingsen.runereader.data.repository.SettingsRepositoryImpl
 import dev.vikingsen.runereader.data.sync.AppSyncCoordinator
 import dev.vikingsen.runereader.data.sync.ProgressSyncEngine
 import dev.vikingsen.runereader.domain.repository.AuthRepository
+import dev.vikingsen.runereader.domain.repository.KosyncRepository
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.LocalComicRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
@@ -30,12 +32,24 @@ internal expect val dataPlatformModule: Module
 val dataModule = module {
     includes(dataPlatformModule)
 
+    single<KosyncRepository> {
+        KosyncRepositoryImpl(
+            remoteDataSource = get(),
+            preferencesManager = get(),
+            tokenStorage = get(),
+            localComicDao = get(),
+            readingProgressDao = get(),
+            uriHandler = get(),
+        )
+    }
+
     single {
         ProgressSyncEngine(
             readingProgressDao = get(),
             chapterDao = get(),
             remoteDataSource = get(),
             syncScheduler = get(),
+            kosyncRepository = get(),
         )
     }
 

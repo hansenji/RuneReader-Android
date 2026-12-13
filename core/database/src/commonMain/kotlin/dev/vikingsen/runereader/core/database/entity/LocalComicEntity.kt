@@ -18,4 +18,5 @@ data class LocalComicEntity(
     val coverCachePath: String? = null,
     val lastOpenedAtEpochMs: Long,
     val createdAtEpochMs: Long,
+    val kosyncHash: String? = null,
 )

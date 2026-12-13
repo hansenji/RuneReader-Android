@@ -1,5 +1,6 @@
 package dev.vikingsen.runereader.data.repository
 
+import dev.vikingsen.runereader.core.network.KosyncHasher
 import dev.vikingsen.runereader.data.offline.AppStorageProvider
 import java.io.File
 import java.net.URI
@@ -72,4 +73,16 @@ class JvmLocalComicUriHandler(
         if (!uri.startsWith("file:", ignoreCase = true)) return null
         return runCatching { URI(uri).path?.toPath() }.getOrNull()
     }
+
+    override fun computePartialMd5(uri: String): String? = runCatching {
+        val path = extractFilePathIfFileUri(uri) ?: uri.toPath()
+        fileSystem.openReadOnly(path).use { handle ->
+            val fileSize = handle.size()
+            if (fileSize <= 0L) return null
+            KosyncHasher.partialMd5 { offset, buffer ->
+                if (offset >= fileSize) return@partialMd5 0
+                handle.read(offset, buffer, 0, buffer.size)
+            }
+        }
+    }.getOrNull()
 }

@@ -13,6 +13,9 @@ import dev.vikingsen.runereader.core.model.EpubLayoutMode
 import dev.vikingsen.runereader.core.model.EpubTextAlign
 import dev.vikingsen.runereader.core.model.EpubTheme
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.KosyncConfig
+import dev.vikingsen.runereader.core.model.KosyncDocumentMatchMode
+import dev.vikingsen.runereader.core.model.KosyncServerType
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
@@ -117,12 +120,34 @@ class DataStorePreferencesManager(
     }
 
     @Serializable
+    internal data class KosyncConfigDto(
+        val enabled: Boolean = false,
+        val serverType: KosyncServerType = KosyncServerType.STANDARD,
+        val serverUrl: String = "",
+        val username: String = "",
+        val deviceName: String = "Rune Reader",
+        val deviceId: String = "",
+        val matchMode: KosyncDocumentMatchMode = KosyncDocumentMatchMode.PARTIAL_MD5,
+    ) {
+        fun toModel(): KosyncConfig = KosyncConfig(
+            enabled = enabled,
+            serverType = serverType,
+            serverUrl = serverUrl,
+            username = username,
+            deviceName = deviceName,
+            deviceId = deviceId,
+            matchMode = matchMode,
+        )
+    }
+
+    @Serializable
     internal data class AppPreferencesDto(
         val serverProfiles: List<ServerProfileDto> = emptyList(),
         val activeServerId: String? = null,
         val homeServerFilterId: String? = null,
         val opdsCatalogs: List<OpdsCatalogProfileDto> = emptyList(),
         val activeOpdsCatalogId: String? = null,
+        val kosyncConfig: KosyncConfigDto = KosyncConfigDto(),
         val serverUrl: String? = null,
         val username: String? = null,
         val isLocalOnlyMode: Boolean = false,
@@ -155,6 +180,7 @@ class DataStorePreferencesManager(
             homeServerFilterId = homeServerFilterId,
             opdsCatalogs = opdsCatalogs.map { it.toModel() },
             activeOpdsCatalogId = activeOpdsCatalogId,
+            kosyncConfig = kosyncConfig.toModel(),
             serverUrl = serverUrl,
             username = username,
             isLocalOnlyMode = isLocalOnlyMode,
@@ -227,12 +253,23 @@ class DataStorePreferencesManager(
             createdAtEpochMs = createdAtEpochMs,
         )
 
+        private fun KosyncConfig.toDto(): KosyncConfigDto = KosyncConfigDto(
+            enabled = enabled,
+            serverType = serverType,
+            serverUrl = serverUrl,
+            username = username,
+            deviceName = deviceName,
+            deviceId = deviceId,
+            matchMode = matchMode,
+        )
+
         private fun AppPreferences.toDto(): AppPreferencesDto = AppPreferencesDto(
             serverProfiles = serverProfiles.map { it.toDto() },
             activeServerId = activeServerId,
             homeServerFilterId = homeServerFilterId,
             opdsCatalogs = opdsCatalogs.map { it.toDto() },
             activeOpdsCatalogId = activeOpdsCatalogId,
+            kosyncConfig = kosyncConfig.toDto(),
             serverUrl = serverUrl,
             username = username,
             isLocalOnlyMode = isLocalOnlyMode,

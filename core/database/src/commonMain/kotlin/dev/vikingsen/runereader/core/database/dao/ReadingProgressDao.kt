@@ -35,6 +35,9 @@ interface ReadingProgressDao {
     @Query("SELECT * FROM reading_progress WHERE isDirty = 1 AND serverId = :serverId ORDER BY updatedAtEpochMs ASC")
     suspend fun getDirtyProgressForServer(serverId: String): List<ReadingProgressEntity>
 
+    @Query("SELECT * FROM reading_progress WHERE isDirty = 1 AND localComicId IS NOT NULL ORDER BY updatedAtEpochMs ASC")
+    suspend fun getDirtyLocalProgress(): List<ReadingProgressEntity>
+
     @Query("UPDATE reading_progress SET isDirty = 0 WHERE id = :id")
     suspend fun markClean(id: String)
 

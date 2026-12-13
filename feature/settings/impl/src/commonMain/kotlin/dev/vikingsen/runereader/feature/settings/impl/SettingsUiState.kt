@@ -28,6 +28,12 @@ data class SettingsUiState(
     val isSavingOpdsCatalog: Boolean = false,
     val opdsCatalogDialogError: String? = null,
     val removeTargetOpdsCatalog: OpdsCatalogProfile? = null,
+    val showKosyncDialog: Boolean = false,
+    val kosyncHasStoredPassword: Boolean = false,
+    val isTestingKosync: Boolean = false,
+    val isSavingKosync: Boolean = false,
+    val kosyncDialogError: String? = null,
+    val kosyncDialogInfo: String? = null,
     val statusMessage: SettingsStatusMessage? = null,
 ) {
     val showDisconnectConfirmDialog: Boolean
@@ -42,6 +48,8 @@ sealed interface SettingsStatusMessage {
     data object PinnedDownloadRemoved : SettingsStatusMessage
     data object DownloadCancelled : SettingsStatusMessage
     data object Disconnected : SettingsStatusMessage
+    data object KosyncSaved : SettingsStatusMessage
+    data object KosyncCleared : SettingsStatusMessage
 }
 
 sealed interface SettingsNavigationEvent {

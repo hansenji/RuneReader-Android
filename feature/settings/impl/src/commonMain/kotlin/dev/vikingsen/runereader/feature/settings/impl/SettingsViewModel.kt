@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.KosyncConfig
+import dev.vikingsen.runereader.core.model.KosyncDocumentMatchMode
+import dev.vikingsen.runereader.core.model.KosyncServerType
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
@@ -12,6 +15,7 @@ import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.domain.repository.AuthRepository
+import dev.vikingsen.runereader.domain.repository.KosyncRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.OpdsRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
@@ -33,6 +37,7 @@ class SettingsViewModel(
     private val offlineRepository: OfflineRepository,
     private val readerRepository: ReaderRepository,
     private val opdsRepository: OpdsRepository? = null,
+    private val kosyncRepository: KosyncRepository? = null,
 ) : ViewModel() {
 
     private data class LocalUiState(
@@ -45,6 +50,12 @@ class SettingsViewModel(
         val isSavingOpdsCatalog: Boolean = false,
         val opdsCatalogDialogError: String? = null,
         val removeTargetOpdsCatalog: OpdsCatalogProfile? = null,
+        val showKosyncDialog: Boolean = false,
+        val kosyncHasStoredPassword: Boolean = false,
+        val isTestingKosync: Boolean = false,
+        val isSavingKosync: Boolean = false,
+        val kosyncDialogError: String? = null,
+        val kosyncDialogInfo: String? = null,
         val statusMessage: SettingsStatusMessage? = null,
     )
 
@@ -74,6 +85,12 @@ class SettingsViewModel(
             isSavingOpdsCatalog = local.isSavingOpdsCatalog,
             opdsCatalogDialogError = local.opdsCatalogDialogError,
             removeTargetOpdsCatalog = local.removeTargetOpdsCatalog,
+            showKosyncDialog = local.showKosyncDialog,
+            kosyncHasStoredPassword = local.kosyncHasStoredPassword,
+            isTestingKosync = local.isTestingKosync,
+            isSavingKosync = local.isSavingKosync,
+            kosyncDialogError = local.kosyncDialogError,
+            kosyncDialogInfo = local.kosyncDialogInfo,
             statusMessage = local.statusMessage,
         )
     }.stateIn(
@@ -363,6 +380,192 @@ class SettingsViewModel(
         localUiState.update { it.copy(removeTargetOpdsCatalog = null) }
         viewModelScope.launch {
             repo.removeCatalog(target.id)
+        }
+    }
+
+    fun onToggleKosyncEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { prefs ->
+                prefs.copy(kosyncConfig = prefs.kosyncConfig.copy(enabled = enabled))
+            }
+        }
+    }
+
+    fun onOpenKosyncDialog() {
+        viewModelScope.launch {
+            val hasPassword = kosyncRepository?.hasStoredPassword() == true
+            localUiState.update {
+                it.copy(
+                    showKosyncDialog = true,
+                    kosyncHasStoredPassword = hasPassword,
+                    kosyncDialogError = null,
+                    kosyncDialogInfo = null,
+                )
+            }
+        }
+    }
+
+    fun onDismissKosyncDialog() {
+        localUiState.update {
+            it.copy(
+                showKosyncDialog = false,
+                isTestingKosync = false,
+                isSavingKosync = false,
+                kosyncDialogError = null,
+                kosyncDialogInfo = null,
+            )
+        }
+    }
+
+    fun onTestKosyncConnection(
+        serverType: KosyncServerType,
+        serverUrl: String,
+        username: String,
+        password: String,
+        deviceName: String,
+        matchMode: KosyncDocumentMatchMode,
+    ) {
+        val repo = kosyncRepository ?: return
+        if (localUiState.value.isTestingKosync || localUiState.value.isSavingKosync) return
+        val existing = uiState.value.preferences.kosyncConfig
+        val candidate = KosyncConfig(
+            enabled = true,
+            serverType = serverType,
+            serverUrl = serverUrl,
+            username = username,
+            deviceName = deviceName,
+            deviceId = existing.deviceId,
+            matchMode = matchMode,
+        )
+        viewModelScope.launch {
+            localUiState.update {
+                it.copy(isTestingKosync = true, kosyncDialogError = null, kosyncDialogInfo = null)
+            }
+            repo.testConnection(
+                config = candidate,
+                passwordOverride = password.ifEmpty { null },
+            ).fold(
+                onSuccess = {
+                    localUiState.update {
+                        it.copy(
+                            isTestingKosync = false,
+                            kosyncDialogInfo = "Connection verified",
+                            kosyncDialogError = null,
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    localUiState.update {
+                        it.copy(
+                            isTestingKosync = false,
+                            kosyncDialogError = error.message ?: "Could not connect to KOSync server",
+                            kosyncDialogInfo = null,
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun onRegisterKosyncAccount(
+        serverType: KosyncServerType,
+        serverUrl: String,
+        username: String,
+        password: String,
+        deviceName: String,
+        matchMode: KosyncDocumentMatchMode,
+    ) {
+        val repo = kosyncRepository ?: return
+        if (localUiState.value.isTestingKosync || localUiState.value.isSavingKosync) return
+        val existing = uiState.value.preferences.kosyncConfig
+        val candidate = KosyncConfig(
+            enabled = true,
+            serverType = serverType,
+            serverUrl = serverUrl,
+            username = username,
+            deviceName = deviceName,
+            deviceId = existing.deviceId,
+            matchMode = matchMode,
+        )
+        viewModelScope.launch {
+            localUiState.update {
+                it.copy(isTestingKosync = true, kosyncDialogError = null, kosyncDialogInfo = null)
+            }
+            repo.registerAccount(candidate, password).fold(
+                onSuccess = {
+                    localUiState.update {
+                        it.copy(
+                            isTestingKosync = false,
+                            kosyncDialogInfo = "Account registered",
+                            kosyncDialogError = null,
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    localUiState.update {
+                        it.copy(
+                            isTestingKosync = false,
+                            kosyncDialogError = error.message ?: "Could not register KOSync account",
+                            kosyncDialogInfo = null,
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun onSaveKosyncConfig(
+        serverType: KosyncServerType,
+        serverUrl: String,
+        username: String,
+        password: String,
+        deviceName: String,
+        matchMode: KosyncDocumentMatchMode,
+    ) {
+        val repo = kosyncRepository ?: return
+        if (localUiState.value.isSavingKosync) return
+        val existing = uiState.value.preferences.kosyncConfig
+        val config = KosyncConfig(
+            enabled = true,
+            serverType = serverType,
+            serverUrl = serverUrl,
+            username = username,
+            deviceName = deviceName,
+            deviceId = existing.deviceId,
+            matchMode = matchMode,
+        )
+        viewModelScope.launch {
+            localUiState.update { it.copy(isSavingKosync = true, kosyncDialogError = null) }
+            repo.saveConfig(
+                config = config,
+                password = password.ifEmpty { null },
+            )
+            localUiState.update {
+                it.copy(
+                    isSavingKosync = false,
+                    showKosyncDialog = false,
+                    kosyncDialogError = null,
+                    kosyncDialogInfo = null,
+                    statusMessage = SettingsStatusMessage.KosyncSaved,
+                )
+            }
+        }
+    }
+
+    fun onClearKosyncConfig() {
+        val repo = kosyncRepository ?: return
+        viewModelScope.launch {
+            repo.saveConfig(
+                config = KosyncConfig(),
+                password = null,
+                clearPassword = true,
+            )
+            localUiState.update {
+                it.copy(
+                    kosyncHasStoredPassword = false,
+                    statusMessage = SettingsStatusMessage.KosyncCleared,
+                )
+            }
         }
     }
 

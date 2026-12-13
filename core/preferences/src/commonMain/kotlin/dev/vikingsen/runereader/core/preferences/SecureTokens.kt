@@ -14,6 +14,7 @@ data class SecureTokens(
 data class SecureTokenStore(
     val tokensByServer: Map<String, SecureTokens> = emptyMap(),
     val opdsPasswordsByCatalog: Map<String, String> = emptyMap(),
+    val kosyncPassword: String? = null,
     // Legacy single-server fields retained for backward-compatible deserialization of pre-multi-server secure_tokens.pb
     val accessToken: String? = null,
     val refreshToken: String? = null,

@@ -15,4 +15,5 @@ interface LocalComicUriHandler {
         localComicsDir: Path,
     ): PersistedLocalComicUri
     fun extractFilePathIfFileUri(uri: String): Path?
+    fun computePartialMd5(uri: String): String? = null
 }

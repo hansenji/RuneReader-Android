@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CloudDone
@@ -86,6 +88,9 @@ import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.KosyncConfig
+import dev.vikingsen.runereader.core.model.KosyncDocumentMatchMode
+import dev.vikingsen.runereader.core.model.KosyncServerType
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.PrefetchScope
@@ -149,6 +154,13 @@ fun SettingsRouteScreen(
         onRequestRemoveOpdsCatalog = viewModel::onRequestRemoveOpdsCatalog,
         onDismissRemoveOpdsCatalogDialog = viewModel::onDismissRemoveOpdsCatalogDialog,
         onConfirmRemoveOpdsCatalog = viewModel::onConfirmRemoveOpdsCatalog,
+        onToggleKosyncEnabled = viewModel::onToggleKosyncEnabled,
+        onOpenKosyncDialog = viewModel::onOpenKosyncDialog,
+        onDismissKosyncDialog = viewModel::onDismissKosyncDialog,
+        onTestKosyncConnection = viewModel::onTestKosyncConnection,
+        onRegisterKosyncAccount = viewModel::onRegisterKosyncAccount,
+        onSaveKosyncConfig = viewModel::onSaveKosyncConfig,
+        onClearKosyncConfig = viewModel::onClearKosyncConfig,
         modifier = modifier,
     )
 }
@@ -191,6 +203,34 @@ fun SettingsScreen(
     onRequestRemoveOpdsCatalog: (OpdsCatalogProfile) -> Unit = {},
     onDismissRemoveOpdsCatalogDialog: () -> Unit = {},
     onConfirmRemoveOpdsCatalog: () -> Unit = {},
+    onToggleKosyncEnabled: (Boolean) -> Unit = {},
+    onOpenKosyncDialog: () -> Unit = {},
+    onDismissKosyncDialog: () -> Unit = {},
+    onTestKosyncConnection: (
+        serverType: KosyncServerType,
+        serverUrl: String,
+        username: String,
+        password: String,
+        deviceName: String,
+        matchMode: KosyncDocumentMatchMode,
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onRegisterKosyncAccount: (
+        serverType: KosyncServerType,
+        serverUrl: String,
+        username: String,
+        password: String,
+        deviceName: String,
+        matchMode: KosyncDocumentMatchMode,
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onSaveKosyncConfig: (
+        serverType: KosyncServerType,
+        serverUrl: String,
+        username: String,
+        password: String,
+        deviceName: String,
+        matchMode: KosyncDocumentMatchMode,
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onClearKosyncConfig: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val statusMessageText = uiState.statusMessage?.let { statusMessageText(it) }
@@ -238,6 +278,21 @@ fun SettingsScreen(
             errorMessage = uiState.opdsCatalogDialogError,
             onDismiss = onDismissOpdsCatalogDialog,
             onSave = onSaveOpdsCatalog,
+        )
+    }
+
+    if (uiState.showKosyncDialog) {
+        SettingsKosyncDialog(
+            initialConfig = uiState.preferences.kosyncConfig,
+            hasStoredPassword = uiState.kosyncHasStoredPassword,
+            isTesting = uiState.isTestingKosync,
+            isSaving = uiState.isSavingKosync,
+            errorMessage = uiState.kosyncDialogError,
+            infoMessage = uiState.kosyncDialogInfo,
+            onDismiss = onDismissKosyncDialog,
+            onTest = onTestKosyncConnection,
+            onRegister = onRegisterKosyncAccount,
+            onSave = onSaveKosyncConfig,
         )
     }
 
@@ -369,6 +424,17 @@ fun SettingsScreen(
                         onAddCatalog = { onOpenAddOpdsCatalog(null) },
                         onEditCatalog = { onOpenAddOpdsCatalog(it) },
                         onRemoveCatalog = onRequestRemoveOpdsCatalog,
+                    )
+                }
+
+                item(key = "section_kosync") {
+                    SectionHeader(title = stringResource(Res.string.settings_section_kosync))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    KosyncCard(
+                        config = uiState.preferences.kosyncConfig,
+                        onToggleEnabled = onToggleKosyncEnabled,
+                        onConfigureClick = onOpenKosyncDialog,
+                        onClearClick = onClearKosyncConfig,
                     )
                 }
 
@@ -1236,6 +1302,8 @@ private fun statusMessageText(statusMessage: SettingsStatusMessage): String = wh
     SettingsStatusMessage.PinnedDownloadRemoved -> stringResource(Res.string.settings_msg_pinned_removed)
     SettingsStatusMessage.DownloadCancelled -> stringResource(Res.string.settings_msg_download_cancelled)
     SettingsStatusMessage.Disconnected -> stringResource(Res.string.settings_msg_disconnected)
+    SettingsStatusMessage.KosyncSaved -> stringResource(Res.string.settings_msg_kosync_saved)
+    SettingsStatusMessage.KosyncCleared -> stringResource(Res.string.settings_msg_kosync_cleared)
 }
 
 private fun downloadStatusStringRes(status: DownloadStatus): StringResource = when (status) {
@@ -1443,6 +1511,325 @@ private fun SettingsOpdsCatalogDialog(
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving) {
                 Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+private fun KosyncCard(
+    config: KosyncConfig,
+    onToggleEnabled: (Boolean) -> Unit,
+    onConfigureClick: () -> Unit,
+    onClearClick: () -> Unit,
+) {
+    SettingsCard {
+        if (!config.isConfigured) {
+            Text(
+                text = stringResource(Res.string.settings_kosync_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onConfigureClick,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(Res.string.settings_kosync_configure))
+            }
+        } else {
+            SwitchSettingRow(
+                title = stringResource(Res.string.settings_kosync_enable_title),
+                subtitle = stringResource(Res.string.settings_kosync_enable_subtitle),
+                checked = config.enabled,
+                onCheckedChange = onToggleEnabled,
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            Text(
+                text = kosyncServerTypeLabel(config.serverType),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = config.serverUrl,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (config.username.isNotBlank()) {
+                Text(
+                    text = "${config.username} • ${config.deviceName.ifBlank { "Rune Reader" }}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onConfigureClick,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(Res.string.settings_kosync_edit))
+                }
+                TextButton(onClick = onClearClick) {
+                    Text(
+                        text = stringResource(Res.string.settings_kosync_clear),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun kosyncServerTypeLabel(serverType: KosyncServerType): String = when (serverType) {
+    KosyncServerType.STANDARD -> stringResource(Res.string.settings_kosync_server_type_standard)
+    KosyncServerType.CALIBRE_WEB_AUTOMATED -> stringResource(Res.string.settings_kosync_server_type_cwa)
+    KosyncServerType.KAVITA -> stringResource(Res.string.settings_kosync_server_type_kavita)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsKosyncDialog(
+    initialConfig: KosyncConfig,
+    hasStoredPassword: Boolean,
+    isTesting: Boolean,
+    isSaving: Boolean,
+    errorMessage: String?,
+    infoMessage: String?,
+    onDismiss: () -> Unit,
+    onTest: (
+        serverType: KosyncServerType,
+        serverUrl: String,
+        username: String,
+        password: String,
+        deviceName: String,
+        matchMode: KosyncDocumentMatchMode,
+    ) -> Unit,
+    onRegister: (
+        serverType: KosyncServerType,
+        serverUrl: String,
+        username: String,
+        password: String,
+        deviceName: String,
+        matchMode: KosyncDocumentMatchMode,
+    ) -> Unit,
+    onSave: (
+        serverType: KosyncServerType,
+        serverUrl: String,
+        username: String,
+        password: String,
+        deviceName: String,
+        matchMode: KosyncDocumentMatchMode,
+    ) -> Unit,
+) {
+    var serverType by remember(initialConfig) { mutableStateOf(initialConfig.serverType) }
+    var serverUrl by remember(initialConfig) { mutableStateOf(initialConfig.serverUrl) }
+    var username by remember(initialConfig) { mutableStateOf(initialConfig.username) }
+    var password by remember(initialConfig) { mutableStateOf("") }
+    var deviceName by remember(initialConfig) {
+        mutableStateOf(initialConfig.deviceName.ifBlank { "Rune Reader" })
+    }
+    var matchMode by remember(initialConfig) { mutableStateOf(initialConfig.matchMode) }
+
+    val busy = isTesting || isSaving
+    val urlPlaceholder = when (serverType) {
+        KosyncServerType.STANDARD -> "https://sync.koreader.rocks"
+        KosyncServerType.CALIBRE_WEB_AUTOMATED -> "https://cwa.example.com/kosync"
+        KosyncServerType.KAVITA -> "https://kavita.example.com/api/koreader/<AuthKey>"
+    }
+    val serverTypeHint = when (serverType) {
+        KosyncServerType.STANDARD -> stringResource(Res.string.settings_kosync_server_type_standard_hint)
+        KosyncServerType.CALIBRE_WEB_AUTOMATED -> stringResource(Res.string.settings_kosync_server_type_cwa_hint)
+        KosyncServerType.KAVITA -> stringResource(Res.string.settings_kosync_server_type_kavita_hint)
+    }
+    val canSubmit = serverUrl.trim().isNotEmpty() &&
+        (serverType == KosyncServerType.KAVITA || username.trim().isNotEmpty())
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(stringResource(Res.string.settings_kosync_dialog_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.settings_kosync_server_type_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    KosyncServerType.entries.forEach { option ->
+                        FilterChip(
+                            selected = serverType == option,
+                            onClick = { serverType = option },
+                            enabled = !busy,
+                            label = { Text(kosyncServerTypeLabel(option)) },
+                        )
+                    }
+                }
+                Text(
+                    text = serverTypeHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = { serverUrl = it },
+                    label = { Text(stringResource(Res.string.settings_kosync_server_url_label)) },
+                    placeholder = { Text(urlPlaceholder) },
+                    singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = {
+                        Text(
+                            if (serverType == KosyncServerType.KAVITA) {
+                                stringResource(Res.string.settings_kosync_username_optional_label)
+                            } else {
+                                stringResource(Res.string.settings_kosync_username_label)
+                            },
+                        )
+                    },
+                    singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = {
+                        Text(
+                            when {
+                                hasStoredPassword -> stringResource(Res.string.settings_kosync_password_keep_label)
+                                serverType == KosyncServerType.KAVITA ->
+                                    stringResource(Res.string.settings_kosync_password_optional_label)
+                                else -> stringResource(Res.string.settings_kosync_password_label)
+                            },
+                        )
+                    },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = deviceName,
+                    onValueChange = { deviceName = it },
+                    label = { Text(stringResource(Res.string.settings_kosync_device_name_label)) },
+                    singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Text(
+                    text = stringResource(Res.string.settings_kosync_match_mode_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = matchMode == KosyncDocumentMatchMode.PARTIAL_MD5,
+                        onClick = { matchMode = KosyncDocumentMatchMode.PARTIAL_MD5 },
+                        enabled = !busy,
+                        label = { Text(stringResource(Res.string.settings_kosync_match_partial_md5)) },
+                    )
+                    FilterChip(
+                        selected = matchMode == KosyncDocumentMatchMode.FILENAME,
+                        onClick = { matchMode = KosyncDocumentMatchMode.FILENAME },
+                        enabled = !busy,
+                        label = { Text(stringResource(Res.string.settings_kosync_match_filename)) },
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            onTest(serverType, serverUrl, username, password, deviceName, matchMode)
+                        },
+                        enabled = canSubmit && !busy,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (isTesting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(stringResource(Res.string.settings_kosync_test_connection))
+                    }
+                    if (serverType == KosyncServerType.STANDARD) {
+                        OutlinedButton(
+                            onClick = {
+                                onRegister(serverType, serverUrl, username, password, deviceName, matchMode)
+                            },
+                            enabled = canSubmit && password.isNotEmpty() && !busy,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(Res.string.settings_kosync_register))
+                        }
+                    }
+                }
+
+                if (!infoMessage.isNullOrBlank()) {
+                    Text(
+                        text = infoMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(serverType, serverUrl, username, password, deviceName, matchMode)
+                },
+                enabled = canSubmit && !busy,
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text(stringResource(Res.string.settings_kosync_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) {
+                Text(stringResource(Res.string.settings_kosync_cancel))
             }
         },
     )
