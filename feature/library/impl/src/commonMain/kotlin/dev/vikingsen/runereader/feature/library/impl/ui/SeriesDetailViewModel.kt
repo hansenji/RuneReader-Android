@@ -1,6 +1,5 @@
 package dev.vikingsen.runereader.feature.library.impl.ui
 
-import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.vikingsen.runereader.core.model.Chapter
@@ -29,7 +28,6 @@ enum class SeriesDetailTab {
     SPECIALS,
 }
 
-@Immutable
 data class SeriesDetailUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,

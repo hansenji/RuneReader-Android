@@ -43,7 +43,6 @@ internal data class KosyncSyncPrompt(
     val isEpub: Boolean,
 )
 
-@Immutable
 internal sealed interface ReaderUiState {
     data object Loading : ReaderUiState
 
@@ -65,7 +64,6 @@ internal sealed interface ReaderUiState {
         val chapterTitle: String,
     ) : ReaderUiState
 
-    @Immutable
     data class Reading(
         val chapterInfo: ReaderChapterInfo,
         val spreads: List<ReaderSpread>,
@@ -87,7 +85,6 @@ internal sealed interface ReaderUiState {
             get() = spreads.getOrNull(currentSpreadIndex)
     }
 
-    @Immutable
     data class EpubReading(
         val chapterInfo: ReaderChapterInfo,
         val book: EpubBook,

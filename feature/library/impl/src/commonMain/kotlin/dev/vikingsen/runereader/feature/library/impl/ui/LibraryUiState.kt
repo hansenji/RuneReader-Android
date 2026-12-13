@@ -29,7 +29,6 @@ data class DownloadedSeriesGroup(
     val serverId: String = DEFAULT_LEGACY_SERVER_ID,
 )
 
-@Immutable
 data class LibraryUiState(
     val authState: AuthState = AuthState.Loading,
     val serverProfiles: List<ServerProfile> = emptyList(),
