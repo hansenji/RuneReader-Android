@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -83,6 +84,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
@@ -292,14 +294,19 @@ internal fun LibraryContent(
                         text = stringResource(Res.string.library_title),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
                 actions = {
                     if (uiState.sources.size > 1 || uiState.serverProfiles.isNotEmpty()) {
                         val activeSource = uiState.activeSource
-                        val activeLabel = activeSource?.displayName
-                            ?: uiState.activeServerName
-                            ?: stringResource(Res.string.library_title)
+                        val activeLabel = when (activeSource) {
+                            is ContentSource.Local -> "Local"
+                            else -> activeSource?.displayName
+                                ?: uiState.activeServerName
+                                ?: stringResource(Res.string.library_title)
+                        }
                         val activeIcon = when (activeSource) {
                             is ContentSource.Opds -> Icons.Default.Public
                             is ContentSource.Local -> Icons.Default.Folder
@@ -309,6 +316,7 @@ internal fun LibraryContent(
                             FilterChip(
                                 selected = activeSource != null,
                                 onClick = { sourceMenuExpanded = true },
+                                modifier = Modifier.widthIn(max = 160.dp),
                                 leadingIcon = {
                                     Icon(
                                         imageVector = activeIcon,
@@ -398,17 +406,11 @@ internal fun LibraryContent(
                         }
                     }
                     if (uiState.selectedSegment == LibrarySegment.LOCAL_DOWNLOADS) {
-                        TextButton(onClick = onImportCbzClick) {
+                        IconButton(onClick = onImportCbzClick) {
                             Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
+                                painter = painterResource(Res.drawable.ic_add_book),
+                                contentDescription = stringResource(Res.string.library_import_cbz),
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(Res.string.library_import_cbz),
-                                color = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
