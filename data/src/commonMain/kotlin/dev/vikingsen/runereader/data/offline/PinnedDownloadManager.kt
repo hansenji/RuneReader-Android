@@ -52,6 +52,7 @@ internal class PinnedDownloadManager(
     private val preferencesManager: PreferencesManager? = null,
     private val downloadScheduler: PinnedDownloadScheduler = NoOpPinnedDownloadScheduler,
     private val executeInlineWhenNoScheduler: Boolean = downloadScheduler === NoOpPinnedDownloadScheduler,
+    private val opdsDownloadManager: OpdsDownloadManager? = null,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val jobsMutex = Mutex()
@@ -167,7 +168,8 @@ internal class PinnedDownloadManager(
     }
 
     suspend fun hasPendingDownloads(): Boolean =
-        offlineCacheDao.getPendingChapterDownloads().isNotEmpty()
+        offlineCacheDao.getPendingChapterDownloads().isNotEmpty() ||
+            (opdsDownloadManager?.hasPendingDownloads() == true)
 
     suspend fun resumePendingDownloadsIfAny() {
         if (hasPendingDownloads()) {
@@ -193,7 +195,8 @@ internal class PinnedDownloadManager(
         queueMutex.withLock {
             val initialPending = offlineCacheDao.getPendingChapterDownloads()
             if (initialPending.isEmpty()) {
-                return@withLock DownloadQueueOutcome.COMPLETED
+                return@withLock opdsDownloadManager?.processPendingDownloads(onProgressUpdate)
+                    ?: DownloadQueueOutcome.COMPLETED
             }
 
             var completedInBatch = 0
@@ -203,7 +206,8 @@ internal class PinnedDownloadManager(
                 currentCoroutineContext().ensureActive()
                 val pending = offlineCacheDao.getPendingChapterDownloads()
                 if (pending.isEmpty()) {
-                    return@withLock DownloadQueueOutcome.COMPLETED
+                    return@withLock opdsDownloadManager?.processPendingDownloads(onProgressUpdate)
+                        ?: DownloadQueueOutcome.COMPLETED
                 }
                 pending.forEach { seenChapterKeys.add(it.serverId to it.chapterId) }
                 val totalChapters = maxOf(seenChapterKeys.size, completedInBatch + pending.size)
@@ -308,6 +312,7 @@ internal class PinnedDownloadManager(
         }
         offlineCacheDao.deletePendingChapterDownloads()
         jobsToCancel.forEach { it.cancel() }
+        opdsDownloadManager?.cancelAllPending()
         downloadScheduler.cancelDownloads()
     }
 

@@ -153,6 +153,8 @@ fun SettingsRouteScreen(
         onRequestRemoveOpdsCatalog = viewModel::onRequestRemoveOpdsCatalog,
         onDismissRemoveOpdsCatalogDialog = viewModel::onDismissRemoveOpdsCatalogDialog,
         onConfirmRemoveOpdsCatalog = viewModel::onConfirmRemoveOpdsCatalog,
+        onCancelOpdsDownload = viewModel::onCancelOpdsDownload,
+        onDismissOpdsDownload = viewModel::onDismissOpdsDownload,
         modifier = modifier,
     )
 }
@@ -206,6 +208,8 @@ fun SettingsScreen(
     onRequestRemoveOpdsCatalog: (OpdsCatalogProfile) -> Unit = {},
     onDismissRemoveOpdsCatalogDialog: () -> Unit = {},
     onConfirmRemoveOpdsCatalog: () -> Unit = {},
+    onCancelOpdsDownload: (String) -> Unit = {},
+    onDismissOpdsDownload: (String) -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val statusMessageText = uiState.statusMessage?.let { statusMessageText(it) }
@@ -439,7 +443,94 @@ fun SettingsScreen(
                     }
                 }
 
-                if (uiState.pinnedChapters.isEmpty()) {
+                if (uiState.activeOpdsDownloads.isNotEmpty()) {
+                    item(key = "opds_downloads_header", contentType = "pinned_group_header") {
+                        Text(
+                            text = "OPDS Downloads",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    items(
+                        items = uiState.activeOpdsDownloads,
+                        key = { "settings_opds_dl_${it.id}" },
+                        contentType = { "pinned_chapter_row" },
+                    ) { download ->
+                        SettingsCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = download.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val statusLabel = when (download.status) {
+                                            DownloadStatus.QUEUED -> "${download.sourceName} • Queued"
+                                            DownloadStatus.DOWNLOADING -> {
+                                                val pct = download.progressFraction?.let { "${(it * 100).toInt()}%" }
+                                                if (pct != null) "${download.sourceName} • Downloading $pct"
+                                                else "${download.sourceName} • Downloading…"
+                                            }
+                                            DownloadStatus.FAILED -> download.errorMessage ?: "Download failed"
+                                            else -> download.sourceName
+                                        }
+                                        Text(
+                                            text = statusLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (download.status == DownloadStatus.FAILED) {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            if (download.status == DownloadStatus.FAILED) {
+                                                onDismissOpdsDownload(download.id)
+                                            } else {
+                                                onCancelOpdsDownload(download.id)
+                                            }
+                                        },
+                                    ) {
+                                        Text(if (download.status == DownloadStatus.FAILED) "Dismiss" else "Cancel")
+                                    }
+                                }
+                                if (download.status == DownloadStatus.DOWNLOADING || download.status == DownloadStatus.QUEUED) {
+                                    val progress = download.progressFraction
+                                    if (progress != null) {
+                                        androidx.compose.material3.LinearProgressIndicator(
+                                            progress = { progress },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    } else {
+                                        androidx.compose.material3.LinearProgressIndicator(
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.pinnedChapters.isEmpty() && uiState.activeOpdsDownloads.isEmpty()) {
                     item(key = "pinned_empty", contentType = "pinned_empty") {
                         SettingsCard {
                             Text(

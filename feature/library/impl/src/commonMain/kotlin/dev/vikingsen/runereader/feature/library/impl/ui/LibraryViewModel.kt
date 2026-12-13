@@ -6,16 +6,20 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import androidx.paging.map
 import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.ContentSource
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.ReadStatusFilter
 import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.core.model.SeriesSortField
+import dev.vikingsen.runereader.core.model.SourceDownloadItem
+import dev.vikingsen.runereader.core.model.SourceDownloadKind
 import dev.vikingsen.runereader.domain.network.NetworkMonitor
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.LocalComicRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
+import dev.vikingsen.runereader.domain.repository.SourceRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +47,7 @@ class LibraryViewModel(
     private val offlineRepository: OfflineRepository,
     private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor,
+    private val sourceRepository: SourceRepository? = null,
 ) : ViewModel() {
 
     private val userSelectedSegment = MutableStateFlow<LibrarySegment?>(
@@ -159,6 +164,38 @@ class LibraryViewModel(
         )
     }
 
+    private val sourcesFlow: Flow<List<ContentSource>> = sourceRepository?.observeSources()
+        ?: settingsRepository.observePreferences().map { prefs ->
+            buildList {
+                prefs.serverProfiles.forEach { add(ContentSource.Kavita(it)) }
+                prefs.opdsCatalogs.forEach { add(ContentSource.Opds(it)) }
+                add(ContentSource.Local)
+            }
+        }.distinctUntilChanged()
+
+    private val activeOpdsCatalogIdFlow: Flow<String?> = settingsRepository.observePreferences()
+        .map { it.activeOpdsCatalog?.id }
+        .distinctUntilChanged()
+
+    private val activeOpdsDownloadsFlow: Flow<List<SourceDownloadItem>> = sourceRepository?.observeDownloads()
+        ?.map { downloads ->
+            downloads.filter { item ->
+                item.kind == SourceDownloadKind.OPDS_ACQUISITION &&
+                    (item.status == DownloadStatus.QUEUED ||
+                        item.status == DownloadStatus.DOWNLOADING ||
+                        item.status == DownloadStatus.FAILED)
+            }
+        }
+        ?: flowOf(emptyList())
+
+    private val unifiedSourceStateFlow: Flow<Triple<List<ContentSource>, String?, List<SourceDownloadItem>>> = combine(
+        sourcesFlow,
+        activeOpdsCatalogIdFlow,
+        activeOpdsDownloadsFlow,
+    ) { sources, activeOpdsId, opdsDownloads ->
+        Triple(sources, activeOpdsId, opdsDownloads)
+    }
+
     val uiState: StateFlow<LibraryUiState> = combine(
         sessionAndSelectionFlow,
         filterControlsFlow,
@@ -190,6 +227,12 @@ class LibraryViewModel(
         )
     }.combine(quickLaunchingSeriesIdFlow) { state, launchingId ->
         state.copy(quickLaunchingSeriesId = launchingId)
+    }.combine(unifiedSourceStateFlow) { state, (sources, activeOpdsId, opdsDownloads) ->
+        state.copy(
+            sources = sources,
+            activeOpdsCatalogId = activeOpdsId,
+            activeOpdsDownloads = opdsDownloads,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -297,6 +340,26 @@ class LibraryViewModel(
 
     fun selectOpdsSegment() {
         userSelectedSegment.value = LibrarySegment.OPDS
+    }
+
+    fun selectSource(source: ContentSource) {
+        when (source) {
+            is ContentSource.Kavita -> switchServer(source.serverId)
+            is ContentSource.Opds -> selectOpdsSegment()
+            is ContentSource.Local -> selectLocalDownloadsSegment()
+        }
+    }
+
+    fun cancelOpdsDownload(taskId: String) {
+        viewModelScope.launch {
+            sourceRepository?.cancelOpdsDownload(taskId)
+        }
+    }
+
+    fun dismissOpdsDownload(taskId: String) {
+        viewModelScope.launch {
+            sourceRepository?.dismissOpdsDownload(taskId)
+        }
     }
 
     fun updateSearchQuery(query: String) {

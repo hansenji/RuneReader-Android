@@ -2,12 +2,15 @@ package dev.vikingsen.runereader.feature.library.impl.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.OpdsAcquisition
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.OpdsEntry
 import dev.vikingsen.runereader.core.model.OpdsFeed
 import dev.vikingsen.runereader.core.model.OpdsServerType
+import dev.vikingsen.runereader.core.model.SourceDownloadKind
 import dev.vikingsen.runereader.domain.repository.OpdsRepository
+import dev.vikingsen.runereader.domain.repository.SourceRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +24,7 @@ import kotlinx.coroutines.launch
 
 class OpdsCatalogViewModel(
     private val opdsRepository: OpdsRepository,
+    private val sourceRepository: SourceRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(OpdsCatalogUiState())
@@ -31,6 +35,7 @@ class OpdsCatalogViewModel(
 
     private var feedLoadJob: Job? = null
     private var loadedCatalogId: String? = null
+    private var autoOpenTaskId: String? = null
 
     init {
         viewModelScope.launch {
@@ -54,6 +59,50 @@ class OpdsCatalogViewModel(
                     loadRootFeed(activeProfile)
                 } else if (activeProfile == null) {
                     loadedCatalogId = null
+                }
+            }
+        }
+
+        sourceRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.observeDownloads().collect { downloads ->
+                    val opdsDownloads = downloads.filter { it.kind == SourceDownloadKind.OPDS_ACQUISITION }
+                    val trackedId = autoOpenTaskId
+                    val tracked = trackedId?.let { id -> opdsDownloads.firstOrNull { it.id == id } }
+                    val activeDownload = tracked
+                        ?.takeIf { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING }
+                        ?: opdsDownloads.firstOrNull {
+                            it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED
+                        }
+
+                    _uiState.update { state ->
+                        state.copy(
+                            downloadingAcquisitionHref = activeDownload?.acquisitionHref,
+                            downloadProgress = activeDownload?.progressFraction,
+                        )
+                    }
+
+                    if (tracked != null) {
+                        when (tracked.status) {
+                            DownloadStatus.DOWNLOADED -> {
+                                autoOpenTaskId = null
+                                val comicId = tracked.localComicId
+                                _uiState.update { it.copy(selectedEntry = null) }
+                                if (comicId != null) {
+                                    _events.tryEmit(OpdsCatalogEvent.OpenDownloadedBook(comicId, tracked.title))
+                                }
+                            }
+                            DownloadStatus.FAILED -> {
+                                autoOpenTaskId = null
+                                _events.tryEmit(
+                                    OpdsCatalogEvent.ShowMessage(
+                                        tracked.errorMessage ?: "Failed to download ${tracked.title}",
+                                    ),
+                                )
+                            }
+                            else -> Unit
+                        }
+                    }
                 }
             }
         }
@@ -207,6 +256,27 @@ class OpdsCatalogViewModel(
 
     fun downloadAndOpen(entry: OpdsEntry, acquisition: OpdsAcquisition) {
         val catalogId = _uiState.value.activeCatalog?.id ?: return
+        val unifiedRepo = sourceRepository
+        if (unifiedRepo != null) {
+            viewModelScope.launch {
+                unifiedRepo.enqueueOpdsDownload(
+                    catalogId = catalogId,
+                    entry = entry,
+                    acquisition = acquisition,
+                ).fold(
+                    onSuccess = { taskId ->
+                        autoOpenTaskId = taskId
+                    },
+                    onFailure = { error ->
+                        _events.tryEmit(
+                            OpdsCatalogEvent.ShowMessage(error.message ?: "Failed to download ${entry.title}"),
+                        )
+                    },
+                )
+            }
+            return
+        }
+
         if (_uiState.value.downloadingAcquisitionHref != null) return
 
         viewModelScope.launch {

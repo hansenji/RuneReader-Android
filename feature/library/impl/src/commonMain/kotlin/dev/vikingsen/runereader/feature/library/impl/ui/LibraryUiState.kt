@@ -2,6 +2,7 @@ package dev.vikingsen.runereader.feature.library.impl.ui
 
 import androidx.compose.runtime.Immutable
 import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.ContentSource
 import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.Library
@@ -9,6 +10,7 @@ import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.ReadStatusFilter
 import dev.vikingsen.runereader.core.model.SeriesSortField
 import dev.vikingsen.runereader.core.model.ServerProfile
+import dev.vikingsen.runereader.core.model.SourceDownloadItem
 
 enum class LibrarySegment {
     KAVITA,
@@ -32,6 +34,8 @@ data class LibraryUiState(
     val authState: AuthState = AuthState.Loading,
     val serverProfiles: List<ServerProfile> = emptyList(),
     val activeServerId: String? = null,
+    val sources: List<ContentSource> = emptyList(),
+    val activeOpdsCatalogId: String? = null,
     val selectedSegment: LibrarySegment = LibrarySegment.KAVITA,
     val libraries: List<Library> = emptyList(),
     val selectedLibraryId: Int? = null,
@@ -41,6 +45,7 @@ data class LibraryUiState(
     val readFilter: ReadStatusFilter = ReadStatusFilter.ALL,
     val localComics: List<LocalComic> = emptyList(),
     val downloadedSeries: List<DownloadedSeriesGroup> = emptyList(),
+    val activeOpdsDownloads: List<SourceDownloadItem> = emptyList(),
     val isOnline: Boolean = true,
     val isRefreshing: Boolean = false,
     val isImporting: Boolean = false,
@@ -48,6 +53,17 @@ data class LibraryUiState(
 ) {
     val activeServerName: String?
         get() = serverProfiles.firstOrNull { it.id == activeServerId }?.name
+
+    val activeSource: ContentSource?
+        get() = when (selectedSegment) {
+            LibrarySegment.KAVITA -> sources.filterIsInstance<ContentSource.Kavita>()
+                .firstOrNull { it.serverId == activeServerId }
+                ?: sources.filterIsInstance<ContentSource.Kavita>().firstOrNull()
+            LibrarySegment.OPDS -> sources.filterIsInstance<ContentSource.Opds>()
+                .firstOrNull { it.catalogId == activeOpdsCatalogId }
+                ?: sources.filterIsInstance<ContentSource.Opds>().firstOrNull()
+            LibrarySegment.LOCAL_DOWNLOADS -> ContentSource.Local
+        }
 
     val showConnectServerPrompt: Boolean
         get() = authState is AuthState.LocalOnly || authState is AuthState.Unauthenticated

@@ -30,7 +30,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.LockClock
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,6 +69,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.ContentSource
+import dev.vikingsen.runereader.core.model.ContentSourceIds
+import dev.vikingsen.runereader.core.model.ContinueReadingItem
 import dev.vikingsen.runereader.feature.home.impl.components.CollectionCard
 import dev.vikingsen.runereader.feature.home.impl.components.LocalComicCard
 import dev.vikingsen.runereader.feature.home.impl.components.ReadingListCard
@@ -107,7 +112,7 @@ internal fun HomeScreen(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
         onRefresh = viewModel::refresh,
-        onSelectServerFilter = viewModel::selectServerFilter,
+        onSelectSourceFilter = viewModel::selectSourceFilter,
         onOpenSeries = onOpenSeries,
         onQuickLaunchSeries = viewModel::quickLaunchSeries,
         onOpenLocalComic = onOpenLocalComic,
@@ -130,10 +135,10 @@ internal fun HomeScreenContent(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-    onSelectServerFilter: (String?) -> Unit = {},
+    onSelectSourceFilter: (String?) -> Unit = {},
     onQuickLaunchSeries: (serverId: String, seriesId: Int) -> Unit = { _, _ -> },
 ) {
-    var serverFilterMenuExpanded by remember { mutableStateOf(false) }
+    var sourceFilterMenuExpanded by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -149,14 +154,22 @@ internal fun HomeScreenContent(
                     )
                 },
                 actions = {
-                    if (uiState.isConnectedMode && uiState.serverProfiles.size > 1) {
-                        val activeFilterName = uiState.selectedServerFilterId?.let { id ->
-                            uiState.serverProfiles.firstOrNull { it.id == id }?.name
-                        } ?: "All Servers"
+                    if (uiState.sources.size > 1) {
+                        val activeSource = uiState.selectedSourceFilterId?.let { id ->
+                            uiState.sources.firstOrNull { it.id == id }
+                        }
+                        val activeFilterName = activeSource?.let {
+                            if (it is ContentSource.Local) "Local" else it.displayName
+                        } ?: "All Sources"
+                        val activeFilterIcon = when (activeSource) {
+                            is ContentSource.Opds -> Icons.Default.Public
+                            is ContentSource.Local -> Icons.Default.Folder
+                            else -> Icons.Default.Dns
+                        }
                         Box {
                             FilterChip(
-                                selected = uiState.selectedServerFilterId != null,
-                                onClick = { serverFilterMenuExpanded = true },
+                                selected = uiState.selectedSourceFilterId != null,
+                                onClick = { sourceFilterMenuExpanded = true },
                                 label = {
                                     Text(
                                         text = activeFilterName,
@@ -166,7 +179,7 @@ internal fun HomeScreenContent(
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Default.Dns,
+                                        imageVector = activeFilterIcon,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp),
                                     )
@@ -180,32 +193,50 @@ internal fun HomeScreenContent(
                                 },
                             )
                             DropdownMenu(
-                                expanded = serverFilterMenuExpanded,
-                                onDismissRequest = { serverFilterMenuExpanded = false },
+                                expanded = sourceFilterMenuExpanded,
+                                onDismissRequest = { sourceFilterMenuExpanded = false },
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("All Servers") },
-                                    trailingIcon = if (uiState.selectedServerFilterId == null) {
+                                    text = { Text("All Sources") },
+                                    trailingIcon = if (uiState.selectedSourceFilterId == null) {
                                         { Icon(Icons.Default.Check, contentDescription = null) }
                                     } else {
                                         null
                                     },
                                     onClick = {
-                                        serverFilterMenuExpanded = false
-                                        onSelectServerFilter(null)
+                                        sourceFilterMenuExpanded = false
+                                        onSelectSourceFilter(null)
                                     },
                                 )
-                                uiState.serverProfiles.forEach { profile ->
+                                uiState.sources.forEach { source ->
+                                    val icon = when (source) {
+                                        is ContentSource.Kavita -> Icons.Default.Dns
+                                        is ContentSource.Opds -> Icons.Default.Public
+                                        is ContentSource.Local -> Icons.Default.Folder
+                                    }
                                     DropdownMenuItem(
-                                        text = { Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        trailingIcon = if (uiState.selectedServerFilterId == profile.id) {
+                                        text = {
+                                            Text(
+                                                text = if (source is ContentSource.Local) "Local" else source.displayName,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        },
+                                        trailingIcon = if (uiState.selectedSourceFilterId == source.id) {
                                             { Icon(Icons.Default.Check, contentDescription = null) }
                                         } else {
                                             null
                                         },
                                         onClick = {
-                                            serverFilterMenuExpanded = false
-                                            onSelectServerFilter(profile.id)
+                                            sourceFilterMenuExpanded = false
+                                            onSelectSourceFilter(source.id)
                                         },
                                     )
                                 }
@@ -350,23 +381,40 @@ private fun ConnectedHomeContent(
                         }
                     }
 
-                    if (uiState.onDeck.isNotEmpty()) {
+                    if (uiState.continueReading.isNotEmpty()) {
                         item(key = "section_on_deck", contentType = "carousel_section") {
                             CarouselSection(titleRes = Res.string.home_section_on_deck) {
                                 items(
-                                    items = uiState.onDeck,
-                                    key = { "on_deck_${it.serverId}_${it.id}" },
-                                    contentType = { "series_card" },
-                                ) { series ->
-                                    val key = series.serverId to series.id
-                                    SeriesComicCard(
-                                        series = series,
-                                        isDownloaded = key in uiState.downloadedSeriesKeys,
-                                        onClick = { onOpenSeries(series.serverId, series.id) },
-                                        onQuickLaunch = { onQuickLaunchSeries(series.serverId, series.id) },
-                                        isQuickLaunching = uiState.quickLaunchingSeriesKey == key,
-                                        serverLabel = if (showServerBadges) serverNames[series.serverId] else null,
-                                    )
+                                    items = uiState.continueReading,
+                                    key = { "continue_${it.key}" },
+                                    contentType = {
+                                        when (it) {
+                                            is ContinueReadingItem.KavitaSeries -> "series_card"
+                                            is ContinueReadingItem.LocalBook -> "local_comic_card"
+                                        }
+                                    },
+                                ) { item ->
+                                    when (item) {
+                                        is ContinueReadingItem.KavitaSeries -> {
+                                            val series = item.series
+                                            val key = series.serverId to series.id
+                                            SeriesComicCard(
+                                                series = series,
+                                                isDownloaded = item.isDownloaded,
+                                                onClick = { onOpenSeries(series.serverId, series.id) },
+                                                onQuickLaunch = { onQuickLaunchSeries(series.serverId, series.id) },
+                                                isQuickLaunching = uiState.quickLaunchingSeriesKey == key,
+                                                serverLabel = item.sourceLabel,
+                                            )
+                                        }
+                                        is ContinueReadingItem.LocalBook -> {
+                                            LocalComicCard(
+                                                comic = item.comic,
+                                                sourceLabel = item.sourceLabel,
+                                                onClick = { onOpenLocalComic(item.comic.id) },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -475,6 +523,8 @@ private fun ConnectedHomeContent(
                     }
 
                     if (uiState.localComics.isNotEmpty()) {
+                        val sourceNames = uiState.sourceNamesById
+                        val showSourceBadges = uiState.showSourceBadges
                         item(key = "section_local_comics", contentType = "carousel_section") {
                             CarouselSection(titleRes = Res.string.home_section_local_comics) {
                                 items(
@@ -482,8 +532,17 @@ private fun ConnectedHomeContent(
                                     key = { it.id },
                                     contentType = { "local_comic_card" },
                                 ) { comic ->
+                                    val badge = if (showSourceBadges) {
+                                        val srcId = comic.sourceOpdsCatalogId
+                                            ?.let(ContentSourceIds::opds)
+                                            ?: ContentSourceIds.LOCAL
+                                        sourceNames[srcId] ?: "Local"
+                                    } else {
+                                        null
+                                    }
                                     LocalComicCard(
                                         comic = comic,
+                                        sourceLabel = badge,
                                         onClick = { onOpenLocalComic(comic.id) },
                                     )
                                 }

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.DoublePageMode
+import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.OpdsServerType
@@ -12,17 +13,22 @@ import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ServerProfile
+import dev.vikingsen.runereader.core.model.SourceDownloadItem
+import dev.vikingsen.runereader.core.model.SourceDownloadKind
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.OpdsRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
+import dev.vikingsen.runereader.domain.repository.SourceRepository
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -34,6 +40,7 @@ class SettingsViewModel(
     private val offlineRepository: OfflineRepository,
     private val readerRepository: ReaderRepository,
     private val opdsRepository: OpdsRepository? = null,
+    private val sourceRepository: SourceRepository? = null,
 ) : ViewModel() {
 
     private data class LocalUiState(
@@ -53,6 +60,17 @@ class SettingsViewModel(
 
     private val _navigationEvents = Channel<SettingsNavigationEvent>(Channel.BUFFERED)
     val navigationEvents: Flow<SettingsNavigationEvent> = _navigationEvents.receiveAsFlow()
+
+    private val activeOpdsDownloadsFlow: Flow<List<SourceDownloadItem>> = sourceRepository?.observeDownloads()
+        ?.map { downloads ->
+            downloads.filter { item ->
+                item.kind == SourceDownloadKind.OPDS_ACQUISITION &&
+                    (item.status == DownloadStatus.QUEUED ||
+                        item.status == DownloadStatus.DOWNLOADING ||
+                        item.status == DownloadStatus.FAILED)
+            }
+        }
+        ?: flowOf(emptyList())
 
     val uiState: StateFlow<SettingsUiState> = combine(
         authRepository.authState,
@@ -77,6 +95,8 @@ class SettingsViewModel(
             removeTargetOpdsCatalog = local.removeTargetOpdsCatalog,
             statusMessage = local.statusMessage,
         )
+    }.combine(activeOpdsDownloadsFlow) { state, opdsDownloads ->
+        state.copy(activeOpdsDownloads = opdsDownloads)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -365,6 +385,19 @@ class SettingsViewModel(
 
     fun onRequestRemoveOpdsCatalog(catalog: OpdsCatalogProfile) {
         localUiState.update { it.copy(removeTargetOpdsCatalog = catalog) }
+    }
+
+    fun onCancelOpdsDownload(taskId: String) {
+        viewModelScope.launch {
+            sourceRepository?.cancelOpdsDownload(taskId)
+            localUiState.update { it.copy(statusMessage = SettingsStatusMessage.DownloadCancelled) }
+        }
+    }
+
+    fun onDismissOpdsDownload(taskId: String) {
+        viewModelScope.launch {
+            sourceRepository?.dismissOpdsDownload(taskId)
+        }
     }
 
     fun onDismissRemoveOpdsCatalogDialog() {

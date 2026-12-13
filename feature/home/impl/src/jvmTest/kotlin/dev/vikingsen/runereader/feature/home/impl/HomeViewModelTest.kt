@@ -3,8 +3,12 @@ package dev.vikingsen.runereader.feature.home.impl
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.Collection
 import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.ContentSource
+import dev.vikingsen.runereader.core.model.ContentSourceIds
+import dev.vikingsen.runereader.core.model.ContinueReadingItem
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.LocalComic
+import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.Series
@@ -16,6 +20,7 @@ import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.LocalComicRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
+import dev.vikingsen.runereader.domain.repository.SourceRepository
 import dev.vikingsen.runereader.feature.home.impl.di.featureHomeModule
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -475,6 +480,81 @@ class HomeViewModelTest {
         assertEquals(listOf(HomeEvent.QuickLaunchFailed), events)
         assertEquals(null, viewModel.uiState.value.quickLaunchingSeriesKey)
         eventJob.cancel()
+    }
+
+    @Test
+    fun `unified Continue Reading combines Kavita On Deck and in-progress OPDS and Local books`() = runTest(testDispatcher) {
+        val opdsCatalog = OpdsCatalogProfile(
+            id = "cat-1",
+            name = "Calibre-Web",
+            catalogUrl = "https://books.example.com/opds",
+        )
+        val sourcesFlow = MutableStateFlow<List<ContentSource>>(
+            listOf(
+                ContentSource.Kavita(defaultProfile),
+                ContentSource.Opds(opdsCatalog),
+                ContentSource.Local,
+            ),
+        )
+        val sourceRepository = mockk<SourceRepository>(relaxed = true) {
+            every { observeSources() } returns sourcesFlow
+        }
+
+        val onDeckSeries = listOf(sampleSeries(id = 1, name = "Saga"))
+        val inProgressOpdsBook = sampleLocalComic(id = 10L, title = "Dune").copy(
+            sourceOpdsCatalogId = "cat-1",
+            currentPage = 5,
+            pageCount = 20,
+            lastOpenedAtEpochMs = 2_000L,
+        )
+        val unreadLocalBook = sampleLocalComic(id = 11L, title = "Unread").copy(
+            currentPage = 0,
+            pageCount = 20,
+        )
+        val finishedLocalBook = sampleLocalComic(id = 12L, title = "Finished").copy(
+            currentPage = 19,
+            pageCount = 20,
+        )
+
+        onDeckFlow.value = onDeckSeries
+        localComicsFlow.value = listOf(inProgressOpdsBook, unreadLocalBook, finishedLocalBook)
+        authStateFlow.value = singleServerAuth()
+
+        val viewModel = HomeViewModel(
+            authRepository = authRepository,
+            libraryRepository = libraryRepository,
+            localComicRepository = localComicRepository,
+            offlineRepository = offlineRepository,
+            networkMonitor = networkMonitor,
+            sourceRepository = sourceRepository,
+        )
+        startCollecting(viewModel)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(2, state.continueReading.size)
+        val first = state.continueReading[0] as ContinueReadingItem.KavitaSeries
+        val second = state.continueReading[1] as ContinueReadingItem.LocalBook
+        assertEquals("Saga", first.title)
+        assertEquals("Home Kavita", first.sourceLabel)
+        assertEquals("Dune", second.title)
+        assertEquals("Calibre-Web", second.sourceLabel)
+
+        // Filter to OPDS catalog: hides Kavita shelves and shows only books from cat-1
+        viewModel.selectSourceFilter(ContentSourceIds.opds("cat-1"))
+        advanceUntilIdle()
+        val opdsFiltered = viewModel.uiState.value
+        assertEquals(ContentSourceIds.opds("cat-1"), opdsFiltered.selectedSourceFilterId)
+        assertTrue(opdsFiltered.onDeck.isEmpty())
+        assertEquals(listOf(inProgressOpdsBook), opdsFiltered.localComics)
+        assertEquals(1, opdsFiltered.continueReading.size)
+
+        // Filter to Local: hides Kavita and OPDS books
+        viewModel.selectSourceFilter(ContentSourceIds.LOCAL)
+        advanceUntilIdle()
+        val localFiltered = viewModel.uiState.value
+        assertEquals(listOf(unreadLocalBook, finishedLocalBook), localFiltered.localComics)
+        assertTrue(localFiltered.continueReading.isEmpty())
     }
 
     private fun createViewModel(): HomeViewModel = HomeViewModel(

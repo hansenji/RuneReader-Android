@@ -104,6 +104,7 @@ fun OpdsCatalogSection(
         kosyncEnabled: Boolean,
     ) -> Unit,
     modifier: Modifier = Modifier,
+    showCatalogSwitcher: Boolean = true,
 ) {
     val activeCatalog = uiState.activeCatalog
 
@@ -113,14 +114,16 @@ fun OpdsCatalogSection(
                 onAddCatalog = { onOpenAddCatalogDialog(null) },
             )
         } else {
-            OpdsCatalogHeaderBar(
-                catalogs = uiState.catalogs,
-                activeCatalog = activeCatalog,
-                isLoading = uiState.isLoadingFeed,
-                onSelectCatalog = onSelectCatalog,
-                onAddCatalog = { onOpenAddCatalogDialog(null) },
-                onRefresh = onRefresh,
-            )
+            if (showCatalogSwitcher) {
+                OpdsCatalogHeaderBar(
+                    catalogs = uiState.catalogs,
+                    activeCatalog = activeCatalog,
+                    isLoading = uiState.isLoadingFeed,
+                    onSelectCatalog = onSelectCatalog,
+                    onAddCatalog = { onOpenAddCatalogDialog(null) },
+                    onRefresh = onRefresh,
+                )
+            }
 
             if (uiState.canNavigateBack) {
                 OpdsBreadcrumbBar(
