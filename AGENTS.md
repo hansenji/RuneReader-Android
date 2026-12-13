@@ -69,6 +69,41 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - Copy `local.properties` into the worktree if needed so Gradle can resolve the Android SDK and local test config.
 - Keep commits scoped to the worktree's branch, and remove the worktree (`git worktree remove <path>`) once merged or no longer needed.
 
+## 6. Prefer the Android CLI (`android`)
+
+**Use the `android` CLI wherever it covers the task.**
+
+- **Build, install, and launch:** `android build`, `android install`, `android run` (uses fast incremental delta installs).
+- **Emulator management:** `android emulator list`, `android emulator start <avd>`, `android emulator stop <avd>`.
+- **UI inspection and interaction:** `android layout`, `android screen capture`, `android screen resolve`, `android input` (`tap`, `text`, `swipe`, `scroll`, `key`).
+- **Previews, docs, and SDK:** `android preview`, `android docs search`/`fetch`, `android analyze`, `android sdk`.
+- Fall back to `./gradlew` or `adb` only for tasks the `android` CLI does not cover (e.g., `./gradlew test`, `./gradlew connectedAndroidTest`, `adb devices`, `adb logcat`).
+
+## 7. Verify on an Emulator Before Declaring Done
+
+**Do not declare an Android feature, bug fix, or UI/behavior change done until it is verified on an available emulator.**
+
+Docs-only or non-Android changes (e.g., `desktopApp`-only) are exempt.
+
+### Emulator Locking (Multi-Agent Coordination)
+
+Because multiple agents may work in parallel across git worktrees on the same host, always coordinate emulator access with `scripts/emulator-lock.sh` (atomic lockfiles in `/tmp/android-emulator-locks`, defaulting to the current worktree path as owner with a 15-minute stale-lock expiry):
+
+1. Check running emulators (`adb devices`) and lock status (`scripts/emulator-lock.sh status`).
+2. If a running emulator is free, acquire it before deploying or interacting:
+   `scripts/emulator-lock.sh acquire <serial>`
+3. If all running emulators are locked by another agent, **do not boot another emulator** (to save host RAM/CPU). Wait briefly and retry with `--wait` (e.g., `scripts/emulator-lock.sh acquire <serial> --wait 60`). If it remains busy, stop and report blocked to the user.
+4. If no emulator is running, start one with `android emulator list` and `android emulator start <avd>`, then acquire its lock once it appears in `adb devices`.
+5. Always release the lock when done (including on failure):
+   `scripts/emulator-lock.sh release <serial>`
+
+### Emulator Verification Checklist
+
+- Target the locked emulator explicitly (`--device=<serial>` for `android` commands, `-s <serial>` for `adb`).
+- Deploy and launch the app with `android run --device=<serial>`.
+- Exercise the changed flow with `android input` and verify expected UI/state using `android layout` and/or `android screen capture` (inspect captured PNGs visually).
+- Check `adb -s <serial> logcat -d` for crashes or unexpected errors, and run relevant instrumented tests (`./gradlew connectedAndroidTest`) when applicable.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
