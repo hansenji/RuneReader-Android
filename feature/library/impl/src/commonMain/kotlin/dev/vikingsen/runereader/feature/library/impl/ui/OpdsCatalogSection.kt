@@ -870,8 +870,8 @@ fun OpdsAddCatalogDialog(
                     OpdsServerType.entries.forEach { option ->
                         val label = when (option) {
                             OpdsServerType.GENERIC -> "Generic OPDS"
-                            OpdsServerType.CALIBRE_WEB_AUTOMATED -> "Calibre-Web-Automated"
-                            OpdsServerType.KAVITA -> "Kavita"
+                            OpdsServerType.CALIBRE_WEB_AUTOMATED -> "Calibre-Web"
+                            OpdsServerType.KAVITA -> "Kavita OPDS"
                         }
                         FilterChip(
                             selected = serverType == option,

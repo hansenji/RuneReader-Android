@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -37,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +49,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -66,6 +70,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.vikingsen.runereader.core.model.ServerType
 
 @Composable
 fun LoginRouteScreen(
@@ -87,6 +92,8 @@ fun LoginRouteScreen(
 
     LoginScreen(
         uiState = uiState,
+        onServerTypeSelected = viewModel::onServerTypeSelected,
+        onKosyncEnabledChanged = viewModel::onKosyncEnabledChanged,
         onServerNameChanged = viewModel::onServerNameChanged,
         onServerUrlChanged = viewModel::onServerUrlChanged,
         onUsernameChanged = viewModel::onUsernameChanged,
@@ -98,10 +105,12 @@ fun LoginRouteScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun LoginScreen(
     uiState: LoginUiState,
+    onServerTypeSelected: (ServerType) -> Unit = {},
+    onKosyncEnabledChanged: (Boolean) -> Unit = {},
     onServerNameChanged: (String) -> Unit = {},
     onServerUrlChanged: (String) -> Unit,
     onUsernameChanged: (String) -> Unit,
@@ -156,7 +165,11 @@ fun LoginScreen(
                     .widthIn(max = 460.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                LoginHeader(isReauth = uiState.isReauth, isAddingServer = uiState.isAddingServer)
+                LoginHeader(
+                    isReauth = uiState.isReauth,
+                    isAddingServer = uiState.isAddingServer,
+                    serverType = uiState.serverType,
+                )
 
                 Spacer(modifier = Modifier.height(28.dp))
 
@@ -172,6 +185,33 @@ fun LoginScreen(
                             .padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
+                        if (!uiState.isReauth) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Server Type",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    ServerType.entries.forEach { option ->
+                                        val label = when (option) {
+                                            ServerType.KAVITA -> "Kavita"
+                                            ServerType.CALIBRE_WEB -> "Calibre-Web"
+                                            ServerType.GENERIC_OPDS -> "Generic OPDS"
+                                        }
+                                        FilterChip(
+                                            selected = uiState.serverType == option,
+                                            onClick = { onServerTypeSelected(option) },
+                                            enabled = !uiState.isLoading,
+                                            label = { Text(label) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         val fieldColors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = MaterialTheme.colorScheme.primary,
                             unfocusedBorderColor = MaterialTheme.colorScheme.outline,
@@ -220,10 +260,22 @@ fun LoginScreen(
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !uiState.isLoading,
                             singleLine = true,
-                            label = { Text(text = stringResource(Res.string.login_server_url_label)) },
+                            label = {
+                                Text(
+                                    text = if (uiState.serverType == ServerType.KAVITA) {
+                                        stringResource(Res.string.login_server_url_label)
+                                    } else {
+                                        "Catalog URL"
+                                    },
+                                )
+                            },
                             placeholder = {
                                 Text(
-                                    text = stringResource(Res.string.login_server_url_placeholder),
+                                    text = when (uiState.serverType) {
+                                        ServerType.KAVITA -> stringResource(Res.string.login_server_url_placeholder)
+                                        ServerType.CALIBRE_WEB -> "https://cwa.example.com/opds"
+                                        ServerType.GENERIC_OPDS -> "https://example.com/opds"
+                                    },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                 )
                             },
@@ -267,7 +319,15 @@ fun LoginScreen(
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !uiState.isLoading,
                             singleLine = true,
-                            label = { Text(text = stringResource(Res.string.login_username_label)) },
+                            label = {
+                                Text(
+                                    text = if (uiState.serverType == ServerType.KAVITA) {
+                                        stringResource(Res.string.login_username_label)
+                                    } else {
+                                        "Username (optional)"
+                                    },
+                                )
+                            },
                             placeholder = {
                                 Text(
                                     text = stringResource(Res.string.login_username_placeholder),
@@ -308,7 +368,15 @@ fun LoginScreen(
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !uiState.isLoading,
                             singleLine = true,
-                            label = { Text(text = stringResource(Res.string.login_password_label)) },
+                            label = {
+                                Text(
+                                    text = if (uiState.serverType == ServerType.KAVITA) {
+                                        stringResource(Res.string.login_password_label)
+                                    } else {
+                                        "Password (optional)"
+                                    },
+                                )
+                            },
                             placeholder = {
                                 Text(
                                     text = stringResource(Res.string.login_password_placeholder),
@@ -373,8 +441,46 @@ fun LoginScreen(
                             colors = fieldColors,
                         )
 
-                        AnimatedVisibility(visible = uiState.generalErrorRes != null) {
-                            uiState.generalErrorRes?.let { errorRes ->
+                        if (uiState.serverType == ServerType.KAVITA || uiState.serverType == ServerType.CALIBRE_WEB) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 12.dp),
+                                ) {
+                                    Text(
+                                        text = "Enable KOSync progress sync",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = when (uiState.serverType) {
+                                            ServerType.KAVITA ->
+                                                "Sync reading progress with KOReader / KOSync via /api/koreader."
+                                            ServerType.CALIBRE_WEB ->
+                                                "Sync reading progress with /kosync using your Calibre-Web credentials."
+                                            ServerType.GENERIC_OPDS -> ""
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Switch(
+                                    checked = uiState.kosyncEnabled,
+                                    onCheckedChange = onKosyncEnabledChanged,
+                                    enabled = !uiState.isLoading,
+                                )
+                            }
+                        }
+
+                        val resolvedErrorText = uiState.generalErrorMessage
+                            ?: uiState.generalErrorRes?.let { stringResource(it) }
+                        AnimatedVisibility(visible = resolvedErrorText != null) {
+                            resolvedErrorText?.let { errorText ->
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(12.dp),
@@ -398,7 +504,7 @@ fun LoginScreen(
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Text(
-                                            text = stringResource(errorRes),
+                                            text = errorText,
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.error,
                                         )
@@ -437,13 +543,12 @@ fun LoginScreen(
                                 )
                             } else {
                                 Text(
-                                    text = stringResource(
-                                        if (uiState.isReauth) {
-                                            Res.string.login_reconnect_button
-                                        } else {
-                                            Res.string.login_connect_button
-                                        },
-                                    ),
+                                    text = when {
+                                        uiState.isReauth -> stringResource(Res.string.login_reconnect_button)
+                                        uiState.serverType == ServerType.KAVITA -> stringResource(Res.string.login_connect_button)
+                                        uiState.serverType == ServerType.CALIBRE_WEB -> "Connect to Calibre-Web"
+                                        else -> "Add OPDS Catalog"
+                                    },
                                     style = MaterialTheme.typography.bodyLarge,
                                 )
                             }
@@ -543,6 +648,7 @@ fun LoginScreen(
 private fun LoginHeader(
     isReauth: Boolean,
     isAddingServer: Boolean = false,
+    serverType: ServerType = ServerType.KAVITA,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -573,8 +679,10 @@ private fun LoginHeader(
         Text(
             text = when {
                 isReauth -> stringResource(Res.string.login_reauth_title)
-                isAddingServer -> "Add Kavita Server"
-                else -> stringResource(Res.string.login_title)
+                isAddingServer -> "Add Server"
+                serverType == ServerType.KAVITA -> stringResource(Res.string.login_title)
+                serverType == ServerType.CALIBRE_WEB -> "Connect to Calibre-Web"
+                else -> "Add OPDS Catalog"
             },
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground,
@@ -582,9 +690,14 @@ private fun LoginHeader(
         )
 
         Text(
-            text = stringResource(
-                if (isReauth) Res.string.login_reauth_subtitle else Res.string.login_subtitle,
-            ),
+            text = when {
+                isReauth -> stringResource(Res.string.login_reauth_subtitle)
+                serverType == ServerType.KAVITA -> stringResource(Res.string.login_subtitle)
+                serverType == ServerType.CALIBRE_WEB ->
+                    "Browse your Calibre-Web OPDS catalog and sync reading progress via KOSync."
+                else ->
+                    "Connect to any OPDS 1.2 or 2.0 catalog to browse and download books."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

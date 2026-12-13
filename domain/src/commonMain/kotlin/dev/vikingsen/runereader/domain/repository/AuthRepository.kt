@@ -13,11 +13,20 @@ interface AuthRepository {
         username: String,
         password: String,
         displayName: String? = null,
+        kosyncEnabled: Boolean = true,
     ): Result<Unit>
 
     suspend fun switchActiveServer(serverId: String)
 
     suspend fun renameServerProfile(serverId: String, newName: String)
+
+    suspend fun updateServerProfile(
+        serverId: String,
+        name: String,
+        kosyncEnabled: Boolean,
+    ) {
+        renameServerProfile(serverId, name)
+    }
 
     suspend fun removeServerProfile(serverId: String)
 

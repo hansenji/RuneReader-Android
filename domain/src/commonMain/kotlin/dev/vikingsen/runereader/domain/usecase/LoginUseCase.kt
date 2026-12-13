@@ -11,6 +11,7 @@ class LoginUseCase(
         username: String,
         password: String,
         displayName: String? = null,
+        kosyncEnabled: Boolean = true,
     ): Result<Unit> {
         val normalizedUrl = normalizeServerUrlUseCase(serverUrl).getOrElse {
             return Result.failure(it)
@@ -27,6 +28,7 @@ class LoginUseCase(
             username = trimmedUsername,
             password = password,
             displayName = displayName?.trim()?.takeIf { it.isNotEmpty() },
+            kosyncEnabled = kosyncEnabled,
         )
     }
 }

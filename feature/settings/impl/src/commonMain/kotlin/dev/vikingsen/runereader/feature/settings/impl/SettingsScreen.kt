@@ -88,9 +88,6 @@ import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.FitMode
-import dev.vikingsen.runereader.core.model.KosyncConfig
-import dev.vikingsen.runereader.core.model.KosyncDocumentMatchMode
-import dev.vikingsen.runereader.core.model.KosyncServerType
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
@@ -129,6 +126,7 @@ fun SettingsRouteScreen(
         onRequestRenameServer = viewModel::onRequestRenameServer,
         onDismissRenameDialog = viewModel::onDismissRenameDialog,
         onConfirmRenameServer = viewModel::onConfirmRenameServer,
+        onConfirmEditKavitaServer = viewModel::onConfirmEditKavitaServer,
         onConnectServerClick = viewModel::onConnectServerClick,
         onRequestDisconnect = viewModel::onRequestDisconnect,
         onDismissDisconnectDialog = viewModel::onDismissDisconnectDialog,
@@ -155,13 +153,6 @@ fun SettingsRouteScreen(
         onRequestRemoveOpdsCatalog = viewModel::onRequestRemoveOpdsCatalog,
         onDismissRemoveOpdsCatalogDialog = viewModel::onDismissRemoveOpdsCatalogDialog,
         onConfirmRemoveOpdsCatalog = viewModel::onConfirmRemoveOpdsCatalog,
-        onToggleKosyncEnabled = viewModel::onToggleKosyncEnabled,
-        onOpenKosyncDialog = viewModel::onOpenKosyncDialog,
-        onDismissKosyncDialog = viewModel::onDismissKosyncDialog,
-        onTestKosyncConnection = viewModel::onTestKosyncConnection,
-        onRegisterKosyncAccount = viewModel::onRegisterKosyncAccount,
-        onSaveKosyncConfig = viewModel::onSaveKosyncConfig,
-        onClearKosyncConfig = viewModel::onClearKosyncConfig,
         modifier = modifier,
     )
 }
@@ -198,6 +189,9 @@ fun SettingsScreen(
     onRequestRenameServer: (ServerProfile) -> Unit = {},
     onDismissRenameDialog: () -> Unit = {},
     onConfirmRenameServer: (serverId: String, newName: String) -> Unit = { _, _ -> },
+    onConfirmEditKavitaServer: (serverId: String, newName: String, kosyncEnabled: Boolean) -> Unit = { id, name, _ ->
+        onConfirmRenameServer(id, name)
+    },
     onOpenAddOpdsCatalog: (OpdsCatalogProfile?) -> Unit = {},
     onDismissOpdsCatalogDialog: () -> Unit = {},
     onSaveOpdsCatalog: (
@@ -207,38 +201,11 @@ fun SettingsScreen(
         password: String,
         serverType: OpdsServerType,
         kosyncEnabled: Boolean,
-    ) -> Unit = { _, _, _, _, _, _ -> },
+        kosyncUrlOverride: String?,
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
     onRequestRemoveOpdsCatalog: (OpdsCatalogProfile) -> Unit = {},
     onDismissRemoveOpdsCatalogDialog: () -> Unit = {},
     onConfirmRemoveOpdsCatalog: () -> Unit = {},
-    onToggleKosyncEnabled: (Boolean) -> Unit = {},
-    onOpenKosyncDialog: () -> Unit = {},
-    onDismissKosyncDialog: () -> Unit = {},
-    onTestKosyncConnection: (
-        serverType: KosyncServerType,
-        serverUrl: String,
-        username: String,
-        password: String,
-        deviceName: String,
-        matchMode: KosyncDocumentMatchMode,
-    ) -> Unit = { _, _, _, _, _, _ -> },
-    onRegisterKosyncAccount: (
-        serverType: KosyncServerType,
-        serverUrl: String,
-        username: String,
-        password: String,
-        deviceName: String,
-        matchMode: KosyncDocumentMatchMode,
-    ) -> Unit = { _, _, _, _, _, _ -> },
-    onSaveKosyncConfig: (
-        serverType: KosyncServerType,
-        serverUrl: String,
-        username: String,
-        password: String,
-        deviceName: String,
-        matchMode: KosyncDocumentMatchMode,
-    ) -> Unit = { _, _, _, _, _, _ -> },
-    onClearKosyncConfig: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val statusMessageText = uiState.statusMessage?.let { statusMessageText(it) }
@@ -251,21 +218,30 @@ fun SettingsScreen(
 
     uiState.renameTargetProfile?.let { profile ->
         var draftName by remember(profile.id) { mutableStateOf(profile.name) }
+        var draftKosyncEnabled by remember(profile.id) { mutableStateOf(profile.kosyncEnabled) }
         AlertDialog(
             onDismissRequest = onDismissRenameDialog,
-            title = { Text(text = "Rename Server") },
+            title = { Text(text = "Edit Server") },
             text = {
-                OutlinedTextField(
-                    value = draftName,
-                    onValueChange = { draftName = it },
-                    singleLine = true,
-                    label = { Text("Server Name") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = draftName,
+                        onValueChange = { draftName = it },
+                        singleLine = true,
+                        label = { Text("Server Name") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    SwitchSettingRow(
+                        title = "Enable KOSync progress sync",
+                        subtitle = "Sync reading progress with KOReader / KOSync via /api/koreader.",
+                        checked = draftKosyncEnabled,
+                        onCheckedChange = { draftKosyncEnabled = it },
+                    )
+                }
             },
             confirmButton = {
                 Button(
-                    onClick = { onConfirmRenameServer(profile.id, draftName) },
+                    onClick = { onConfirmEditKavitaServer(profile.id, draftName, draftKosyncEnabled) },
                     enabled = draftName.trim().isNotEmpty(),
                 ) {
                     Text("Save")
@@ -286,21 +262,6 @@ fun SettingsScreen(
             errorMessage = uiState.opdsCatalogDialogError,
             onDismiss = onDismissOpdsCatalogDialog,
             onSave = onSaveOpdsCatalog,
-        )
-    }
-
-    if (uiState.showKosyncDialog) {
-        SettingsKosyncDialog(
-            initialConfig = uiState.preferences.kosyncConfig,
-            hasStoredPassword = uiState.kosyncHasStoredPassword,
-            isTesting = uiState.isTestingKosync,
-            isSaving = uiState.isSavingKosync,
-            errorMessage = uiState.kosyncDialogError,
-            infoMessage = uiState.kosyncDialogInfo,
-            onDismiss = onDismissKosyncDialog,
-            onTest = onTestKosyncConnection,
-            onRegister = onRegisterKosyncAccount,
-            onSave = onSaveKosyncConfig,
         )
     }
 
@@ -413,6 +374,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     AccountServerCard(
                         authState = uiState.authState,
+                        opdsCatalogs = uiState.preferences.opdsCatalogs,
                         isSyncing = uiState.isSyncing,
                         onSyncProgressNow = onSyncProgressNow,
                         onReauthenticateClick = onReauthenticateClick,
@@ -421,28 +383,8 @@ fun SettingsScreen(
                         onRequestRenameServer = onRequestRenameServer,
                         onConnectServerClick = onConnectServerClick,
                         onRequestDisconnect = onRequestDisconnect,
-                    )
-                }
-
-                item(key = "section_opds") {
-                    SectionHeader(title = "OPDS Catalogs")
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OpdsCatalogsCard(
-                        catalogs = uiState.preferences.opdsCatalogs,
-                        onAddCatalog = { onOpenAddOpdsCatalog(null) },
-                        onEditCatalog = { onOpenAddOpdsCatalog(it) },
-                        onRemoveCatalog = onRequestRemoveOpdsCatalog,
-                    )
-                }
-
-                item(key = "section_kosync") {
-                    SectionHeader(title = stringResource(Res.string.settings_section_kosync))
-                    Spacer(modifier = Modifier.height(8.dp))
-                    KosyncCard(
-                        config = uiState.preferences.kosyncConfig,
-                        onToggleEnabled = onToggleKosyncEnabled,
-                        onConfigureClick = onOpenKosyncDialog,
-                        onClearClick = onClearKosyncConfig,
+                        onEditOpdsCatalog = { onOpenAddOpdsCatalog(it) },
+                        onRemoveOpdsCatalog = onRequestRemoveOpdsCatalog,
                     )
                 }
 
@@ -576,6 +518,7 @@ private fun SettingsCard(
 @Composable
 private fun AccountServerCard(
     authState: AuthState,
+    opdsCatalogs: List<OpdsCatalogProfile>,
     isSyncing: Boolean,
     onSyncProgressNow: () -> Unit,
     onReauthenticateClick: (serverId: String?) -> Unit,
@@ -584,6 +527,8 @@ private fun AccountServerCard(
     onRequestRenameServer: (ServerProfile) -> Unit,
     onConnectServerClick: () -> Unit,
     onRequestDisconnect: (serverId: String?) -> Unit,
+    onEditOpdsCatalog: (OpdsCatalogProfile) -> Unit,
+    onRemoveOpdsCatalog: (OpdsCatalogProfile) -> Unit,
 ) {
     SettingsCard {
         Column(
@@ -592,32 +537,30 @@ private fun AccountServerCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            when (authState) {
-                AuthState.Loading -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        Text(
-                            text = stringResource(Res.string.settings_account_loading),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            if (authState is AuthState.Loading) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Text(
+                        text = stringResource(Res.string.settings_account_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
+                return@Column
+            }
 
-                is AuthState.Authenticated -> {
-                    authState.profiles.forEachIndexed { index, profile ->
-                        if (index > 0) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                        }
-                        val isExpired = authState.isExpired(profile.id)
-                        val isActive = authState.activeServerId == profile.id
+            val kavitaProfiles = (authState as? AuthState.Authenticated)?.profiles.orEmpty()
+            val hasAnyServer = kavitaProfiles.isNotEmpty() || opdsCatalogs.isNotEmpty()
 
+            if (!hasAnyServer) {
+                when (authState) {
+                    AuthState.LocalOnly -> {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -626,227 +569,307 @@ private fun AccountServerCard(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f),
                             ) {
                                 Icon(
-                                    imageVector = if (isExpired) {
-                                        Icons.Outlined.WarningAmber
-                                    } else {
-                                        Icons.Outlined.CloudDone
-                                    },
-                                    contentDescription = stringResource(
-                                        if (isExpired) {
-                                            Res.string.settings_cd_warning_icon
-                                        } else {
-                                            Res.string.settings_cd_account_icon
-                                        },
-                                    ),
-                                    tint = if (isExpired) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    },
+                                    imageVector = Icons.Outlined.FolderOpen,
+                                    contentDescription = stringResource(Res.string.settings_cd_account_icon),
+                                    tint = MaterialTheme.colorScheme.secondary,
                                 )
-                                Column {
-                                    Text(
-                                        text = profile.name,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${profile.username} · ${profile.serverUrl}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            StatusBadge(
-                                text = when {
-                                    isExpired -> stringResource(Res.string.settings_account_session_expired)
-                                    authState.profiles.size > 1 && isActive -> "Active"
-                                    else -> stringResource(Res.string.settings_account_connected)
-                                },
-                                containerColor = if (isExpired) {
-                                    MaterialTheme.colorScheme.error.copy(alpha = 0.18f)
-                                } else {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                                },
-                                contentColor = if (isExpired) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                            )
-                        }
-
-                        if (isExpired) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
-                            ) {
                                 Text(
-                                    text = stringResource(Res.string.settings_account_session_expired_warning),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.padding(12.dp),
+                                    text = stringResource(Res.string.settings_account_local_only),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
-                        }
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            if (isExpired) {
-                                Button(onClick = { onReauthenticateClick(profile.id) }) {
-                                    Text(text = stringResource(Res.string.settings_action_reauthenticate))
-                                }
-                            } else {
-                                if (authState.profiles.size > 1 && !isActive) {
-                                    OutlinedButton(onClick = { onSelectActiveServer(profile.id) }) {
-                                        Text(text = "Set Active")
-                                    }
-                                }
-                                OutlinedButton(onClick = { onReauthenticateClick(profile.id) }) {
-                                    Text(text = stringResource(Res.string.settings_action_reauthenticate))
-                                }
-                            }
-
-                            OutlinedButton(onClick = { onRequestRenameServer(profile) }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Edit,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(text = "Rename")
-                            }
-
-                            OutlinedButton(
-                                onClick = { onRequestDisconnect(profile.id) },
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error,
-                                ),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-                            ) {
-                                Text(text = stringResource(Res.string.settings_action_disconnect))
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Button(
-                            onClick = onSyncProgressNow,
-                            enabled = !isSyncing,
-                        ) {
-                            if (isSyncing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(text = stringResource(Res.string.settings_action_syncing))
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(text = stringResource(Res.string.settings_action_sync_progress))
-                            }
-                        }
-
-                        OutlinedButton(onClick = onAddServerClick) {
-                            Icon(
-                                imageVector = Icons.Outlined.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                            StatusBadge(
+                                text = stringResource(Res.string.settings_account_local_only),
+                                containerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
+                                contentColor = MaterialTheme.colorScheme.secondary,
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = "Add Server")
+                        }
+                        Text(
+                            text = stringResource(Res.string.settings_account_local_only_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(onClick = onConnectServerClick) {
+                            Text(text = stringResource(Res.string.settings_action_connect_server))
                         }
                     }
-                }
 
-                AuthState.LocalOnly -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    else -> {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.FolderOpen,
+                                imageVector = Icons.Outlined.CloudOff,
                                 contentDescription = stringResource(Res.string.settings_cd_account_icon),
-                                tint = MaterialTheme.colorScheme.secondary,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = stringResource(Res.string.settings_account_local_only),
+                                text = stringResource(Res.string.settings_account_unauthenticated),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                        StatusBadge(
-                            text = stringResource(Res.string.settings_account_local_only),
-                            containerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f),
-                            contentColor = MaterialTheme.colorScheme.secondary,
+                        Text(
+                            text = stringResource(Res.string.settings_account_unauthenticated_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    }
-                    Text(
-                        text = stringResource(Res.string.settings_account_local_only_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(onClick = onConnectServerClick) {
-                        Text(text = stringResource(Res.string.settings_action_connect_server))
+                        Button(onClick = onConnectServerClick) {
+                            Text(text = stringResource(Res.string.settings_action_connect_server))
+                        }
                     }
                 }
+                return@Column
+            }
 
-                AuthState.Unauthenticated -> {
+            val authenticatedState = authState as? AuthState.Authenticated
+            kavitaProfiles.forEachIndexed { index, profile ->
+                if (index > 0) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                }
+                val isExpired = authenticatedState?.isExpired(profile.id) == true
+                val isActive = authenticatedState?.activeServerId == profile.id
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.CloudOff,
-                            contentDescription = stringResource(Res.string.settings_cd_account_icon),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            imageVector = if (isExpired) {
+                                Icons.Outlined.WarningAmber
+                            } else {
+                                Icons.Outlined.CloudDone
+                            },
+                            contentDescription = stringResource(
+                                if (isExpired) {
+                                    Res.string.settings_cd_warning_icon
+                                } else {
+                                    Res.string.settings_cd_account_icon
+                                },
+                            ),
+                            tint = if (isExpired) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
                         )
+                        Column {
+                            Text(
+                                text = profile.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${profile.username} · ${profile.serverUrl}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val badges = buildList {
+                                add("Kavita")
+                                if (profile.kosyncEnabled) add("KOSync")
+                            }
+                            Text(
+                                text = badges.joinToString(" • "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    StatusBadge(
+                        text = when {
+                            isExpired -> stringResource(Res.string.settings_account_session_expired)
+                            kavitaProfiles.size > 1 && isActive -> "Active"
+                            else -> stringResource(Res.string.settings_account_connected)
+                        },
+                        containerColor = if (isExpired) {
+                            MaterialTheme.colorScheme.error.copy(alpha = 0.18f)
+                        } else {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                        },
+                        contentColor = if (isExpired) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                    )
+                }
+
+                if (isExpired) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                    ) {
                         Text(
-                            text = stringResource(Res.string.settings_account_unauthenticated),
+                            text = stringResource(Res.string.settings_account_session_expired_warning),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (isExpired) {
+                        Button(onClick = { onReauthenticateClick(profile.id) }) {
+                            Text(text = stringResource(Res.string.settings_action_reauthenticate))
+                        }
+                    } else {
+                        if (kavitaProfiles.size > 1 && !isActive) {
+                            OutlinedButton(onClick = { onSelectActiveServer(profile.id) }) {
+                                Text(text = "Set Active")
+                            }
+                        }
+                        OutlinedButton(onClick = { onReauthenticateClick(profile.id) }) {
+                            Text(text = stringResource(Res.string.settings_action_reauthenticate))
+                        }
+                    }
+
+                    OutlinedButton(onClick = { onRequestRenameServer(profile) }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(text = "Edit")
+                    }
+
+                    OutlinedButton(
+                        onClick = { onRequestDisconnect(profile.id) },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                    ) {
+                        Text(text = stringResource(Res.string.settings_action_disconnect))
+                    }
+                }
+            }
+
+            opdsCatalogs.forEachIndexed { index, catalog ->
+                if (kavitaProfiles.isNotEmpty() || index > 0) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = catalog.name,
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = catalog.catalogUrl,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val badgeParts = buildList {
+                            when (catalog.serverType) {
+                                OpdsServerType.CALIBRE_WEB_AUTOMATED -> add("Calibre-Web")
+                                OpdsServerType.KAVITA -> add("Kavita OPDS")
+                                OpdsServerType.GENERIC -> add("Generic OPDS")
+                            }
+                            if (catalog.kosyncEnabled && catalog.resolvedKosyncUrl() != null) {
+                                add("KOSync")
+                            }
+                            if (!catalog.username.isNullOrBlank()) {
+                                add("Basic Auth (${catalog.username})")
+                            }
+                        }
+                        Text(
+                            text = badgeParts.joinToString(" • "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    Text(
-                        text = stringResource(Res.string.settings_account_unauthenticated_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(onClick = onConnectServerClick) {
-                        Text(text = stringResource(Res.string.settings_action_connect_server))
+                    IconButton(onClick = { onEditOpdsCatalog(catalog) }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "Edit ${catalog.name}",
+                        )
                     }
+                    IconButton(onClick = { onRemoveOpdsCatalog(catalog) }) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Remove ${catalog.name}",
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+
+            val canSyncProgress = kavitaProfiles.isNotEmpty() ||
+                opdsCatalogs.any { it.kosyncEnabled && it.resolvedKosyncUrl() != null }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (canSyncProgress) {
+                    Button(
+                        onClick = onSyncProgressNow,
+                        enabled = !isSyncing,
+                    ) {
+                        if (isSyncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(text = stringResource(Res.string.settings_action_syncing))
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = stringResource(Res.string.settings_action_sync_progress))
+                        }
+                    }
+                }
+
+                OutlinedButton(onClick = onAddServerClick) {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = "Add Server")
                 }
             }
         }
@@ -1310,8 +1333,6 @@ private fun statusMessageText(statusMessage: SettingsStatusMessage): String = wh
     SettingsStatusMessage.PinnedDownloadRemoved -> stringResource(Res.string.settings_msg_pinned_removed)
     SettingsStatusMessage.DownloadCancelled -> stringResource(Res.string.settings_msg_download_cancelled)
     SettingsStatusMessage.Disconnected -> stringResource(Res.string.settings_msg_disconnected)
-    SettingsStatusMessage.KosyncSaved -> stringResource(Res.string.settings_msg_kosync_saved)
-    SettingsStatusMessage.KosyncCleared -> stringResource(Res.string.settings_msg_kosync_cleared)
 }
 
 private fun downloadStatusStringRes(status: DownloadStatus): StringResource = when (status) {
@@ -1351,101 +1372,6 @@ private fun formatDecimal(value: Double, decimals: Int): String {
     return "$whole.$frac"
 }
 
-@Composable
-private fun OpdsCatalogsCard(
-    catalogs: List<OpdsCatalogProfile>,
-    onAddCatalog: () -> Unit,
-    onEditCatalog: (OpdsCatalogProfile) -> Unit,
-    onRemoveCatalog: (OpdsCatalogProfile) -> Unit,
-) {
-    SettingsCard {
-        Column(modifier = Modifier.padding(16.dp)) {
-            if (catalogs.isEmpty()) {
-                Text(
-                    text = "No OPDS catalogs configured yet. Add an OPDS 1.2 or 2.0 catalog to browse and download books.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-            } else {
-                catalogs.forEachIndexed { index, catalog ->
-                    if (index > 0) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = catalog.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = catalog.catalogUrl,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val badgeParts = buildList {
-                                when (catalog.serverType) {
-                                    OpdsServerType.CALIBRE_WEB_AUTOMATED -> add("Calibre-Web-Automated")
-                                    OpdsServerType.KAVITA -> add("Kavita")
-                                    OpdsServerType.GENERIC -> Unit
-                                }
-                                if (catalog.kosyncEnabled && catalog.resolvedKosyncUrl() != null) {
-                                    add("KOSync")
-                                }
-                                if (!catalog.username.isNullOrBlank()) {
-                                    add("Basic Auth (${catalog.username})")
-                                }
-                            }
-                            if (badgeParts.isNotEmpty()) {
-                                Text(
-                                    text = badgeParts.joinToString(" • "),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                        IconButton(onClick = { onEditCatalog(catalog) }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Edit,
-                                contentDescription = "Edit ${catalog.name}",
-                            )
-                        }
-                        IconButton(onClick = { onRemoveCatalog(catalog) }) {
-                            Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
-                                contentDescription = "Remove ${catalog.name}",
-                                tint = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            OutlinedButton(
-                onClick = onAddCatalog,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Add OPDS Catalog")
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsOpdsCatalogDialog(
@@ -1460,6 +1386,7 @@ private fun SettingsOpdsCatalogDialog(
         password: String,
         serverType: OpdsServerType,
         kosyncEnabled: Boolean,
+        kosyncUrlOverride: String?,
     ) -> Unit,
 ) {
     var name by remember(editing?.id) { mutableStateOf(editing?.name.orEmpty()) }
@@ -1468,10 +1395,11 @@ private fun SettingsOpdsCatalogDialog(
     var password by remember(editing?.id) { mutableStateOf("") }
     var serverType by remember(editing?.id) { mutableStateOf(editing?.serverType ?: OpdsServerType.GENERIC) }
     var kosyncEnabled by remember(editing?.id) { mutableStateOf(editing?.kosyncEnabled ?: false) }
+    var kosyncUrlOverride by remember(editing?.id) { mutableStateOf(editing?.kosyncUrlOverride.orEmpty()) }
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text(if (editing != null) "Edit OPDS Catalog" else "Add OPDS Catalog") },
+        title = { Text(if (editing != null) "Edit Server" else "Add OPDS Server") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1489,8 +1417,8 @@ private fun SettingsOpdsCatalogDialog(
                     OpdsServerType.entries.forEach { option ->
                         val label = when (option) {
                             OpdsServerType.GENERIC -> "Generic OPDS"
-                            OpdsServerType.CALIBRE_WEB_AUTOMATED -> "Calibre-Web-Automated"
-                            OpdsServerType.KAVITA -> "Kavita"
+                            OpdsServerType.CALIBRE_WEB_AUTOMATED -> "Calibre-Web"
+                            OpdsServerType.KAVITA -> "Kavita OPDS"
                         }
                         FilterChip(
                             selected = serverType == option,
@@ -1555,17 +1483,36 @@ private fun SettingsOpdsCatalogDialog(
                 )
                 if (serverType != OpdsServerType.GENERIC) {
                     SwitchSettingRow(
-                        title = "Sync progress via KOSync",
+                        title = "Enable KOSync progress sync",
                         subtitle = when (serverType) {
                             OpdsServerType.CALIBRE_WEB_AUTOMATED ->
-                                "Syncs books from this catalog to /kosync using your CWA credentials."
+                                "Syncs books from this server to /kosync using your Calibre-Web credentials."
                             OpdsServerType.KAVITA ->
-                                "Syncs books from this catalog to /api/koreader/<AuthKey>."
+                                "Syncs books from this server to /api/koreader/<AuthKey>."
                             OpdsServerType.GENERIC -> ""
                         },
                         checked = kosyncEnabled,
                         onCheckedChange = { kosyncEnabled = it },
                     )
+                    if (kosyncEnabled) {
+                        OutlinedTextField(
+                            value = kosyncUrlOverride,
+                            onValueChange = { kosyncUrlOverride = it },
+                            label = { Text("KOSync URL override (optional)") },
+                            placeholder = {
+                                Text(
+                                    when (serverType) {
+                                        OpdsServerType.CALIBRE_WEB_AUTOMATED -> "Auto-derived (<base>/kosync)"
+                                        OpdsServerType.KAVITA -> "Auto-derived (/api/koreader/<AuthKey>)"
+                                        OpdsServerType.GENERIC -> ""
+                                    },
+                                )
+                            },
+                            singleLine = true,
+                            enabled = !isSaving,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
                 if (!errorMessage.isNullOrBlank()) {
                     Text(
@@ -1578,7 +1525,17 @@ private fun SettingsOpdsCatalogDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(name, url, username, password, serverType, kosyncEnabled) },
+                onClick = {
+                    onSave(
+                        name,
+                        url,
+                        username,
+                        password,
+                        serverType,
+                        kosyncEnabled,
+                        kosyncUrlOverride.trim().ifBlank { null },
+                    )
+                },
                 enabled = url.trim().isNotEmpty() && !isSaving,
             ) {
                 if (isSaving) {
@@ -1595,327 +1552,6 @@ private fun SettingsOpdsCatalogDialog(
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving) {
                 Text("Cancel")
-            }
-        },
-    )
-}
-
-@Composable
-private fun KosyncCard(
-    config: KosyncConfig,
-    onToggleEnabled: (Boolean) -> Unit,
-    onConfigureClick: () -> Unit,
-    onClearClick: () -> Unit,
-) {
-    SettingsCard {
-        Column(modifier = Modifier.padding(16.dp)) {
-            if (!config.isConfigured) {
-                Text(
-                    text = stringResource(Res.string.settings_kosync_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedButton(
-                    onClick = onConfigureClick,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(Res.string.settings_kosync_configure))
-                }
-            } else {
-                SwitchSettingRow(
-                    title = stringResource(Res.string.settings_kosync_enable_title),
-                    subtitle = stringResource(Res.string.settings_kosync_enable_subtitle),
-                    checked = config.enabled,
-                    onCheckedChange = onToggleEnabled,
-                )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                Text(
-                    text = kosyncServerTypeLabel(config.serverType),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = config.serverUrl,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (config.username.isNotBlank()) {
-                    Text(
-                        text = "${config.username} • ${config.deviceName.ifBlank { "Rune Reader" }}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = onConfigureClick,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(stringResource(Res.string.settings_kosync_edit))
-                    }
-                    TextButton(onClick = onClearClick) {
-                        Text(
-                            text = stringResource(Res.string.settings_kosync_clear),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun kosyncServerTypeLabel(serverType: KosyncServerType): String = when (serverType) {
-    KosyncServerType.STANDARD -> stringResource(Res.string.settings_kosync_server_type_standard)
-    KosyncServerType.CALIBRE_WEB_AUTOMATED -> stringResource(Res.string.settings_kosync_server_type_cwa)
-    KosyncServerType.KAVITA -> stringResource(Res.string.settings_kosync_server_type_kavita)
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SettingsKosyncDialog(
-    initialConfig: KosyncConfig,
-    hasStoredPassword: Boolean,
-    isTesting: Boolean,
-    isSaving: Boolean,
-    errorMessage: String?,
-    infoMessage: String?,
-    onDismiss: () -> Unit,
-    onTest: (
-        serverType: KosyncServerType,
-        serverUrl: String,
-        username: String,
-        password: String,
-        deviceName: String,
-        matchMode: KosyncDocumentMatchMode,
-    ) -> Unit,
-    onRegister: (
-        serverType: KosyncServerType,
-        serverUrl: String,
-        username: String,
-        password: String,
-        deviceName: String,
-        matchMode: KosyncDocumentMatchMode,
-    ) -> Unit,
-    onSave: (
-        serverType: KosyncServerType,
-        serverUrl: String,
-        username: String,
-        password: String,
-        deviceName: String,
-        matchMode: KosyncDocumentMatchMode,
-    ) -> Unit,
-) {
-    var serverType by remember(initialConfig) { mutableStateOf(initialConfig.serverType) }
-    var serverUrl by remember(initialConfig) { mutableStateOf(initialConfig.serverUrl) }
-    var username by remember(initialConfig) { mutableStateOf(initialConfig.username) }
-    var password by remember(initialConfig) { mutableStateOf("") }
-    var deviceName by remember(initialConfig) {
-        mutableStateOf(initialConfig.deviceName.ifBlank { "Rune Reader" })
-    }
-    var matchMode by remember(initialConfig) { mutableStateOf(initialConfig.matchMode) }
-
-    val busy = isTesting || isSaving
-    val urlPlaceholder = when (serverType) {
-        KosyncServerType.STANDARD -> "https://sync.koreader.rocks"
-        KosyncServerType.CALIBRE_WEB_AUTOMATED -> "https://cwa.example.com/kosync"
-        KosyncServerType.KAVITA -> "https://kavita.example.com/api/koreader/<AuthKey>"
-    }
-    val serverTypeHint = when (serverType) {
-        KosyncServerType.STANDARD -> stringResource(Res.string.settings_kosync_server_type_standard_hint)
-        KosyncServerType.CALIBRE_WEB_AUTOMATED -> stringResource(Res.string.settings_kosync_server_type_cwa_hint)
-        KosyncServerType.KAVITA -> stringResource(Res.string.settings_kosync_server_type_kavita_hint)
-    }
-    val canSubmit = serverUrl.trim().isNotEmpty() &&
-        (serverType == KosyncServerType.KAVITA || username.trim().isNotEmpty())
-
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(Res.string.settings_kosync_dialog_title)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_kosync_server_type_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    KosyncServerType.entries.forEach { option ->
-                        FilterChip(
-                            selected = serverType == option,
-                            onClick = { serverType = option },
-                            enabled = !busy,
-                            label = { Text(kosyncServerTypeLabel(option)) },
-                        )
-                    }
-                }
-                Text(
-                    text = serverTypeHint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = { serverUrl = it },
-                    label = { Text(stringResource(Res.string.settings_kosync_server_url_label)) },
-                    placeholder = { Text(urlPlaceholder) },
-                    singleLine = true,
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = {
-                        Text(
-                            if (serverType == KosyncServerType.KAVITA) {
-                                stringResource(Res.string.settings_kosync_username_optional_label)
-                            } else {
-                                stringResource(Res.string.settings_kosync_username_label)
-                            },
-                        )
-                    },
-                    singleLine = true,
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = {
-                        Text(
-                            when {
-                                hasStoredPassword -> stringResource(Res.string.settings_kosync_password_keep_label)
-                                serverType == KosyncServerType.KAVITA ->
-                                    stringResource(Res.string.settings_kosync_password_optional_label)
-                                else -> stringResource(Res.string.settings_kosync_password_label)
-                            },
-                        )
-                    },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = deviceName,
-                    onValueChange = { deviceName = it },
-                    label = { Text(stringResource(Res.string.settings_kosync_device_name_label)) },
-                    singleLine = true,
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Text(
-                    text = stringResource(Res.string.settings_kosync_match_mode_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = matchMode == KosyncDocumentMatchMode.PARTIAL_MD5,
-                        onClick = { matchMode = KosyncDocumentMatchMode.PARTIAL_MD5 },
-                        enabled = !busy,
-                        label = { Text(stringResource(Res.string.settings_kosync_match_partial_md5)) },
-                    )
-                    FilterChip(
-                        selected = matchMode == KosyncDocumentMatchMode.FILENAME,
-                        onClick = { matchMode = KosyncDocumentMatchMode.FILENAME },
-                        enabled = !busy,
-                        label = { Text(stringResource(Res.string.settings_kosync_match_filename)) },
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            onTest(serverType, serverUrl, username, password, deviceName, matchMode)
-                        },
-                        enabled = canSubmit && !busy,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        if (isTesting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                        }
-                        Text(stringResource(Res.string.settings_kosync_test_connection))
-                    }
-                    if (serverType == KosyncServerType.STANDARD) {
-                        OutlinedButton(
-                            onClick = {
-                                onRegister(serverType, serverUrl, username, password, deviceName, matchMode)
-                            },
-                            enabled = canSubmit && password.isNotEmpty() && !busy,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(stringResource(Res.string.settings_kosync_register))
-                        }
-                    }
-                }
-
-                if (!infoMessage.isNullOrBlank()) {
-                    Text(
-                        text = infoMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                if (!errorMessage.isNullOrBlank()) {
-                    Text(
-                        text = errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onSave(serverType, serverUrl, username, password, deviceName, matchMode)
-                },
-                enabled = canSubmit && !busy,
-            ) {
-                if (isSaving) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                Text(stringResource(Res.string.settings_kosync_save))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) {
-                Text(stringResource(Res.string.settings_kosync_cancel))
             }
         },
     )

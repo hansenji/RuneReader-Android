@@ -3,8 +3,12 @@ package dev.vikingsen.runereader.feature.login.impl
 import dev.vikingsen.runereader.feature.login.impl.resources.*
 
 import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
+import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.core.model.ServerProfile
+import dev.vikingsen.runereader.core.model.ServerType
 import dev.vikingsen.runereader.domain.repository.AuthRepository
+import dev.vikingsen.runereader.domain.repository.OpdsRepository
 import dev.vikingsen.runereader.domain.usecase.LoginUseCase
 import dev.vikingsen.runereader.domain.usecase.NormalizeServerUrlUseCase
 import dev.vikingsen.runereader.feature.login.api.LoginRoute
@@ -61,6 +65,7 @@ class LoginViewModelTest {
         var lastLoginUsername: String? = null
         var lastLoginPassword: String? = null
         var lastLoginDisplayName: String? = null
+        var lastLoginKosyncEnabled: Boolean? = null
         var loginCallCount = 0
         var enterLocalOnlyCount = 0
 
@@ -69,18 +74,21 @@ class LoginViewModelTest {
             username: String,
             password: String,
             displayName: String?,
+            kosyncEnabled: Boolean,
         ): Result<Unit> {
             loginCallCount++
             lastLoginServerUrl = serverUrl
             lastLoginUsername = username
             lastLoginPassword = password
             lastLoginDisplayName = displayName
+            lastLoginKosyncEnabled = kosyncEnabled
             if (nextLoginResult.isSuccess) {
                 val profile = ServerProfile(
                     id = "default",
                     name = displayName?.takeIf { it.isNotBlank() } ?: "Kavita",
                     serverUrl = serverUrl,
                     username = username,
+                    kosyncEnabled = kosyncEnabled,
                 )
                 mutableAuthState.value = AuthState.Authenticated(
                     profiles = listOf(profile),
@@ -112,6 +120,7 @@ class LoginViewModelTest {
         reauthServerId: String? = null,
         isAddingServer: Boolean = false,
         authRepository: AuthRepository = FakeAuthRepository(),
+        opdsRepository: OpdsRepository? = null,
     ): LoginViewModel {
         val normalizeServerUrlUseCase = NormalizeServerUrlUseCase()
         val loginUseCase = LoginUseCase(
@@ -127,6 +136,7 @@ class LoginViewModelTest {
             authRepository = authRepository,
             loginUseCase = loginUseCase,
             normalizeServerUrlUseCase = normalizeServerUrlUseCase,
+            opdsRepository = opdsRepository,
         )
     }
 
@@ -353,6 +363,74 @@ class LoginViewModelTest {
         assertTrue(viewModel.uiState.value.isReauth)
         coVerify(atLeast = 1) { authRepository.authState }
         app.close()
+    }
+
+    @Test
+    fun `selecting Calibre-Web enables KOSync and saves via OpdsRepository without requiring credentials`() = runTest {
+        val authRepository = FakeAuthRepository()
+        val opdsRepository = mockk<OpdsRepository>(relaxed = true)
+        coEvery {
+            opdsRepository.addOrUpdateCatalog(
+                name = any(),
+                catalogUrl = any(),
+                username = any(),
+                password = any(),
+                editingCatalogId = any(),
+                serverType = any(),
+                kosyncEnabled = any(),
+                kosyncUrlOverride = any(),
+            )
+        } returns Result.success(
+            OpdsCatalogProfile(
+                id = "cwa-1",
+                name = "My CWA",
+                catalogUrl = "https://cwa.example.com/opds",
+                serverType = OpdsServerType.CALIBRE_WEB_AUTOMATED,
+                kosyncEnabled = true,
+            ),
+        )
+
+        val viewModel = createViewModel(
+            isAddingServer = false,
+            authRepository = authRepository,
+            opdsRepository = opdsRepository,
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+
+        viewModel.onServerTypeSelected(ServerType.CALIBRE_WEB)
+        assertTrue(viewModel.uiState.value.kosyncEnabled)
+
+        viewModel.onServerNameChanged("My CWA")
+        viewModel.onServerUrlChanged("cwa.example.com/opds")
+        viewModel.submitLogin()
+
+        coVerify(exactly = 1) {
+            opdsRepository.addOrUpdateCatalog(
+                name = "My CWA",
+                catalogUrl = "https://cwa.example.com/opds",
+                username = null,
+                password = null,
+                editingCatalogId = null,
+                serverType = OpdsServerType.CALIBRE_WEB_AUTOMATED,
+                kosyncEnabled = true,
+                kosyncUrlOverride = null,
+            )
+        }
+        assertEquals(1, authRepository.enterLocalOnlyCount)
+    }
+
+    @Test
+    fun `selecting Generic OPDS disables KOSync`() = runTest {
+        val viewModel = createViewModel(isAddingServer = true)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+
+        viewModel.onServerTypeSelected(ServerType.GENERIC_OPDS)
+        assertEquals(ServerType.GENERIC_OPDS, viewModel.uiState.value.serverType)
+        assertEquals(false, viewModel.uiState.value.kosyncEnabled)
     }
 }
 

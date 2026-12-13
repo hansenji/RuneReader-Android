@@ -277,23 +277,40 @@ class SettingsViewModelTest {
         )
     }
 
+    @Test
+    fun `onConfirmEditKavitaServer updates server name and kosyncEnabled`() = runTest {
+        val collectorJob = backgroundScope.launch { viewModel.uiState.collect {} }
+
+        viewModel.onConfirmEditKavitaServer("srv-1", "Home Kavita", true)
+        advanceUntilIdle()
+
+        assertEquals(Triple("srv-1", "Home Kavita", true), authRepository.lastUpdatedProfile)
+        collectorJob.cancel()
+    }
+
     private class FakeAuthRepository : AuthRepository {
         val authStateFlow = MutableStateFlow<AuthState>(AuthState.LocalOnly)
         override val authState: StateFlow<AuthState> = authStateFlow.asStateFlow()
         override val sessionExpiredEvents: Flow<String> = MutableSharedFlow()
         val logoutCalls = mutableListOf<Boolean>()
         val removedServerIds = mutableListOf<String>()
+        var lastUpdatedProfile: Triple<String, String, Boolean>? = null
 
         override suspend fun login(
             serverUrl: String,
             username: String,
             password: String,
             displayName: String?,
+            kosyncEnabled: Boolean,
         ): Result<Unit> = Result.success(Unit)
 
         override suspend fun switchActiveServer(serverId: String) = Unit
 
         override suspend fun renameServerProfile(serverId: String, newName: String) = Unit
+
+        override suspend fun updateServerProfile(serverId: String, name: String, kosyncEnabled: Boolean) {
+            lastUpdatedProfile = Triple(serverId, name, kosyncEnabled)
+        }
 
         override suspend fun removeServerProfile(serverId: String) {
             removedServerIds += serverId

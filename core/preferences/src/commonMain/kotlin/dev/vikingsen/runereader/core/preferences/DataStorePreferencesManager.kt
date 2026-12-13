@@ -92,6 +92,7 @@ class DataStorePreferencesManager(
         val username: String,
         val selectedLibraryId: Int? = null,
         val createdAtEpochMs: Long = 0L,
+        val kosyncEnabled: Boolean = false,
     ) {
         fun toModel(): ServerProfile = ServerProfile(
             id = id,
@@ -100,6 +101,7 @@ class DataStorePreferencesManager(
             username = username,
             selectedLibraryId = selectedLibraryId,
             createdAtEpochMs = createdAtEpochMs,
+            kosyncEnabled = kosyncEnabled,
         )
     }
 
@@ -250,6 +252,7 @@ class DataStorePreferencesManager(
             username = username,
             selectedLibraryId = selectedLibraryId,
             createdAtEpochMs = createdAtEpochMs,
+            kosyncEnabled = kosyncEnabled,
         )
 
         private fun OpdsCatalogProfile.toDto(): OpdsCatalogProfileDto = OpdsCatalogProfileDto(

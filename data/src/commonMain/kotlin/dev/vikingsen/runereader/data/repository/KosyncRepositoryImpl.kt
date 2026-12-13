@@ -10,6 +10,7 @@ import dev.vikingsen.runereader.core.model.KosyncRemoteProgress
 import dev.vikingsen.runereader.core.model.KosyncServerType
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.OpdsServerType
+import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.core.network.KosyncHasher
 import dev.vikingsen.runereader.core.network.KosyncRemoteDataSource
 import dev.vikingsen.runereader.core.preferences.PreferencesManager
@@ -38,8 +39,13 @@ class KosyncRepositoryImpl(
 
     override suspend fun isSyncEnabled(): Boolean {
         val prefs = preferencesManager.getPreferences()
-        if (prefs.kosyncConfig.enabled && prefs.kosyncConfig.isConfigured) return true
-        return prefs.opdsCatalogs.any { it.kosyncEnabled && it.resolvedKosyncUrl() != null }
+        if (prefs.opdsCatalogs.any { it.kosyncEnabled && it.resolvedKosyncUrl() != null }) return true
+        val tokensByServer = tokenStorage.getAllTokens()
+        return prefs.serverProfiles.any { profile ->
+            profile.kosyncEnabled &&
+                profile.serverUrl.isNotBlank() &&
+                !tokensByServer[profile.id]?.apiKey.isNullOrBlank()
+        }
     }
 
     override suspend fun isSyncEnabledForBook(localComicId: Long): Boolean =
@@ -180,9 +186,11 @@ class KosyncRepositoryImpl(
 
     /**
      * Resolves the KOSync destination for a specific local/OPDS book:
-     * 1. If the book was sourced from an OPDS catalog that has KOSync enabled (e.g. Calibre-Web-Automated
-     *    or Kavita OPDS), sync directly with that source server using its catalog credentials.
-     * 2. Otherwise, fall back to the global KOSync configuration (if enabled and configured).
+     * 1. If the book was sourced from an OPDS catalog, sync directly with that source server
+     *    when KOSync is enabled on it (e.g. Calibre-Web `/kosync` or Kavita `/api/koreader/<AuthKey>`).
+     *    If KOSync is disabled on the source catalog, do not route to a different server.
+     * 2. Otherwise (locally imported book), sync with the active/first configured Kavita or
+     *    Calibre-Web server that has KOSync enabled.
      */
     private suspend fun resolveTargetForBook(comic: LocalComicEntity): ResolvedKosyncTarget? {
         val prefs = preferencesManager.getPreferences()
@@ -190,31 +198,72 @@ class KosyncRepositoryImpl(
         if (sourceCatalogId != null) {
             val catalog = prefs.opdsCatalogs.firstOrNull {
                 it.id == sourceCatalogId || sanitizePathSegment(it.id) == sourceCatalogId
-            }
-            if (catalog != null && catalog.kosyncEnabled) {
-                val kosyncUrl = catalog.resolvedKosyncUrl()
-                if (!kosyncUrl.isNullOrBlank()) {
-                    val globalIdentity = ensureGlobalDeviceIdentity(prefs)
-                    val config = buildCatalogKosyncConfig(catalog, kosyncUrl, globalIdentity)
-                    val password = tokenStorage.getOpdsPassword(catalog.id)
-                    return ResolvedKosyncTarget(
-                        config = config,
-                        password = password,
-                        serverKey = "opds:${catalog.id}",
-                    )
-                }
-            }
+            } ?: return null
+            if (!catalog.kosyncEnabled) return null
+            return resolveCatalogTarget(catalog, prefs)
         }
 
-        val global = prefs.kosyncConfig
-        if (!global.enabled || !global.isConfigured) return null
-        val readyGlobal = ensureGlobalDeviceIdentity(prefs)
+        // Locally imported book: prefer active/first Kavita server with KOSync enabled
+        val orderedKavita = buildList {
+            prefs.activeServerProfile?.let { add(it) }
+            prefs.serverProfiles.filter { it.id != prefs.activeServerProfile?.id }.forEach { add(it) }
+        }
+        val tokensByServer = tokenStorage.getAllTokens()
+        for (profile in orderedKavita) {
+            if (!profile.kosyncEnabled) continue
+            val apiKey = tokensByServer[profile.id]?.apiKey?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val baseUrl = profile.serverUrl.trim().trimEnd('/')
+            if (baseUrl.isBlank()) continue
+            val globalIdentity = ensureGlobalDeviceIdentity(prefs)
+            return ResolvedKosyncTarget(
+                config = buildKavitaKosyncConfig(profile, "$baseUrl/api/koreader/$apiKey", globalIdentity),
+                password = null,
+                serverKey = "kavita:${profile.id}",
+            )
+        }
+
+        // Otherwise prefer active/first OPDS catalog (e.g. Calibre-Web) with KOSync enabled
+        val orderedCatalogs = buildList {
+            prefs.activeOpdsCatalog?.let { add(it) }
+            prefs.opdsCatalogs.filter { it.id != prefs.activeOpdsCatalog?.id }.forEach { add(it) }
+        }
+        for (catalog in orderedCatalogs) {
+            if (!catalog.kosyncEnabled) continue
+            val target = resolveCatalogTarget(catalog, prefs)
+            if (target != null) return target
+        }
+
+        return null
+    }
+
+    private suspend fun resolveCatalogTarget(
+        catalog: OpdsCatalogProfile,
+        prefs: AppPreferences,
+    ): ResolvedKosyncTarget? {
+        val kosyncUrl = catalog.resolvedKosyncUrl() ?: return null
+        val globalIdentity = ensureGlobalDeviceIdentity(prefs)
+        val config = buildCatalogKosyncConfig(catalog, kosyncUrl, globalIdentity)
+        val password = tokenStorage.getOpdsPassword(catalog.id)
         return ResolvedKosyncTarget(
-            config = readyGlobal,
-            password = tokenStorage.getKosyncPassword(),
-            serverKey = "global",
+            config = config,
+            password = password,
+            serverKey = "opds:${catalog.id}",
         )
     }
+
+    private fun buildKavitaKosyncConfig(
+        profile: ServerProfile,
+        kosyncUrl: String,
+        globalIdentity: KosyncConfig,
+    ): KosyncConfig = KosyncConfig(
+        enabled = true,
+        serverType = KosyncServerType.KAVITA,
+        serverUrl = kosyncUrl,
+        username = profile.username,
+        deviceName = globalIdentity.deviceName.ifBlank { "Rune Reader" },
+        deviceId = globalIdentity.deviceId,
+        matchMode = globalIdentity.matchMode,
+    )
 
     private fun buildCatalogKosyncConfig(
         catalog: OpdsCatalogProfile,

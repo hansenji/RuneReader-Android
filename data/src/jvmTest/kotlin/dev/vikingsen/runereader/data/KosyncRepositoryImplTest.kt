@@ -96,20 +96,26 @@ class KosyncRepositoryImplTest {
             uriHandler = uriHandler,
         )
 
-        repo.saveConfig(
-            config = KosyncConfig(
-                enabled = true,
-                serverType = KosyncServerType.CALIBRE_WEB_AUTOMATED,
-                serverUrl = "https://cwa.example.com",
-                username = "reader",
-                deviceName = "Pixel 9",
-                matchMode = KosyncDocumentMatchMode.PARTIAL_MD5,
-            ),
-            password = "secret",
-        )
+        tokens.saveOpdsPassword("cwa-1", "secret")
+        prefs.updatePreferences { current ->
+            current.copy(
+                kosyncConfig = KosyncConfig(
+                    deviceName = "Pixel 9",
+                    matchMode = KosyncDocumentMatchMode.PARTIAL_MD5,
+                ),
+                opdsCatalogs = listOf(
+                    OpdsCatalogProfile(
+                        id = "cwa-1",
+                        name = "Calibre-Web",
+                        catalogUrl = "https://cwa.example.com/opds",
+                        username = "reader",
+                        serverType = OpdsServerType.CALIBRE_WEB_AUTOMATED,
+                        kosyncEnabled = true,
+                    ),
+                ),
+            )
+        }
         assertTrue(repo.isSyncEnabled())
-        assertTrue(repo.hasStoredPassword())
-        assertEquals("https://cwa.example.com/kosync", prefs.getPreferences().kosyncConfig.serverUrl)
 
         val localId = db.localComicDao().insert(
             LocalComicEntity(
@@ -170,16 +176,22 @@ class KosyncRepositoryImplTest {
             readingProgressDao = db.readingProgressDao(),
             uriHandler = uriHandler,
         )
-        repo.saveConfig(
-            config = KosyncConfig(
-                enabled = true,
-                serverType = KosyncServerType.STANDARD,
-                serverUrl = "https://sync.koreader.rocks",
-                username = "alice",
-                matchMode = KosyncDocumentMatchMode.FILENAME,
-            ),
-            password = "pw",
-        )
+        tokens.saveTokens("kavita-1", SecureTokens(accessToken = "jwt", apiKey = "kavita-api-key"))
+        prefs.updatePreferences { current ->
+            current.copy(
+                kosyncConfig = KosyncConfig(matchMode = KosyncDocumentMatchMode.FILENAME),
+                serverProfiles = listOf(
+                    ServerProfile(
+                        id = "kavita-1",
+                        name = "Home Kavita",
+                        serverUrl = "https://kavita.example.com",
+                        username = "alice",
+                        kosyncEnabled = true,
+                    ),
+                ),
+                activeServerId = "kavita-1",
+            )
+        }
         val localId = db.localComicDao().insert(
             LocalComicEntity(
                 uri = "file:///books/MyManga.cbz",
@@ -191,18 +203,28 @@ class KosyncRepositoryImplTest {
         )
 
         val remote = repo.fetchRemoteProgress(localId).getOrThrow()
-        assertEquals("/syncs/progress/${KosyncHasher.md5Hex("MyManga.cbz")}", requestedPath)
+        assertEquals("/api/koreader/kavita-api-key/syncs/progress/${KosyncHasher.md5Hex("MyManga.cbz")}", requestedPath)
         assertEquals(0.4, remote!!.percentage, 0.0001)
     }
 
     @Test
-    fun `routes OPDS books to their source CWA or Kavita server even when global KOSync is disabled`() = runTest {
+    fun `routes OPDS books strictly to source server and local books to KOSync-enabled Kavita server`() = runTest {
         val prefs = InMemoryPreferencesManager()
         val tokens = InMemoryTokenStorage()
         tokens.saveOpdsPassword("cat-cwa", "cwa-pass")
+        tokens.saveTokens("kavita-main", SecureTokens(accessToken = "jwt", apiKey = "kavita-secret"))
         prefs.updatePreferences { current ->
             current.copy(
-                kosyncConfig = KosyncConfig(enabled = false),
+                serverProfiles = listOf(
+                    ServerProfile(
+                        id = "kavita-main",
+                        name = "Main Kavita",
+                        serverUrl = "https://main-kavita.example.com",
+                        username = "reader",
+                        kosyncEnabled = true,
+                    ),
+                ),
+                activeServerId = "kavita-main",
                 opdsCatalogs = listOf(
                     OpdsCatalogProfile(
                         id = "cat-cwa",
@@ -218,6 +240,13 @@ class KosyncRepositoryImplTest {
                         catalogUrl = "https://kavita.example.com/api/opds/my-auth-key",
                         serverType = OpdsServerType.KAVITA,
                         kosyncEnabled = true,
+                    ),
+                    OpdsCatalogProfile(
+                        id = "cat-generic",
+                        name = "Generic OPDS",
+                        catalogUrl = "https://generic.example.com/opds",
+                        serverType = OpdsServerType.GENERIC,
+                        kosyncEnabled = false,
                     ),
                 ),
             )
@@ -277,7 +306,19 @@ class KosyncRepositoryImplTest {
                 sourceOpdsCatalogId = "cat-kavita",
             ),
         )
-        // Book 3: side-loaded local book (global KOSync disabled -> should not sync)
+        // Book 3: Generic OPDS download (KOSync disabled -> must NOT fall back to Kavita/CWA)
+        val genericBookId = db.localComicDao().insert(
+            LocalComicEntity(
+                uri = "file:///data/files/local_comics/opds/cat-generic/ghi.epub",
+                title = "Generic Book",
+                pageCount = 10,
+                lastOpenedAtEpochMs = 1000L,
+                createdAtEpochMs = 1000L,
+                kosyncHash = "generic-hash",
+                sourceOpdsCatalogId = "cat-generic",
+            ),
+        )
+        // Book 4: side-loaded local book (routes to active KOSync-enabled Kavita server)
         val localBookId = db.localComicDao().insert(
             LocalComicEntity(
                 uri = "file:///data/files/local_comics/standalone.cbz",
@@ -291,20 +332,24 @@ class KosyncRepositoryImplTest {
 
         assertTrue(repo.isSyncEnabledForBook(cwaBookId))
         assertTrue(repo.isSyncEnabledForBook(kavitaBookId))
-        assertFalse(repo.isSyncEnabledForBook(localBookId))
+        assertFalse(repo.isSyncEnabledForBook(genericBookId))
+        assertTrue(repo.isSyncEnabledForBook(localBookId))
 
         repo.pushLocalProgress(cwaBookId, pageNum = 3, totalPages = 10).getOrThrow()
         repo.pushLocalProgress(kavitaBookId, pageNum = 5, totalPages = 10).getOrThrow()
+        repo.pushLocalProgress(localBookId, pageNum = 7, totalPages = 10).getOrThrow()
 
         assertEquals(
             listOf(
                 "https://read.example.com/kosync/syncs/progress",
                 "https://kavita.example.com/api/koreader/my-auth-key/syncs/progress",
+                "https://main-kavita.example.com/api/koreader/kavita-secret/syncs/progress",
             ),
             capturedUrls,
         )
         assertTrue(capturedAuthHeaders[0]?.startsWith("Basic ") == true)
         assertEquals(null, capturedAuthHeaders[1])
+        assertEquals(null, capturedAuthHeaders[2])
     }
 
     private class InMemoryPreferencesManager : PreferencesManager {
@@ -323,10 +368,13 @@ class KosyncRepositoryImplTest {
     private class InMemoryTokenStorage : TokenStorage {
         private var kosyncPassword: String? = null
         private val opdsPasswords = mutableMapOf<String, String>()
-        override val tokensByServerFlow: Flow<Map<String, SecureTokens>> = MutableStateFlow(emptyMap())
-        override suspend fun getAllTokens(): Map<String, SecureTokens> = emptyMap()
-        override suspend fun getTokens(serverId: String): SecureTokens = SecureTokens()
-        override suspend fun saveTokens(serverId: String, tokens: SecureTokens) = Unit
+        private val serverTokens = MutableStateFlow<Map<String, SecureTokens>>(emptyMap())
+        override val tokensByServerFlow: Flow<Map<String, SecureTokens>> = serverTokens
+        override suspend fun getAllTokens(): Map<String, SecureTokens> = serverTokens.value
+        override suspend fun getTokens(serverId: String): SecureTokens = serverTokens.value[serverId] ?: SecureTokens()
+        override suspend fun saveTokens(serverId: String, tokens: SecureTokens) {
+            serverTokens.value = serverTokens.value + (serverId to tokens)
+        }
         override suspend fun clearAuthTokens(serverId: String) = Unit
         override suspend fun removeServerTokens(serverId: String) = Unit
         override suspend fun clearAll() = Unit
