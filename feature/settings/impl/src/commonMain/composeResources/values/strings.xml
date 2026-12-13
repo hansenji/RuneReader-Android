@@ -2,7 +2,7 @@
 <resources>
     <string name="settings_title">Settings</string>
 
-    <string name="settings_section_account">Kavita Account &amp; Server</string>
+    <string name="settings_section_account">Servers</string>
     <string name="settings_section_reader_defaults">Reader Defaults</string>
     <string name="settings_section_offline_storage">Offline &amp; Storage</string>
     <string name="settings_section_pinned_downloads">Pinned Downloads</string>
