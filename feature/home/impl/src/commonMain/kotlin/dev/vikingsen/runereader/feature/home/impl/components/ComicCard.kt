@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -424,13 +425,16 @@ private fun FallbackCoverArt(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                brush = Brush.linearGradient(
+            .drawWithCache {
+                val brush = Brush.linearGradient(
                     colors = listOf(primary, secondary),
                     start = Offset.Zero,
                     end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
-                ),
-            ),
+                )
+                onDrawBehind {
+                    drawRect(brush)
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         if (initial.isNotEmpty()) {
