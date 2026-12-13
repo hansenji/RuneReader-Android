@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -262,7 +263,7 @@ private fun ZoomablePagedSpread(
         }
     }
 
-    LaunchedEffect(spread) {
+    SideEffect(spread, onRequestPage) {
         when (spread) {
             is ReaderSpread.Single -> onRequestPage(spread.pageIndex)
             is ReaderSpread.Double -> {
@@ -554,6 +555,7 @@ internal fun VerticalWebtoonReader(
     val latestHasNextChapter by rememberUpdatedState(hasNextChapter)
     val latestOnOpenPreviousChapter by rememberUpdatedState(onOpenPreviousChapter)
     val latestOnOpenNextChapter by rememberUpdatedState(onOpenNextChapter)
+    val latestOnRequestPage by rememberUpdatedState(onRequestPage)
 
     val overscrollConnection = remember(lazyListState, triggerThresholdPx, maxPullPx) {
         object : NestedScrollConnection {
@@ -644,15 +646,24 @@ internal fun VerticalWebtoonReader(
             val layoutInfo = lazyListState.layoutInfo
             val visibleItems = layoutInfo.visibleItemsInfo
             if (visibleItems.isEmpty()) return@snapshotFlow null
+            val firstVisible = visibleItems.first().index.coerceIn(0, (state.totalPages - 1).coerceAtLeast(0))
+            val lastVisible = visibleItems.last().index.coerceIn(0, (state.totalPages - 1).coerceAtLeast(0))
             val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
             val centered = visibleItems.minByOrNull { item ->
                 val itemCenter = item.offset + item.size / 2
                 abs(itemCenter - viewportCenter)
-            } ?: return@snapshotFlow null
-            centered.index.takeIf { it in 0 until state.totalPages }
+            }?.index?.takeIf { it in 0 until state.totalPages }
+            Triple(firstVisible, lastVisible, centered)
         }
             .distinctUntilChanged()
-            .collect { visiblePage ->
+            .collect { snapshot ->
+                if (snapshot == null) return@collect
+                val (firstVisible, lastVisible, visiblePage) = snapshot
+                if (state.totalPages > 0) {
+                    for (pageIndex in firstVisible..lastVisible) {
+                        latestOnRequestPage(pageIndex)
+                    }
+                }
                 if (visiblePage != null && visiblePage != state.currentPage) {
                     lastProgrammaticTarget = visiblePage
                     onVisiblePageChanged(visiblePage)
@@ -747,9 +758,6 @@ internal fun VerticalWebtoonReader(
                 key = { it },
                 contentType = { "webtoon_page" },
             ) { pageIndex ->
-                LaunchedEffect(pageIndex) {
-                    onRequestPage(pageIndex)
-                }
                 val dim: PageDimension? = dimensionsByPage[pageIndex]
                 val pageModifier = if (dim != null && dim.width > 0 && dim.height > 0) {
                     Modifier

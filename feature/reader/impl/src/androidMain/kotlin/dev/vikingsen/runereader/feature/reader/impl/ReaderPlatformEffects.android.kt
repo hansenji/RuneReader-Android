@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -38,16 +39,17 @@ internal actual fun ReaderSystemBarsEffect(
         }
     }
 
-    LaunchedEffect(controller, hideSystemBars, useLightSystemBars) {
-        controller ?: return@LaunchedEffect
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.isAppearanceLightStatusBars = useLightSystemBars
-        controller.isAppearanceLightNavigationBars = useLightSystemBars
-        if (hideSystemBars) {
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-        } else {
-            controller.show(WindowInsetsCompat.Type.systemBars())
+    if (controller != null) {
+        SideEffect(controller, hideSystemBars, useLightSystemBars) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.isAppearanceLightStatusBars = useLightSystemBars
+            controller.isAppearanceLightNavigationBars = useLightSystemBars
+            if (hideSystemBars) {
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
         }
     }
 
