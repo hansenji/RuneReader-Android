@@ -43,10 +43,10 @@ Domain models (`ContentFormat.EPUB`, `ContentFormat.PDF`, `ReadingProgress.locat
 
 ## Track 5: Power-User Reader & Ecosystem Polish
 
-- [ ] **Kavita Bookmarks & Page Actions** — Integrate `/api/Reader/bookmark`, `/api/Reader/unbookmark`, and `/api/Reader/all-bookmarks`, plus a Bookmarks gallery and page save/share.
 - [ ] **Visual Reading Enhancements** — Automatic margin/whitespace cropping, custom brightness, grayscale/e-ink contrast filters (for Boox / e-ink Android tablets), and customizable tap-zone layouts.
 - [ ] **Offline Dictionary Support** — Inline word lookup popup in the EPUB reader powered by offline StarDict (`.zip`) dictionaries (modeled after `chmouel/liseur`): in-app language downloads (e.g., `reader-dict.com`) or local archive import, normalized word matching, optional fallback to online lookup (Wiktionary) or external dictionary apps, and optional saved vocabulary with passage context.
 - [ ] **Local Folder Sync & Grouping** — Watch a SAF directory tree instead of importing `.cbz` files individually, group local issues into series using folder structure or `ComicInfo.xml` metadata (`ComicInfoParser`), and support seamless auto-advance across local issues.
+- [ ] **Kavita Bookmarks & Page Actions** — Integrate `/api/Reader/bookmark`, `/api/Reader/unbookmark`, and `/api/Reader/all-bookmarks`, plus a Bookmarks gallery and page save/share.
 - [ ] **Native Local CBR (RAR5) & CB7 Support** — Add additional archive extractors behind `ArchivePageExtractor` in `:core:archive` so local device CBR/CB7 files work offline without Kavita.
 - [ ] **Ecosystem & Android Platform Integration** — An "On Deck" Glance home-screen widget, dynamic app shortcuts, and editable Kavita Reading Lists & Collections.
 
