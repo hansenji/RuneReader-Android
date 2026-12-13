@@ -174,12 +174,12 @@ fun OpdsCatalogSection(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             if (uiState.isLoadingFeed) {
-                                item(key = "loading_bar") {
+                                item(key = "loading_bar", contentType = "loading_bar") {
                                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                 }
                             }
                             if (uiState.errorMessage != null) {
-                                item(key = "inline_error") {
+                                item(key = "inline_error", contentType = "inline_error") {
                                     Text(
                                         text = uiState.errorMessage,
                                         style = MaterialTheme.typography.bodySmall,
@@ -191,6 +191,7 @@ fun OpdsCatalogSection(
                             items(
                                 items = currentFeed.entries,
                                 key = { entry -> "${entry.id}_${entry.navigationHref}_${entry.title}" },
+                                contentType = { if (it.isNavigation) "opds_nav" else "opds_pub" },
                             ) { entry ->
                                 if (entry.isNavigation) {
                                     OpdsNavigationRow(
@@ -207,7 +208,7 @@ fun OpdsCatalogSection(
                                 }
                             }
                             if (currentFeed.hasMorePages) {
-                                item(key = "load_more") {
+                                item(key = "load_more", contentType = "load_more") {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -472,6 +473,7 @@ private fun OpdsFacetBar(
             items(
                 items = group.facets,
                 key = { "${group.title}_${it.href}_${it.title}" },
+                contentType = { "opds_facet" },
             ) { facet ->
                 FilterChip(
                     selected = facet.isActive,

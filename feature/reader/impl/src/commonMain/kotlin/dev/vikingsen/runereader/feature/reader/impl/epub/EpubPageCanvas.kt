@@ -741,7 +741,10 @@ private fun EpubScrollCanvas(
                 detectTapGestures(onTap = { onToggleHud() })
             },
     ) {
-        item(key = "prev_chapter_btn") {
+        item(
+            key = "prev_chapter_btn",
+            contentType = "chapter_nav_button",
+        ) {
             if (canGoPrev) {
                 Box(
                     modifier = Modifier
@@ -760,7 +763,10 @@ private fun EpubScrollCanvas(
         }
 
         if (chapter.blocks.isEmpty()) {
-            item(key = "empty_chapter") {
+            item(
+                key = "empty_chapter",
+                contentType = "empty_chapter",
+            ) {
                 Text(
                     text = stringResource(Res.string.epub_empty_chapter),
                     style = MaterialTheme.typography.bodyMedium,
@@ -775,6 +781,7 @@ private fun EpubScrollCanvas(
             items(
                 items = chapter.blocks,
                 key = { it.blockIndex },
+                contentType = { it::class },
             ) { block ->
                 EpubScrollBlockItem(
                     block = block,
@@ -788,7 +795,10 @@ private fun EpubScrollCanvas(
             }
         }
 
-        item(key = "next_chapter_btn") {
+        item(
+            key = "next_chapter_btn",
+            contentType = "chapter_nav_button",
+        ) {
             if (canGoNext) {
                 Box(
                     modifier = Modifier

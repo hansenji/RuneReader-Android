@@ -166,7 +166,8 @@ internal fun ReadingListDetailContent(
                     ) {
                         items(
                             items = uiState.items,
-                            key = { "rl_item_${it.id}" },
+                            key = { it.id },
+                            contentType = { "reading_list_item" },
                         ) { item ->
                             ReadingListItemRow(
                                 item = item,

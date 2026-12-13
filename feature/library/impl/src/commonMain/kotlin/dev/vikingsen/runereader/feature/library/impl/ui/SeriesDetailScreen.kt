@@ -339,7 +339,7 @@ internal fun SeriesDetailContent(
                                         .testTag("series_detail_single_pane"),
                                     contentPadding = PaddingValues(bottom = 24.dp),
                                 ) {
-                                    item(key = "series_header") {
+                                    item(key = "series_header", contentType = "series_header") {
                                         SeriesHeaderSection(
                                             series = series,
                                             primaryChapter = uiState.primaryChapter,
@@ -360,7 +360,7 @@ internal fun SeriesDetailContent(
                                         )
                                     }
 
-                                    item(key = "series_tabs") {
+                                    item(key = "series_tabs", contentType = "series_tabs") {
                                         Spacer(modifier = Modifier.height(12.dp))
                                         SeriesDetailTabBar(
                                             selectedTab = uiState.selectedTab,
@@ -1045,13 +1045,14 @@ private fun LazyListScope.seriesTabItems(
     when (selectedTab) {
         SeriesDetailTab.VOLUMES -> {
             if (volumes.isEmpty()) {
-                item(key = "empty_volumes") {
+                item(key = "empty_volumes", contentType = "empty_tab") {
                     TabEmptyText(text = stringResource(Res.string.series_detail_empty_volumes))
                 }
             } else {
                 items(
                     items = volumes,
                     key = { "vol_${it.id}" },
+                    contentType = { "volume_card" },
                 ) { volume ->
                     val isExpanded = expandedVolumes[volume.id] ?: (volumes.size == 1)
                     Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
@@ -1089,13 +1090,14 @@ private fun LazyListScope.seriesTabItems(
         }
         SeriesDetailTab.CHAPTERS -> {
             if (chapters.isEmpty()) {
-                item(key = "empty_chapters") {
+                item(key = "empty_chapters", contentType = "empty_tab") {
                     TabEmptyText(text = stringResource(Res.string.series_detail_empty_chapters))
                 }
             } else {
                 items(
                     items = chapters,
                     key = { "ch_${it.id}" },
+                    contentType = { "chapter_row" },
                 ) { chapter ->
                     Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
                         ChapterRowCard(
@@ -1120,13 +1122,14 @@ private fun LazyListScope.seriesTabItems(
         }
         SeriesDetailTab.SPECIALS -> {
             if (specials.isEmpty()) {
-                item(key = "empty_specials") {
+                item(key = "empty_specials", contentType = "empty_tab") {
                     TabEmptyText(text = stringResource(Res.string.series_detail_empty_specials))
                 }
             } else {
                 items(
                     items = specials,
                     key = { "sp_${it.id}" },
+                    contentType = { "chapter_row" },
                 ) { special ->
                     Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
                         ChapterRowCard(

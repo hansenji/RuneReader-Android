@@ -345,7 +345,7 @@ fun SettingsScreen(
                 contentPadding = listPadding,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                item(key = "section_account") {
+                item(key = "section_account", contentType = "section_account") {
                     SectionHeader(title = stringResource(Res.string.settings_section_account))
                     Spacer(modifier = Modifier.height(8.dp))
                     AccountServerCard(
@@ -361,7 +361,7 @@ fun SettingsScreen(
                     )
                 }
 
-                item(key = "section_opds") {
+                item(key = "section_opds", contentType = "section_opds") {
                     SectionHeader(title = "OPDS Catalogs")
                     Spacer(modifier = Modifier.height(8.dp))
                     OpdsCatalogsCard(
@@ -372,7 +372,7 @@ fun SettingsScreen(
                     )
                 }
 
-                item(key = "section_reader_defaults") {
+                item(key = "section_reader_defaults", contentType = "section_reader_defaults") {
                     SectionHeader(title = stringResource(Res.string.settings_section_reader_defaults))
                     Spacer(modifier = Modifier.height(8.dp))
                     ReaderDefaultsCard(
@@ -388,7 +388,7 @@ fun SettingsScreen(
                     )
                 }
 
-                item(key = "section_offline_storage") {
+                item(key = "section_offline_storage", contentType = "section_offline_storage") {
                     SectionHeader(title = stringResource(Res.string.settings_section_offline_storage))
                     Spacer(modifier = Modifier.height(8.dp))
                     OfflineStorageCard(
@@ -401,7 +401,7 @@ fun SettingsScreen(
                     )
                 }
 
-                item(key = "section_pinned_downloads_header") {
+                item(key = "section_pinned_downloads_header", contentType = "section_header") {
                     val totalSizeText = formatBytes(uiState.storageStats.pinnedBytes)
                     val summaryText = pluralStringResource(
             resource = Res.plurals.settings_pinned_total_summary,
@@ -424,7 +424,7 @@ fun SettingsScreen(
                 }
 
                 if (uiState.pinnedChapters.isEmpty()) {
-                    item(key = "pinned_empty") {
+                    item(key = "pinned_empty", contentType = "pinned_empty") {
                         SettingsCard {
                             Text(
                                 text = stringResource(Res.string.settings_pinned_empty),
@@ -444,7 +444,7 @@ fun SettingsScreen(
 
                     grouped.forEach { (serverId, chapters) ->
                         if (showGroupHeaders) {
-                            item(key = "pinned_group_$serverId") {
+                            item(key = "pinned_group_$serverId", contentType = "pinned_group_header") {
                                 Text(
                                     text = serverNames[serverId] ?: serverId,
                                     style = MaterialTheme.typography.labelLarge,
@@ -457,6 +457,7 @@ fun SettingsScreen(
                         items(
                             items = chapters,
                             key = { "pinned_${it.serverId}_${it.chapterId}" },
+                            contentType = { "pinned_chapter_row" },
                         ) { item ->
                             PinnedChapterRowCard(
                                 item = item,
