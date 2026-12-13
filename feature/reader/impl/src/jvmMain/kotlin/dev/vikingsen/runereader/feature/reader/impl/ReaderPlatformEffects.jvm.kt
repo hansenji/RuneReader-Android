@@ -23,3 +23,11 @@ internal actual fun ReaderScreenTimeoutEffect(
     timeout: ReaderScreenTimeout,
     interactionEvents: Flow<Unit>,
 ) = Unit
+
+internal actual val isHardwareBrightnessSupported: Boolean = false
+
+@Composable
+internal actual fun ReaderBrightnessEffect(
+    enabled: Boolean,
+    brightness: Float,
+) = Unit

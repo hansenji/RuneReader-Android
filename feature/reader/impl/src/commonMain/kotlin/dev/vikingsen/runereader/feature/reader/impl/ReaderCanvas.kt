@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -79,11 +80,14 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.PageDimension
 import dev.vikingsen.runereader.core.model.PageSource
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderSpread
+import dev.vikingsen.runereader.core.model.TapZoneLayout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -198,11 +202,18 @@ internal fun PagedComicReader(
                 val spreadIndex = (pagerIndex - prevOffset).coerceIn(0, state.spreads.lastIndex)
                 val spread = state.spreads[spreadIndex]
                 val isSettledActive = pagerState.settledPage == pagerIndex
+                val colorFilter = remember(state.settings.colorFilter, state.settings.contrast) {
+                    buildReaderColorFilter(state.settings.colorFilter, state.settings.contrast)
+                }
 
                 ZoomablePagedSpread(
                     spread = spread,
                     fitMode = state.settings.fitMode,
                     isRtl = isRtl,
+                    autoCropMargins = state.settings.autoCropMargins,
+                    colorFilter = colorFilter,
+                    tapZoneLayout = state.settings.tapZoneLayout,
+                    invertTapZones = state.settings.invertTapZones,
                     resolvedPages = state.resolvedPages,
                     isSettledPage = isSettledActive,
                     onRequestPage = onRequestPage,
@@ -211,13 +222,9 @@ internal fun PagedComicReader(
                             isCurrentPageZoomed = isZoomed
                         }
                     },
-                    onTapLeft = {
-                        if (isRtl) onNextPage() else onPreviousPage()
-                    },
-                    onTapCenter = onToggleHud,
-                    onTapRight = {
-                        if (isRtl) onPreviousPage() else onNextPage()
-                    },
+                    onPreviousPage = onPreviousPage,
+                    onToggleHud = onToggleHud,
+                    onNextPage = onNextPage,
                     onSwipePastLeftEdge = {
                         if (isRtl) onNextPage() else onPreviousPage()
                     },
@@ -235,13 +242,17 @@ private fun ZoomablePagedSpread(
     spread: ReaderSpread,
     fitMode: FitMode,
     isRtl: Boolean,
+    autoCropMargins: Boolean,
+    colorFilter: ColorFilter?,
+    tapZoneLayout: TapZoneLayout,
+    invertTapZones: Boolean,
     resolvedPages: Map<Int, PageSource>,
     isSettledPage: Boolean,
     onRequestPage: (Int) -> Unit,
     onZoomStateChanged: (Boolean) -> Unit,
-    onTapLeft: () -> Unit,
-    onTapCenter: () -> Unit,
-    onTapRight: () -> Unit,
+    onPreviousPage: () -> Unit,
+    onToggleHud: () -> Unit,
+    onNextPage: () -> Unit,
     onSwipePastLeftEdge: () -> Unit,
     onSwipePastRightEdge: () -> Unit,
 ) {
@@ -277,15 +288,22 @@ private fun ZoomablePagedSpread(
             .fillMaxSize()
             .clipToBounds()
             .onSizeChanged { containerSize = it }
-            .pointerInput(isRtl, containerSize) {
+            .pointerInput(isRtl, containerSize, tapZoneLayout, invertTapZones) {
                 detectTapGestures(
                     onTap = { tapOffset ->
                         val width = containerSize.width.coerceAtLeast(1)
-                        val fraction = tapOffset.x / width.toFloat()
-                        when {
-                            fraction < 0.25f -> onTapLeft()
-                            fraction > 0.75f -> onTapRight()
-                            else -> onTapCenter()
+                        val height = containerSize.height.coerceAtLeast(1)
+                        val action = resolveTapZone(
+                            normalizedX = tapOffset.x / width.toFloat(),
+                            normalizedY = tapOffset.y / height.toFloat(),
+                            layout = tapZoneLayout,
+                            isRtl = isRtl,
+                            invert = invertTapZones,
+                        )
+                        when (action) {
+                            TapZoneAction.PREVIOUS_PAGE -> onPreviousPage()
+                            TapZoneAction.NEXT_PAGE -> onNextPage()
+                            TapZoneAction.TOGGLE_HUD -> onToggleHud()
                         }
                     },
                     onDoubleTap = { tapOffset ->
@@ -403,6 +421,8 @@ private fun ZoomablePagedSpread(
                     pageSource = source,
                     fitMode = fitMode,
                     isZoomed = isZoomed,
+                    autoCropMargins = autoCropMargins,
+                    colorFilter = colorFilter,
                     modifier = zoomModifier,
                 )
             }
@@ -425,6 +445,8 @@ private fun ZoomablePagedSpread(
                             pageSource = resolvedPages[leftIndex],
                             contentScale = ContentScale.Fit,
                             alignment = Alignment.CenterEnd,
+                            autoCropMargins = autoCropMargins,
+                            colorFilter = colorFilter,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -439,6 +461,8 @@ private fun ZoomablePagedSpread(
                             pageSource = resolvedPages[rightIndex],
                             contentScale = ContentScale.Fit,
                             alignment = Alignment.CenterStart,
+                            autoCropMargins = autoCropMargins,
+                            colorFilter = colorFilter,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -454,6 +478,8 @@ private fun SinglePageContent(
     pageSource: PageSource?,
     fitMode: FitMode,
     isZoomed: Boolean,
+    autoCropMargins: Boolean,
+    colorFilter: ColorFilter?,
     modifier: Modifier = Modifier,
 ) {
     when (fitMode) {
@@ -467,6 +493,8 @@ private fun SinglePageContent(
                     pageSource = pageSource,
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.Center,
+                    autoCropMargins = autoCropMargins,
+                    colorFilter = colorFilter,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -484,6 +512,8 @@ private fun SinglePageContent(
                     pageSource = pageSource,
                     contentScale = ContentScale.FillWidth,
                     alignment = Alignment.Center,
+                    autoCropMargins = autoCropMargins,
+                    colorFilter = colorFilter,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -498,6 +528,8 @@ private fun SinglePageContent(
                     pageSource = pageSource,
                     contentScale = ContentScale.FillHeight,
                     alignment = Alignment.Center,
+                    autoCropMargins = autoCropMargins,
+                    colorFilter = colorFilter,
                     modifier = Modifier.fillMaxHeight(),
                 )
             }
@@ -760,11 +792,16 @@ internal fun VerticalWebtoonReader(
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 240.dp)
                 }
+                val colorFilter = remember(state.settings.colorFilter, state.settings.contrast) {
+                    buildReaderColorFilter(state.settings.colorFilter, state.settings.contrast)
+                }
                 ComicPageImage(
                     pageIndex = pageIndex,
                     pageSource = state.resolvedPages[pageIndex],
                     contentScale = ContentScale.FillWidth,
                     alignment = Alignment.Center,
+                    autoCropMargins = state.settings.autoCropMargins,
+                    colorFilter = colorFilter,
                     modifier = pageModifier,
                 )
             }
@@ -816,9 +853,22 @@ internal fun ComicPageImage(
     pageSource: PageSource?,
     contentScale: ContentScale,
     alignment: Alignment,
+    autoCropMargins: Boolean = false,
+    colorFilter: ColorFilter? = null,
     modifier: Modifier = Modifier,
 ) {
-    val model = remember(pageSource) { pageSource?.toCoilModel() }
+    val platformContext = LocalPlatformContext.current
+    val baseModel = remember(pageSource) { pageSource?.toCoilModel() }
+    val model = remember(baseModel, autoCropMargins, platformContext) {
+        when {
+            baseModel == null -> null
+            autoCropMargins -> ImageRequest.Builder(platformContext)
+                .data(baseModel)
+                .configureAutoCropMargins(true)
+                .build()
+            else -> baseModel
+        }
+    }
     var imageState by remember(model) {
         mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
     }
@@ -834,6 +884,7 @@ internal fun ComicPageImage(
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 alignment = alignment,
+                colorFilter = colorFilter,
                 onState = { state -> imageState = state },
                 modifier = Modifier.fillMaxSize(),
             )

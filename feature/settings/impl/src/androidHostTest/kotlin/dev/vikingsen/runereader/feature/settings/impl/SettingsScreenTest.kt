@@ -222,6 +222,9 @@ class SettingsScreenTest {
 
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Comic Beta"))
         composeRule.onNodeWithText("Comic Beta").assertIsDisplayed()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(
+            androidx.compose.ui.test.hasContentDescription(runBlocking { getString(Res.string.settings_cd_cancel_download) }),
+        )
         composeRule.onNodeWithContentDescription(runBlocking { getString(Res.string.settings_cd_cancel_download) })
             .performClick()
 

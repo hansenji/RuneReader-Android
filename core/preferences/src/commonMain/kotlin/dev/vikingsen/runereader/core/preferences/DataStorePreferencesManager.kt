@@ -20,9 +20,11 @@ import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
+import dev.vikingsen.runereader.core.model.ReaderColorFilter
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ServerProfile
+import dev.vikingsen.runereader.core.model.TapZoneLayout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -169,6 +171,13 @@ class DataStorePreferencesManager(
         val readerBackground: ReaderBackground = ReaderBackground.PURE_BLACK,
         val readerScreenTimeout: ReaderScreenTimeout = ReaderScreenTimeout.SYSTEM_DEFAULT,
         val showPageCounterWhenHudHidden: Boolean = true,
+        val autoCropMargins: Boolean = false,
+        val customBrightnessEnabled: Boolean = false,
+        val customBrightness: Float = 0.5f,
+        val readerColorFilter: ReaderColorFilter = ReaderColorFilter.NONE,
+        val readerContrast: Float = 1.0f,
+        val tapZoneLayout: TapZoneLayout = TapZoneLayout.DEFAULT,
+        val invertTapZones: Boolean = false,
         val prefetchScope: PrefetchScope = PrefetchScope.NEXT_CHAPTER,
         val prefetchWifiOnly: Boolean = true,
         val prefetchCacheLimitMb: Int = 512,
@@ -202,6 +211,13 @@ class DataStorePreferencesManager(
             readerBackground = readerBackground,
             readerScreenTimeout = readerScreenTimeout,
             showPageCounterWhenHudHidden = showPageCounterWhenHudHidden,
+            autoCropMargins = autoCropMargins,
+            customBrightnessEnabled = customBrightnessEnabled,
+            customBrightness = customBrightness,
+            readerColorFilter = readerColorFilter,
+            readerContrast = readerContrast,
+            tapZoneLayout = tapZoneLayout,
+            invertTapZones = invertTapZones,
             prefetchScope = prefetchScope,
             prefetchWifiOnly = prefetchWifiOnly,
             prefetchCacheLimitMb = prefetchCacheLimitMb,
@@ -295,6 +311,13 @@ class DataStorePreferencesManager(
             readerBackground = readerBackground,
             readerScreenTimeout = readerScreenTimeout,
             showPageCounterWhenHudHidden = showPageCounterWhenHudHidden,
+            autoCropMargins = autoCropMargins,
+            customBrightnessEnabled = customBrightnessEnabled,
+            customBrightness = customBrightness,
+            readerColorFilter = readerColorFilter,
+            readerContrast = readerContrast,
+            tapZoneLayout = tapZoneLayout,
+            invertTapZones = invertTapZones,
             prefetchScope = prefetchScope,
             prefetchWifiOnly = prefetchWifiOnly,
             prefetchCacheLimitMb = prefetchCacheLimitMb,

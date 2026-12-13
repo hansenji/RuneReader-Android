@@ -57,6 +57,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -88,6 +89,9 @@ import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.ReaderColorFilter
+import dev.vikingsen.runereader.core.model.TapZoneLayout
+import kotlin.math.roundToInt
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
@@ -139,6 +143,13 @@ fun SettingsRouteScreen(
         onReaderBackgroundSelected = viewModel::onReaderBackgroundSelected,
         onReaderScreenTimeoutSelected = viewModel::onReaderScreenTimeoutSelected,
         onShowPageCounterChanged = viewModel::onShowPageCounterChanged,
+        onAutoCropMarginsChanged = viewModel::onAutoCropMarginsChanged,
+        onCustomBrightnessEnabledChanged = viewModel::onCustomBrightnessEnabledChanged,
+        onCustomBrightnessChanged = viewModel::onCustomBrightnessChanged,
+        onReaderColorFilterSelected = viewModel::onReaderColorFilterSelected,
+        onReaderContrastChanged = viewModel::onReaderContrastChanged,
+        onTapZoneLayoutSelected = viewModel::onTapZoneLayoutSelected,
+        onInvertTapZonesChanged = viewModel::onInvertTapZonesChanged,
         onPrefetchScopeSelected = viewModel::onPrefetchScopeSelected,
         onPrefetchWifiOnlyChanged = viewModel::onPrefetchWifiOnlyChanged,
         onDownloadsWifiOnlyChanged = viewModel::onDownloadsWifiOnlyChanged,
@@ -210,6 +221,13 @@ fun SettingsScreen(
     onConfirmRemoveOpdsCatalog: () -> Unit = {},
     onCancelOpdsDownload: (String) -> Unit = {},
     onDismissOpdsDownload: (String) -> Unit = {},
+    onAutoCropMarginsChanged: (Boolean) -> Unit = {},
+    onCustomBrightnessEnabledChanged: (Boolean) -> Unit = {},
+    onCustomBrightnessChanged: (Float) -> Unit = {},
+    onReaderColorFilterSelected: (ReaderColorFilter) -> Unit = {},
+    onReaderContrastChanged: (Float) -> Unit = {},
+    onTapZoneLayoutSelected: (TapZoneLayout) -> Unit = {},
+    onInvertTapZonesChanged: (Boolean) -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val statusMessageText = uiState.statusMessage?.let { statusMessageText(it) }
@@ -405,6 +423,13 @@ fun SettingsScreen(
                         onReaderBackgroundSelected = onReaderBackgroundSelected,
                         onReaderScreenTimeoutSelected = onReaderScreenTimeoutSelected,
                         onShowPageCounterChanged = onShowPageCounterChanged,
+                        onAutoCropMarginsChanged = onAutoCropMarginsChanged,
+                        onCustomBrightnessEnabledChanged = onCustomBrightnessEnabledChanged,
+                        onCustomBrightnessChanged = onCustomBrightnessChanged,
+                        onReaderColorFilterSelected = onReaderColorFilterSelected,
+                        onReaderContrastChanged = onReaderContrastChanged,
+                        onTapZoneLayoutSelected = onTapZoneLayoutSelected,
+                        onInvertTapZonesChanged = onInvertTapZonesChanged,
                     )
                 }
 
@@ -1000,6 +1025,13 @@ private fun ReaderDefaultsCard(
     onReaderBackgroundSelected: (ReaderBackground) -> Unit,
     onReaderScreenTimeoutSelected: (ReaderScreenTimeout) -> Unit,
     onShowPageCounterChanged: (Boolean) -> Unit,
+    onAutoCropMarginsChanged: (Boolean) -> Unit = {},
+    onCustomBrightnessEnabledChanged: (Boolean) -> Unit = {},
+    onCustomBrightnessChanged: (Float) -> Unit = {},
+    onReaderColorFilterSelected: (ReaderColorFilter) -> Unit = {},
+    onReaderContrastChanged: (Float) -> Unit = {},
+    onTapZoneLayoutSelected: (TapZoneLayout) -> Unit = {},
+    onInvertTapZonesChanged: (Boolean) -> Unit = {},
 ) {
     val prefs = uiState.preferences
     SettingsCard {
@@ -1113,6 +1145,140 @@ private fun ReaderDefaultsCard(
                 subtitle = stringResource(Res.string.settings_reader_page_counter_subtitle),
                 checked = prefs.showPageCounterWhenHudHidden,
                 onCheckedChange = onShowPageCounterChanged,
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            SwitchSettingRow(
+                title = stringResource(Res.string.settings_reader_auto_crop),
+                subtitle = stringResource(Res.string.settings_reader_auto_crop_desc),
+                checked = prefs.autoCropMargins,
+                onCheckedChange = onAutoCropMarginsChanged,
+            )
+
+            SwitchSettingRow(
+                title = stringResource(Res.string.settings_reader_custom_brightness),
+                subtitle = stringResource(Res.string.settings_reader_custom_brightness_desc),
+                checked = prefs.customBrightnessEnabled,
+                onCheckedChange = onCustomBrightnessEnabledChanged,
+            )
+
+            if (prefs.customBrightnessEnabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.settings_reader_custom_brightness),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "${(prefs.customBrightness * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Slider(
+                        value = prefs.customBrightness,
+                        onValueChange = onCustomBrightnessChanged,
+                        valueRange = -0.75f..1.0f,
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(Res.string.settings_reader_color_filter),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ReaderColorFilter.entries.forEach { filter ->
+                        val label = when (filter) {
+                            ReaderColorFilter.NONE -> stringResource(Res.string.settings_reader_color_filter_none)
+                            ReaderColorFilter.GRAYSCALE -> stringResource(Res.string.settings_reader_color_filter_grayscale)
+                            ReaderColorFilter.E_INK_HIGH_CONTRAST -> stringResource(Res.string.settings_reader_color_filter_eink)
+                            ReaderColorFilter.INVERT -> stringResource(Res.string.settings_reader_color_filter_invert)
+                            ReaderColorFilter.SEPIA -> stringResource(Res.string.settings_reader_color_filter_sepia)
+                        }
+                        FilterChip(
+                            selected = prefs.readerColorFilter == filter,
+                            onClick = { onReaderColorFilterSelected(filter) },
+                            label = { Text(text = label) },
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.settings_reader_contrast),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "${(prefs.readerContrast * 100f).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Slider(
+                    value = prefs.readerContrast,
+                    onValueChange = onReaderContrastChanged,
+                    valueRange = 0.5f..2.0f,
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(Res.string.settings_reader_tap_zones),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TapZoneLayout.entries.forEach { layout ->
+                        val label = when (layout) {
+                            TapZoneLayout.DEFAULT -> stringResource(Res.string.settings_reader_tap_zone_default)
+                            TapZoneLayout.L_SHAPED -> stringResource(Res.string.settings_reader_tap_zone_l_shaped)
+                            TapZoneLayout.KINDLE -> stringResource(Res.string.settings_reader_tap_zone_kindle)
+                            TapZoneLayout.EDGE -> stringResource(Res.string.settings_reader_tap_zone_edge)
+                            TapZoneLayout.DISABLED -> stringResource(Res.string.settings_reader_tap_zone_disabled)
+                        }
+                        FilterChip(
+                            selected = prefs.tapZoneLayout == layout,
+                            onClick = { onTapZoneLayoutSelected(layout) },
+                            label = { Text(text = label) },
+                        )
+                    }
+                }
+            }
+
+            SwitchSettingRow(
+                title = stringResource(Res.string.settings_reader_invert_tap_zones),
+                subtitle = stringResource(Res.string.settings_reader_invert_tap_zones_desc),
+                checked = prefs.invertTapZones,
+                onCheckedChange = onInvertTapZonesChanged,
             )
         }
     }

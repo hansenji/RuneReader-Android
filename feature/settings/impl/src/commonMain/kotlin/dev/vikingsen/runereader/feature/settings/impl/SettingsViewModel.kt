@@ -10,11 +10,13 @@ import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
+import dev.vikingsen.runereader.core.model.ReaderColorFilter
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.core.model.SourceDownloadItem
 import dev.vikingsen.runereader.core.model.SourceDownloadKind
+import dev.vikingsen.runereader.core.model.TapZoneLayout
 import dev.vikingsen.runereader.domain.repository.AuthRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.OpdsRepository
@@ -253,6 +255,50 @@ class SettingsViewModel(
     fun onShowPageCounterChanged(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.updatePreferences { it.copy(showPageCounterWhenHudHidden = enabled) }
+        }
+    }
+
+    fun onAutoCropMarginsChanged(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(autoCropMargins = enabled) }
+        }
+    }
+
+    fun onCustomBrightnessEnabledChanged(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(customBrightnessEnabled = enabled) }
+        }
+    }
+
+    fun onCustomBrightnessChanged(brightness: Float) {
+        val clamped = brightness.coerceIn(-0.75f, 1.0f)
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(customBrightness = clamped) }
+        }
+    }
+
+    fun onReaderColorFilterSelected(filter: ReaderColorFilter) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(readerColorFilter = filter) }
+        }
+    }
+
+    fun onReaderContrastChanged(contrast: Float) {
+        val clamped = (kotlin.math.round(contrast * 20f) / 20f).coerceIn(0.5f, 2.0f)
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(readerContrast = clamped) }
+        }
+    }
+
+    fun onTapZoneLayoutSelected(layout: TapZoneLayout) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(tapZoneLayout = layout) }
+        }
+    }
+
+    fun onInvertTapZonesChanged(invert: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(invertTapZones = invert) }
         }
     }
 

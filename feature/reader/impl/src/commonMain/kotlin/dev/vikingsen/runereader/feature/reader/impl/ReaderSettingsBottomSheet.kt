@@ -23,6 +23,8 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -38,8 +40,11 @@ import androidx.compose.ui.unit.dp
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.ReaderBackground
+import dev.vikingsen.runereader.core.model.ReaderColorFilter
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
+import dev.vikingsen.runereader.core.model.TapZoneLayout
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +62,13 @@ internal fun ReaderSettingsBottomSheet(
     onScreenTimeoutChange: (ReaderScreenTimeout) -> Unit,
     onVolumeKeysChange: (Boolean) -> Unit,
     onShowPageCounterChange: (Boolean) -> Unit,
+    onAutoCropMarginsChange: (Boolean) -> Unit = {},
+    onCustomBrightnessEnabledChange: (Boolean) -> Unit = {},
+    onCustomBrightnessChange: (Float) -> Unit = {},
+    onColorFilterChange: (ReaderColorFilter) -> Unit = {},
+    onContrastChange: (Float) -> Unit = {},
+    onTapZoneLayoutChange: (TapZoneLayout) -> Unit = {},
+    onInvertTapZonesChange: (Boolean) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isVertical = settings.readerMode == ReaderMode.VERTICAL
@@ -267,6 +279,133 @@ internal fun ReaderSettingsBottomSheet(
                 checked = settings.showPageCounterWhenHudHidden,
                 enabled = true,
                 onCheckedChange = onShowPageCounterChange,
+            )
+
+            HorizontalDivider(color = ReaderColors.DarkSurfaceVariant)
+
+            SettingToggleRow(
+                title = stringResource(Res.string.reader_setting_auto_crop),
+                subtitle = stringResource(Res.string.reader_setting_auto_crop_desc),
+                checked = settings.autoCropMargins,
+                enabled = true,
+                onCheckedChange = onAutoCropMarginsChange,
+            )
+
+            SettingToggleRow(
+                title = stringResource(Res.string.reader_setting_custom_brightness),
+                subtitle = stringResource(Res.string.reader_setting_custom_brightness_desc),
+                checked = settings.customBrightnessEnabled,
+                enabled = true,
+                onCheckedChange = onCustomBrightnessEnabledChange,
+            )
+
+            if (settings.customBrightnessEnabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SettingSectionTitle(text = stringResource(Res.string.reader_setting_custom_brightness))
+                        Text(
+                            text = stringResource(
+                                Res.string.reader_setting_brightness_value,
+                                (settings.customBrightness * 100f).roundToInt(),
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ReaderColors.RuneCyan,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Slider(
+                        value = settings.customBrightness,
+                        onValueChange = onCustomBrightnessChange,
+                        valueRange = MIN_CUSTOM_BRIGHTNESS..MAX_CUSTOM_BRIGHTNESS,
+                        colors = SliderDefaults.colors(
+                            thumbColor = ReaderColors.RuneCyan,
+                            activeTrackColor = ReaderColors.RuneCyan,
+                            inactiveTrackColor = ReaderColors.DarkSurfaceVariant,
+                        ),
+                    )
+                }
+            }
+
+            SettingSectionTitle(text = stringResource(Res.string.reader_setting_color_filter))
+            ChipRow {
+                ReaderColorFilter.entries.forEach { filter ->
+                    ReaderChip(
+                        selected = settings.colorFilter == filter,
+                        label = stringResource(
+                            when (filter) {
+                                ReaderColorFilter.NONE -> Res.string.reader_color_filter_none
+                                ReaderColorFilter.GRAYSCALE -> Res.string.reader_color_filter_grayscale
+                                ReaderColorFilter.E_INK_HIGH_CONTRAST -> Res.string.reader_color_filter_eink
+                                ReaderColorFilter.INVERT -> Res.string.reader_color_filter_invert
+                                ReaderColorFilter.SEPIA -> Res.string.reader_color_filter_sepia
+                            },
+                        ),
+                        onClick = { onColorFilterChange(filter) },
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingSectionTitle(text = stringResource(Res.string.reader_setting_contrast))
+                    Text(
+                        text = stringResource(
+                            Res.string.reader_setting_contrast_value,
+                            (settings.contrast * 100f).roundToInt(),
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ReaderColors.RuneCyan,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Slider(
+                    value = settings.contrast,
+                    onValueChange = onContrastChange,
+                    valueRange = MIN_READER_CONTRAST..MAX_READER_CONTRAST,
+                    colors = SliderDefaults.colors(
+                        thumbColor = ReaderColors.RuneCyan,
+                        activeTrackColor = ReaderColors.RuneCyan,
+                        inactiveTrackColor = ReaderColors.DarkSurfaceVariant,
+                    ),
+                )
+            }
+
+            HorizontalDivider(color = ReaderColors.DarkSurfaceVariant)
+
+            SettingSectionTitle(text = stringResource(Res.string.reader_setting_tap_zones))
+            ChipRow {
+                TapZoneLayout.entries.forEach { layout ->
+                    ReaderChip(
+                        selected = settings.tapZoneLayout == layout,
+                        enabled = !isVertical,
+                        label = stringResource(
+                            when (layout) {
+                                TapZoneLayout.DEFAULT -> Res.string.reader_tap_zone_default
+                                TapZoneLayout.L_SHAPED -> Res.string.reader_tap_zone_l_shaped
+                                TapZoneLayout.KINDLE -> Res.string.reader_tap_zone_kindle
+                                TapZoneLayout.EDGE -> Res.string.reader_tap_zone_edge
+                                TapZoneLayout.DISABLED -> Res.string.reader_tap_zone_disabled
+                            },
+                        ),
+                        onClick = { onTapZoneLayoutChange(layout) },
+                    )
+                }
+            }
+
+            SettingToggleRow(
+                title = stringResource(Res.string.reader_setting_invert_tap_zones),
+                subtitle = stringResource(Res.string.reader_setting_invert_tap_zones_desc),
+                checked = settings.invertTapZones,
+                enabled = !isVertical && settings.tapZoneLayout != TapZoneLayout.DISABLED,
+                onCheckedChange = onInvertTapZonesChange,
             )
         }
     }

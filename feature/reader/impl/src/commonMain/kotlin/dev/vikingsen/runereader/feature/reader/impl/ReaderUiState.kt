@@ -12,9 +12,11 @@ import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.PageSource
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
+import dev.vikingsen.runereader.core.model.ReaderColorFilter
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
 import dev.vikingsen.runereader.core.model.ReaderSpread
+import dev.vikingsen.runereader.core.model.TapZoneLayout
 import dev.vikingsen.runereader.feature.reader.api.ChapterStartPosition
 
 @Immutable
@@ -27,6 +29,13 @@ internal data class ReaderSessionSettings(
     val screenTimeout: ReaderScreenTimeout = ReaderScreenTimeout.SYSTEM_DEFAULT,
     val volumeKeysEnabled: Boolean = false,
     val showPageCounterWhenHudHidden: Boolean = true,
+    val autoCropMargins: Boolean = false,
+    val customBrightnessEnabled: Boolean = false,
+    val customBrightness: Float = 0.5f,
+    val colorFilter: ReaderColorFilter = ReaderColorFilter.NONE,
+    val contrast: Float = 1.0f,
+    val tapZoneLayout: TapZoneLayout = TapZoneLayout.DEFAULT,
+    val invertTapZones: Boolean = false,
 )
 
 @Immutable

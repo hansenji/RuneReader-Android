@@ -73,8 +73,10 @@ import dev.vikingsen.runereader.core.model.EpubTextAlign
 import dev.vikingsen.runereader.core.model.EpubTheme
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.ReaderBackground
+import dev.vikingsen.runereader.core.model.ReaderColorFilter
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
+import dev.vikingsen.runereader.core.model.TapZoneLayout
 import dev.vikingsen.runereader.feature.reader.api.ReaderRoute
 import dev.vikingsen.runereader.feature.reader.impl.epub.EpubReaderScreen
 import kotlinx.coroutines.channels.BufferOverflow
@@ -146,6 +148,13 @@ internal fun ReaderRouteScreen(
         onScreenTimeoutChange = viewModel::setScreenTimeout,
         onVolumeKeysChange = viewModel::setVolumeKeysEnabled,
         onShowPageCounterChange = viewModel::setShowPageCounterWhenHudHidden,
+        onAutoCropMarginsChange = viewModel::setAutoCropMargins,
+        onCustomBrightnessEnabledChange = viewModel::setCustomBrightnessEnabled,
+        onCustomBrightnessChange = viewModel::setCustomBrightness,
+        onColorFilterChange = viewModel::setReaderColorFilter,
+        onContrastChange = viewModel::setReaderContrast,
+        onTapZoneLayoutChange = viewModel::setTapZoneLayout,
+        onInvertTapZonesChange = viewModel::setInvertTapZones,
         onSpreadSelected = viewModel::onSpreadSelected,
         onGoToPage = viewModel::goToPage,
         onVerticalVisiblePageChanged = viewModel::onVerticalVisiblePageChanged,
@@ -200,6 +209,13 @@ internal fun ReaderScreen(
     onScreenTimeoutChange: (ReaderScreenTimeout) -> Unit = {},
     onVolumeKeysChange: (Boolean) -> Unit,
     onShowPageCounterChange: (Boolean) -> Unit,
+    onAutoCropMarginsChange: (Boolean) -> Unit = {},
+    onCustomBrightnessEnabledChange: (Boolean) -> Unit = {},
+    onCustomBrightnessChange: (Float) -> Unit = {},
+    onColorFilterChange: (ReaderColorFilter) -> Unit = {},
+    onContrastChange: (Float) -> Unit = {},
+    onTapZoneLayoutChange: (TapZoneLayout) -> Unit = {},
+    onInvertTapZonesChange: (Boolean) -> Unit = {},
     onSpreadSelected: (Int) -> Unit,
     onGoToPage: (Int) -> Unit,
     onVerticalVisiblePageChanged: (Int) -> Unit,
@@ -270,6 +286,22 @@ internal fun ReaderScreen(
             ?: epubState?.screenTimeout
             ?: ReaderScreenTimeout.SYSTEM_DEFAULT,
         interactionEvents = interactionEvents,
+    )
+
+    val customBrightnessEnabled = readingState?.settings?.customBrightnessEnabled
+        ?: epubState?.preferences?.customBrightnessEnabled
+        ?: false
+    val customBrightnessValue = readingState?.settings?.customBrightness
+        ?: epubState?.preferences?.customBrightness
+        ?: 0.5f
+    ReaderBrightnessEffect(
+        enabled = customBrightnessEnabled,
+        brightness = customBrightnessValue,
+    )
+    val brightnessDimAlpha = computeBrightnessDimAlpha(
+        enabled = customBrightnessEnabled,
+        brightness = customBrightnessValue,
+        hardwareBrightnessSupported = isHardwareBrightnessSupported,
     )
 
     val canvasColor = when (readingState?.settings?.background) {
@@ -490,6 +522,13 @@ internal fun ReaderScreen(
                         onScreenTimeoutChange = onScreenTimeoutChange,
                         onVolumeKeysChange = onVolumeKeysChange,
                         onShowPageCounterChange = onShowPageCounterChange,
+                        onAutoCropMarginsChange = onAutoCropMarginsChange,
+                        onCustomBrightnessEnabledChange = onCustomBrightnessEnabledChange,
+                        onCustomBrightnessChange = onCustomBrightnessChange,
+                        onColorFilterChange = onColorFilterChange,
+                        onContrastChange = onContrastChange,
+                        onTapZoneLayoutChange = onTapZoneLayoutChange,
+                        onInvertTapZonesChange = onInvertTapZonesChange,
                     )
                 }
             }
@@ -520,9 +559,23 @@ internal fun ReaderScreen(
                     onTextAlignChange = onEpubTextAlignChange,
                     onScreenTimeoutChange = onScreenTimeoutChange,
                     onVolumeKeysChange = onVolumeKeysChange,
+                    onCustomBrightnessEnabledChange = onCustomBrightnessEnabledChange,
+                    onCustomBrightnessChange = onCustomBrightnessChange,
+                    onColorFilterChange = onColorFilterChange,
+                    onContrastChange = onContrastChange,
+                    onTapZoneLayoutChange = onTapZoneLayoutChange,
+                    onInvertTapZonesChange = onInvertTapZonesChange,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+        }
+
+        if (brightnessDimAlpha > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = brightnessDimAlpha)),
+            )
         }
 
         val activeKosyncPrompt = readingState?.kosyncPrompt ?: epubState?.kosyncPrompt

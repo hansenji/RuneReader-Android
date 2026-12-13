@@ -7,8 +7,10 @@ import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
+import dev.vikingsen.runereader.core.model.ReaderColorFilter
 import dev.vikingsen.runereader.core.model.ReaderMode
 import dev.vikingsen.runereader.core.model.ReaderScreenTimeout
+import dev.vikingsen.runereader.core.model.TapZoneLayout
 import dev.vikingsen.runereader.core.preferences.di.corePreferencesModule
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -97,6 +99,13 @@ class DataStorePreferencesManagerTest {
                 readerBackground = ReaderBackground.DARK_BG,
                 readerScreenTimeout = ReaderScreenTimeout.FIVE_MINUTES,
                 showPageCounterWhenHudHidden = false,
+                autoCropMargins = true,
+                customBrightnessEnabled = true,
+                customBrightness = -0.25f,
+                readerColorFilter = ReaderColorFilter.E_INK_HIGH_CONTRAST,
+                readerContrast = 1.4f,
+                tapZoneLayout = TapZoneLayout.L_SHAPED,
+                invertTapZones = true,
                 prefetchScope = PrefetchScope.NEXT_CHAPTER,
                 prefetchWifiOnly = false,
                 prefetchCacheLimitMb = 1024,
@@ -115,6 +124,13 @@ class DataStorePreferencesManagerTest {
         assertEquals(ReaderBackground.DARK_BG, updated.readerBackground)
         assertEquals(ReaderScreenTimeout.FIVE_MINUTES, updated.readerScreenTimeout)
         assertFalse(updated.showPageCounterWhenHudHidden)
+        assertTrue(updated.autoCropMargins)
+        assertTrue(updated.customBrightnessEnabled)
+        assertEquals(-0.25f, updated.customBrightness, 0.001f)
+        assertEquals(ReaderColorFilter.E_INK_HIGH_CONTRAST, updated.readerColorFilter)
+        assertEquals(1.4f, updated.readerContrast, 0.001f)
+        assertEquals(TapZoneLayout.L_SHAPED, updated.tapZoneLayout)
+        assertTrue(updated.invertTapZones)
         assertEquals(PrefetchScope.NEXT_CHAPTER, updated.prefetchScope)
         assertFalse(updated.prefetchWifiOnly)
         assertEquals(1024, updated.prefetchCacheLimitMb)

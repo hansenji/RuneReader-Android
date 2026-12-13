@@ -21,3 +21,11 @@ internal expect fun ReaderScreenTimeoutEffect(
     timeout: ReaderScreenTimeout,
     interactionEvents: Flow<Unit>,
 )
+
+internal expect val isHardwareBrightnessSupported: Boolean
+
+@Composable
+internal expect fun ReaderBrightnessEffect(
+    enabled: Boolean,
+    brightness: Float,
+)

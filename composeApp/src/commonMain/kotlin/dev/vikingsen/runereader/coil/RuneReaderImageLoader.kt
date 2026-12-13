@@ -14,6 +14,7 @@ import dev.vikingsen.runereader.core.network.coil.KavitaImageFetcher
 import dev.vikingsen.runereader.core.network.coil.KavitaImageKeyer
 import dev.vikingsen.runereader.core.network.coil.OpdsImageFetcher
 import dev.vikingsen.runereader.core.network.coil.OpdsImageKeyer
+import dev.vikingsen.runereader.feature.reader.impl.MarginCropInterceptor
 import okio.Path
 import org.koin.core.Koin
 
@@ -44,6 +45,7 @@ fun createRuneReaderImageLoader(
             add(pdfPageFetcherFactory)
             add(epubResourceKeyer)
             add(epubResourceFetcherFactory)
+            add(MarginCropInterceptor)
         }
         .memoryCache {
             MemoryCache.Builder().apply {
