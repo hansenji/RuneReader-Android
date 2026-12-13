@@ -56,6 +56,7 @@ class LocalComicRepositoryImpl(
         uri: String,
         isActionView: Boolean,
         titleOverride: String?,
+        sourceOpdsCatalogId: String?,
     ): Result<LocalComic> = withContext(Dispatchers.IO) {
         var persistedResult: PersistedLocalComicUri? = null
         var createdCoverFile: Path? = null
@@ -122,6 +123,7 @@ class LocalComicRepositoryImpl(
                 lastOpenedAtEpochMs = now,
                 createdAtEpochMs = now,
                 kosyncHash = kosyncHash,
+                sourceOpdsCatalogId = sourceOpdsCatalogId,
             )
             val id = localComicDao.upsertPreservingId(entity)
             val saved = localComicDao.getById(id) ?: entity.copy(id = id)

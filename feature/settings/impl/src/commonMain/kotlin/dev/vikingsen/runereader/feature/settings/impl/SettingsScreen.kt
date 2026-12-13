@@ -92,6 +92,7 @@ import dev.vikingsen.runereader.core.model.KosyncConfig
 import dev.vikingsen.runereader.core.model.KosyncDocumentMatchMode
 import dev.vikingsen.runereader.core.model.KosyncServerType
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
+import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
@@ -199,7 +200,14 @@ fun SettingsScreen(
     onConfirmRenameServer: (serverId: String, newName: String) -> Unit = { _, _ -> },
     onOpenAddOpdsCatalog: (OpdsCatalogProfile?) -> Unit = {},
     onDismissOpdsCatalogDialog: () -> Unit = {},
-    onSaveOpdsCatalog: (name: String, url: String, username: String, password: String) -> Unit = { _, _, _, _ -> },
+    onSaveOpdsCatalog: (
+        name: String,
+        url: String,
+        username: String,
+        password: String,
+        serverType: OpdsServerType,
+        kosyncEnabled: Boolean,
+    ) -> Unit = { _, _, _, _, _, _ -> },
     onRequestRemoveOpdsCatalog: (OpdsCatalogProfile) -> Unit = {},
     onDismissRemoveOpdsCatalogDialog: () -> Unit = {},
     onConfirmRemoveOpdsCatalog: () -> Unit = {},
@@ -1382,9 +1390,22 @@ private fun OpdsCatalogsCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (!catalog.username.isNullOrBlank()) {
+                        val badgeParts = buildList {
+                            when (catalog.serverType) {
+                                OpdsServerType.CALIBRE_WEB_AUTOMATED -> add("Calibre-Web-Automated")
+                                OpdsServerType.KAVITA -> add("Kavita")
+                                OpdsServerType.GENERIC -> Unit
+                            }
+                            if (catalog.kosyncEnabled && catalog.resolvedKosyncUrl() != null) {
+                                add("KOSync")
+                            }
+                            if (!catalog.username.isNullOrBlank()) {
+                                add("Basic Auth (${catalog.username})")
+                            }
+                        }
+                        if (badgeParts.isNotEmpty()) {
                             Text(
-                                text = "Basic Auth (${catalog.username})",
+                                text = badgeParts.joinToString(" • "),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -1423,29 +1444,76 @@ private fun OpdsCatalogsCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsOpdsCatalogDialog(
     editing: OpdsCatalogProfile?,
     isSaving: Boolean,
     errorMessage: String?,
     onDismiss: () -> Unit,
-    onSave: (name: String, url: String, username: String, password: String) -> Unit,
+    onSave: (
+        name: String,
+        url: String,
+        username: String,
+        password: String,
+        serverType: OpdsServerType,
+        kosyncEnabled: Boolean,
+    ) -> Unit,
 ) {
     var name by remember(editing?.id) { mutableStateOf(editing?.name.orEmpty()) }
     var url by remember(editing?.id) { mutableStateOf(editing?.catalogUrl.orEmpty()) }
     var username by remember(editing?.id) { mutableStateOf(editing?.username.orEmpty()) }
     var password by remember(editing?.id) { mutableStateOf("") }
+    var serverType by remember(editing?.id) { mutableStateOf(editing?.serverType ?: OpdsServerType.GENERIC) }
+    var kosyncEnabled by remember(editing?.id) { mutableStateOf(editing?.kosyncEnabled ?: false) }
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         title = { Text(if (editing != null) "Edit OPDS Catalog" else "Add OPDS Catalog") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Server Type",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    OpdsServerType.entries.forEach { option ->
+                        val label = when (option) {
+                            OpdsServerType.GENERIC -> "Generic OPDS"
+                            OpdsServerType.CALIBRE_WEB_AUTOMATED -> "Calibre-Web-Automated"
+                            OpdsServerType.KAVITA -> "Kavita"
+                        }
+                        FilterChip(
+                            selected = serverType == option,
+                            onClick = {
+                                serverType = option
+                                kosyncEnabled = option != OpdsServerType.GENERIC
+                            },
+                            enabled = !isSaving,
+                            label = { Text(label) },
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
                     label = { Text("Catalog URL") },
-                    placeholder = { Text("https://example.com/opds") },
+                    placeholder = {
+                        Text(
+                            when (serverType) {
+                                OpdsServerType.CALIBRE_WEB_AUTOMATED -> "https://cwa.example.com/opds"
+                                OpdsServerType.KAVITA -> "https://kavita.example.com/api/opds/<AuthKey>"
+                                OpdsServerType.GENERIC -> "https://example.com/opds"
+                            },
+                        )
+                    },
                     singleLine = true,
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
@@ -1483,6 +1551,20 @@ private fun SettingsOpdsCatalogDialog(
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (serverType != OpdsServerType.GENERIC) {
+                    SwitchSettingRow(
+                        title = "Sync progress via KOSync",
+                        subtitle = when (serverType) {
+                            OpdsServerType.CALIBRE_WEB_AUTOMATED ->
+                                "Syncs books from this catalog to /kosync using your CWA credentials."
+                            OpdsServerType.KAVITA ->
+                                "Syncs books from this catalog to /api/koreader/<AuthKey>."
+                            OpdsServerType.GENERIC -> ""
+                        },
+                        checked = kosyncEnabled,
+                        onCheckedChange = { kosyncEnabled = it },
+                    )
+                }
                 if (!errorMessage.isNullOrBlank()) {
                     Text(
                         text = errorMessage,
@@ -1494,7 +1576,7 @@ private fun SettingsOpdsCatalogDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(name, url, username, password) },
+                onClick = { onSave(name, url, username, password, serverType, kosyncEnabled) },
                 enabled = url.trim().isNotEmpty() && !isSaving,
             ) {
                 if (isSaving) {

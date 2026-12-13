@@ -51,6 +51,7 @@ interface LocalComicDao {
                         comic.createdAtEpochMs
                     },
                     kosyncHash = comic.kosyncHash ?: existing.kosyncHash,
+                    sourceOpdsCatalogId = comic.sourceOpdsCatalogId ?: existing.sourceOpdsCatalogId,
                 ),
             )
             existing.id

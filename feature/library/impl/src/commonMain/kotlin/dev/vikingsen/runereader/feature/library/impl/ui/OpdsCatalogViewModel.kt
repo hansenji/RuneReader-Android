@@ -6,6 +6,7 @@ import dev.vikingsen.runereader.core.model.OpdsAcquisition
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.OpdsEntry
 import dev.vikingsen.runereader.core.model.OpdsFeed
+import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.domain.repository.OpdsRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -273,6 +274,8 @@ class OpdsCatalogViewModel(
         catalogUrl: String,
         username: String,
         password: String,
+        serverType: OpdsServerType = OpdsServerType.GENERIC,
+        kosyncEnabled: Boolean = false,
     ) {
         if (_uiState.value.isSavingCatalog) return
         val editingId = _uiState.value.editingCatalog?.id
@@ -284,6 +287,8 @@ class OpdsCatalogViewModel(
                 username = username.trim().ifBlank { null },
                 password = password.ifEmpty { null },
                 editingCatalogId = editingId,
+                serverType = serverType,
+                kosyncEnabled = kosyncEnabled && serverType != OpdsServerType.GENERIC,
             ).fold(
                 onSuccess = { saved ->
                     loadedCatalogId = saved.id

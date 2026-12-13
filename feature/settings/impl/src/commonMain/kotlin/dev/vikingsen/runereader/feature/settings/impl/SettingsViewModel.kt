@@ -9,6 +9,7 @@ import dev.vikingsen.runereader.core.model.KosyncConfig
 import dev.vikingsen.runereader.core.model.KosyncDocumentMatchMode
 import dev.vikingsen.runereader.core.model.KosyncServerType
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
+import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
@@ -331,6 +332,8 @@ class SettingsViewModel(
         catalogUrl: String,
         username: String,
         password: String,
+        serverType: OpdsServerType = OpdsServerType.GENERIC,
+        kosyncEnabled: Boolean = false,
     ) {
         val repo = opdsRepository ?: return
         if (localUiState.value.isSavingOpdsCatalog) return
@@ -343,6 +346,8 @@ class SettingsViewModel(
                 username = username.trim().ifBlank { null },
                 password = password.ifEmpty { null },
                 editingCatalogId = editingId,
+                serverType = serverType,
+                kosyncEnabled = kosyncEnabled && serverType != OpdsServerType.GENERIC,
             ).fold(
                 onSuccess = {
                     localUiState.update {

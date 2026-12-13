@@ -49,7 +49,7 @@ class ProgressSyncEngine(
         if (progress.localComicId != null && progress.chapterId == null) {
             val localComicId = progress.localComicId!!
             val key = ReadingProgressEntity.localKey(localComicId)
-            val kosyncEnabled = kosyncRepository?.isSyncEnabled() == true
+            val kosyncEnabled = kosyncRepository?.isSyncEnabledForBook(localComicId) == true
             val entity = progress.copy(
                 id = key,
                 serverId = null,

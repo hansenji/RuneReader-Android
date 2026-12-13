@@ -679,6 +679,7 @@ abstract class RuneReaderDatabase : RoomDatabase() {
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(connection: SQLiteConnection) {
                 connection.execSQL("ALTER TABLE `local_comics` ADD COLUMN `kosyncHash` TEXT")
+                connection.execSQL("ALTER TABLE `local_comics` ADD COLUMN `sourceOpdsCatalogId` TEXT")
             }
         }
     }

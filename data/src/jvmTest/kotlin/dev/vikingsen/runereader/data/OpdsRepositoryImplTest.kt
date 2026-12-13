@@ -86,6 +86,7 @@ class OpdsRepositoryImplTest {
             uri: String,
             isActionView: Boolean,
             titleOverride: String?,
+            sourceOpdsCatalogId: String?,
         ): Result<LocalComic> {
             lastImportedUri = uri
             lastTitleOverride = titleOverride

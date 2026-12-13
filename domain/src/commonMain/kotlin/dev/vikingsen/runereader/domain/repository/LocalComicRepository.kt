@@ -10,6 +10,7 @@ interface LocalComicRepository {
         uri: String,
         isActionView: Boolean = false,
         titleOverride: String? = null,
+        sourceOpdsCatalogId: String? = null,
     ): Result<LocalComic>
 
     suspend fun deleteLocalComic(id: Long)

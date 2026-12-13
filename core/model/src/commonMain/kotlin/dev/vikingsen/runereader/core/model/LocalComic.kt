@@ -10,4 +10,5 @@ data class LocalComic(
     val createdAtEpochMs: Long,
     val currentPage: Int = 0,
     val kosyncHash: String? = null,
+    val sourceOpdsCatalogId: String? = null,
 )

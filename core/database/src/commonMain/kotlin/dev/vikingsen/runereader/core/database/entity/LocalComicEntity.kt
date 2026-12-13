@@ -19,4 +19,5 @@ data class LocalComicEntity(
     val lastOpenedAtEpochMs: Long,
     val createdAtEpochMs: Long,
     val kosyncHash: String? = null,
+    val sourceOpdsCatalogId: String? = null,
 )

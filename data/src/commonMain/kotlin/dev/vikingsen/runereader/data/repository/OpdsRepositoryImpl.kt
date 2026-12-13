@@ -7,6 +7,7 @@ import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.OpdsEntry
 import dev.vikingsen.runereader.core.model.OpdsFeed
 import dev.vikingsen.runereader.core.model.OpdsSearchLink
+import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.core.model.defaultServerProfileName
 import dev.vikingsen.runereader.core.network.OpdsCredentials
 import dev.vikingsen.runereader.core.network.OpdsRemoteDataSource
@@ -66,6 +67,9 @@ internal class OpdsRepositoryImpl(
         username: String?,
         password: String?,
         editingCatalogId: String?,
+        serverType: OpdsServerType,
+        kosyncEnabled: Boolean,
+        kosyncUrlOverride: String?,
     ): Result<OpdsCatalogProfile> = withContext(Dispatchers.IO) {
         try {
             val normalizedUrl = OpdsUrlResolver.normalizeCatalogUrl(catalogUrl)
@@ -107,6 +111,9 @@ internal class OpdsRepositoryImpl(
                 catalogUrl = normalizedUrl,
                 username = cleanUser,
                 createdAtEpochMs = matchingExisting?.createdAtEpochMs ?: clock(),
+                serverType = serverType,
+                kosyncEnabled = kosyncEnabled,
+                kosyncUrlOverride = kosyncUrlOverride?.trim()?.ifBlank { null },
             )
 
             if (cleanUser != null && effectivePassword != null) {
@@ -217,6 +224,7 @@ internal class OpdsRepositoryImpl(
                 uri = fileUri,
                 isActionView = false,
                 titleOverride = entry.title,
+                sourceOpdsCatalogId = catalogId,
             ).getOrThrow().let { Result.success(it) }
         } catch (e: CancellationException) {
             runCatching { fileSystem.delete(tmpPath) }

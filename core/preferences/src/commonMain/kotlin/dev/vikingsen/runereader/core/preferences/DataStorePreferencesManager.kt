@@ -17,6 +17,7 @@ import dev.vikingsen.runereader.core.model.KosyncConfig
 import dev.vikingsen.runereader.core.model.KosyncDocumentMatchMode
 import dev.vikingsen.runereader.core.model.KosyncServerType
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
+import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.core.model.PrefetchScope
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderMode
@@ -109,6 +110,9 @@ class DataStorePreferencesManager(
         val catalogUrl: String,
         val username: String? = null,
         val createdAtEpochMs: Long = 0L,
+        val serverType: OpdsServerType = OpdsServerType.GENERIC,
+        val kosyncEnabled: Boolean = false,
+        val kosyncUrlOverride: String? = null,
     ) {
         fun toModel(): OpdsCatalogProfile = OpdsCatalogProfile(
             id = id,
@@ -116,6 +120,9 @@ class DataStorePreferencesManager(
             catalogUrl = catalogUrl,
             username = username,
             createdAtEpochMs = createdAtEpochMs,
+            serverType = serverType,
+            kosyncEnabled = kosyncEnabled,
+            kosyncUrlOverride = kosyncUrlOverride,
         )
     }
 
@@ -251,6 +258,9 @@ class DataStorePreferencesManager(
             catalogUrl = catalogUrl,
             username = username,
             createdAtEpochMs = createdAtEpochMs,
+            serverType = serverType,
+            kosyncEnabled = kosyncEnabled,
+            kosyncUrlOverride = kosyncUrlOverride,
         )
 
         private fun KosyncConfig.toDto(): KosyncConfigDto = KosyncConfigDto(

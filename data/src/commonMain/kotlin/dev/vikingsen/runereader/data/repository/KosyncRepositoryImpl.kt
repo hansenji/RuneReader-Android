@@ -3,9 +3,13 @@ package dev.vikingsen.runereader.data.repository
 import dev.vikingsen.runereader.core.database.dao.LocalComicDao
 import dev.vikingsen.runereader.core.database.dao.ReadingProgressDao
 import dev.vikingsen.runereader.core.database.entity.LocalComicEntity
+import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.KosyncConfig
 import dev.vikingsen.runereader.core.model.KosyncDocumentMatchMode
 import dev.vikingsen.runereader.core.model.KosyncRemoteProgress
+import dev.vikingsen.runereader.core.model.KosyncServerType
+import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
+import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.core.network.KosyncHasher
 import dev.vikingsen.runereader.core.network.KosyncRemoteDataSource
 import dev.vikingsen.runereader.core.preferences.PreferencesManager
@@ -26,10 +30,23 @@ class KosyncRepositoryImpl(
     private val uriHandler: LocalComicUriHandler,
 ) : KosyncRepository {
 
+    private data class ResolvedKosyncTarget(
+        val config: KosyncConfig,
+        val password: String?,
+        val serverKey: String,
+    )
+
     override suspend fun isSyncEnabled(): Boolean {
-        val config = preferencesManager.getPreferences().kosyncConfig
-        return config.enabled && config.isConfigured
+        val prefs = preferencesManager.getPreferences()
+        if (prefs.kosyncConfig.enabled && prefs.kosyncConfig.isConfigured) return true
+        return prefs.opdsCatalogs.any { it.kosyncEnabled && it.resolvedKosyncUrl() != null }
     }
+
+    override suspend fun isSyncEnabledForBook(localComicId: Long): Boolean =
+        withContext(Dispatchers.IO) {
+            val comic = localComicDao.getById(localComicId) ?: return@withContext false
+            resolveTargetForBook(comic) != null
+        }
 
     override suspend fun hasStoredPassword(): Boolean =
         !tokenStorage.getKosyncPassword().isNullOrEmpty()
@@ -77,13 +94,12 @@ class KosyncRepositoryImpl(
 
     override suspend fun fetchRemoteProgress(localComicId: Long): Result<KosyncRemoteProgress?> =
         withContext(Dispatchers.IO) {
-            val config = loadActiveConfig() ?: return@withContext Result.success(null)
             val comic = localComicDao.getById(localComicId) ?: return@withContext Result.success(null)
-            val documentKey = resolveDocumentKey(comic, config) ?: return@withContext Result.success(null)
-            val password = tokenStorage.getKosyncPassword()
+            val target = resolveTargetForBook(comic) ?: return@withContext Result.success(null)
+            val documentKey = resolveDocumentKey(comic, target.config) ?: return@withContext Result.success(null)
             remoteDataSource.getProgress(
-                config = config,
-                password = password,
+                config = target.config,
+                password = target.password,
                 document = documentKey,
             )
         }
@@ -94,15 +110,14 @@ class KosyncRepositoryImpl(
         totalPages: Int,
         locator: String?,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val config = loadActiveConfig() ?: return@withContext Result.success(Unit)
         val comic = localComicDao.getById(localComicId) ?: return@withContext Result.success(Unit)
-        val documentKey = resolveDocumentKey(comic, config) ?: return@withContext Result.success(Unit)
-        val password = tokenStorage.getKosyncPassword()
+        val target = resolveTargetForBook(comic) ?: return@withContext Result.success(Unit)
+        val documentKey = resolveDocumentKey(comic, target.config) ?: return@withContext Result.success(Unit)
         val percentage = calculatePercentage(pageNum, totalPages)
         val progressString = formatProgressLocator(pageNum, locator)
         remoteDataSource.putProgress(
-            config = config,
-            password = password,
+            config = target.config,
+            password = target.password,
             document = documentKey,
             progress = progressString,
             percentage = percentage,
@@ -110,13 +125,12 @@ class KosyncRepositoryImpl(
     }
 
     override suspend fun flushDirtyLocalProgress(): Result<Int> = withContext(Dispatchers.IO) {
-        val config = loadActiveConfig() ?: return@withContext Result.success(0)
         val dirtyRows = readingProgressDao.getDirtyLocalProgress()
         if (dirtyRows.isEmpty()) return@withContext Result.success(0)
-        val password = tokenStorage.getKosyncPassword()
 
         var flushed = 0
         var firstError: Throwable? = null
+        val failedTargets = mutableSetOf<String>()
         for (row in dirtyRows) {
             val localComicId = row.localComicId ?: continue
             val comic = localComicDao.getById(localComicId)
@@ -124,11 +138,13 @@ class KosyncRepositoryImpl(
                 readingProgressDao.markClean(row.id)
                 continue
             }
-            val documentKey = resolveDocumentKey(comic, config) ?: continue
+            val target = resolveTargetForBook(comic) ?: continue
+            if (target.serverKey in failedTargets) continue
+            val documentKey = resolveDocumentKey(comic, target.config) ?: continue
             try {
                 val result = remoteDataSource.putProgress(
-                    config = config,
-                    password = password,
+                    config = target.config,
+                    password = target.password,
                     document = documentKey,
                     progress = formatProgressLocator(row.pageNum, row.locator),
                     percentage = calculatePercentage(row.pageNum, row.totalPages),
@@ -142,8 +158,8 @@ class KosyncRepositoryImpl(
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
+                failedTargets.add(target.serverKey)
                 if (firstError == null) firstError = t
-                break
             }
         }
         if (firstError != null && flushed == 0) {
@@ -154,13 +170,71 @@ class KosyncRepositoryImpl(
     }
 
     @OptIn(ExperimentalUuidApi::class)
-    private suspend fun loadActiveConfig(): KosyncConfig? {
-        val config = preferencesManager.getPreferences().kosyncConfig
-        if (!config.enabled || !config.isConfigured) return null
-        if (config.deviceId.isNotBlank()) return config
-        val generated = config.copy(deviceId = Uuid.random().toString())
-        preferencesManager.updatePreferences { prefs -> prefs.copy(kosyncConfig = generated) }
+    private suspend fun ensureGlobalDeviceIdentity(prefs: AppPreferences): KosyncConfig {
+        val global = prefs.kosyncConfig
+        if (global.deviceId.isNotBlank()) return global
+        val generated = global.copy(deviceId = Uuid.random().toString())
+        preferencesManager.updatePreferences { current -> current.copy(kosyncConfig = generated) }
         return generated
+    }
+
+    /**
+     * Resolves the KOSync destination for a specific local/OPDS book:
+     * 1. If the book was sourced from an OPDS catalog that has KOSync enabled (e.g. Calibre-Web-Automated
+     *    or Kavita OPDS), sync directly with that source server using its catalog credentials.
+     * 2. Otherwise, fall back to the global KOSync configuration (if enabled and configured).
+     */
+    private suspend fun resolveTargetForBook(comic: LocalComicEntity): ResolvedKosyncTarget? {
+        val prefs = preferencesManager.getPreferences()
+        val sourceCatalogId = comic.sourceOpdsCatalogId ?: extractOpdsCatalogIdFromUri(comic.uri)
+        if (sourceCatalogId != null) {
+            val catalog = prefs.opdsCatalogs.firstOrNull {
+                it.id == sourceCatalogId || sanitizePathSegment(it.id) == sourceCatalogId
+            }
+            if (catalog != null && catalog.kosyncEnabled) {
+                val kosyncUrl = catalog.resolvedKosyncUrl()
+                if (!kosyncUrl.isNullOrBlank()) {
+                    val globalIdentity = ensureGlobalDeviceIdentity(prefs)
+                    val config = buildCatalogKosyncConfig(catalog, kosyncUrl, globalIdentity)
+                    val password = tokenStorage.getOpdsPassword(catalog.id)
+                    return ResolvedKosyncTarget(
+                        config = config,
+                        password = password,
+                        serverKey = "opds:${catalog.id}",
+                    )
+                }
+            }
+        }
+
+        val global = prefs.kosyncConfig
+        if (!global.enabled || !global.isConfigured) return null
+        val readyGlobal = ensureGlobalDeviceIdentity(prefs)
+        return ResolvedKosyncTarget(
+            config = readyGlobal,
+            password = tokenStorage.getKosyncPassword(),
+            serverKey = "global",
+        )
+    }
+
+    private fun buildCatalogKosyncConfig(
+        catalog: OpdsCatalogProfile,
+        kosyncUrl: String,
+        globalIdentity: KosyncConfig,
+    ): KosyncConfig {
+        val kosyncType = when (catalog.serverType) {
+            OpdsServerType.CALIBRE_WEB_AUTOMATED -> KosyncServerType.CALIBRE_WEB_AUTOMATED
+            OpdsServerType.KAVITA -> KosyncServerType.KAVITA
+            OpdsServerType.GENERIC -> KosyncServerType.STANDARD
+        }
+        return KosyncConfig(
+            enabled = true,
+            serverType = kosyncType,
+            serverUrl = kosyncUrl,
+            username = catalog.username.orEmpty(),
+            deviceName = globalIdentity.deviceName.ifBlank { "Rune Reader" },
+            deviceId = globalIdentity.deviceId,
+            matchMode = globalIdentity.matchMode,
+        )
     }
 
     private suspend fun resolveDocumentKey(
@@ -186,6 +260,14 @@ class KosyncRepositoryImpl(
     }
 
     companion object {
+        private val OPDS_PATH_SEGMENT_REGEX = Regex("""/local_comics/opds/([^/]+)/""")
+
+        internal fun extractOpdsCatalogIdFromUri(uri: String): String? =
+            OPDS_PATH_SEGMENT_REGEX.find(uri)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+
+        private fun sanitizePathSegment(raw: String): String =
+            raw.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "default" }
+
         internal fun calculatePercentage(pageNum: Int, totalPages: Int): Double {
             if (totalPages <= 1) {
                 return if (pageNum > 0) 1.0 else 0.0

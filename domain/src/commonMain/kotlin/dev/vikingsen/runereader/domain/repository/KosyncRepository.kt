@@ -6,6 +6,8 @@ import dev.vikingsen.runereader.core.model.KosyncRemoteProgress
 interface KosyncRepository {
     suspend fun isSyncEnabled(): Boolean
 
+    suspend fun isSyncEnabledForBook(localComicId: Long): Boolean = isSyncEnabled()
+
     suspend fun hasStoredPassword(): Boolean
 
     suspend fun saveConfig(

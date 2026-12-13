@@ -355,6 +355,7 @@ internal fun LocalComicEntity.toDomain(currentPage: Int = 0): LocalComic = Local
     createdAtEpochMs = createdAtEpochMs,
     currentPage = currentPage,
     kosyncHash = kosyncHash,
+    sourceOpdsCatalogId = sourceOpdsCatalogId,
 )
 
 internal fun SeriesReaderOverrideEntity.toDomain(): SeriesReaderOverride = SeriesReaderOverride(
