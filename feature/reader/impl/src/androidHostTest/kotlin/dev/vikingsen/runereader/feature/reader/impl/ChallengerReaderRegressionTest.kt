@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.swipeLeft
@@ -687,7 +688,9 @@ class ChallengerReaderRegressionTest {
         }
 
         val resetLabel = runBlocking { getString(Res.string.reader_settings_reset_overrides) }
-        composeRule.onNodeWithText(resetLabel).assertIsDisplayed().performClick()
+        // Robolectric opens the scrollable sheet content offset from the top under
+        // Material 3 1.5 (devices open at the top), so scroll the header into view first.
+        composeRule.onNodeWithText(resetLabel).performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(1, resetClicks)
     }

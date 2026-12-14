@@ -10,7 +10,9 @@ plugins {
 kotlin {
     android {
         namespace = "dev.vikingsen.runereader.feature.home.impl"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) { minorApiLevel = 1 }
+        }
         minSdk = 26
 
         androidResources {
