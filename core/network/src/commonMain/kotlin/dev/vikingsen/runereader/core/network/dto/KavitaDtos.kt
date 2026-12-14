@@ -288,7 +288,7 @@ data class ChapterInfoDto(
     val seriesFormat: Int = 2,
     val seriesId: Int = 0,
     val libraryId: Int = 0,
-    val libraryType: Int = 0,
+    val libraryType: Int? = null,
     val chapterTitle: String = "",
     val pages: Int = 0,
     val fileName: String = "",

@@ -30,14 +30,14 @@ internal fun resolveTapZone(
             else -> TapZoneAction.TOGGLE_HUD
         }
         TapZoneLayout.L_SHAPED -> when {
-            y < 0.25f -> TapZoneAction.PREVIOUS_PAGE
-            y >= 0.75f -> TapZoneAction.NEXT_PAGE
-            x < 0.25f -> TapZoneAction.PREVIOUS_PAGE
-            x > 0.75f -> TapZoneAction.NEXT_PAGE
+            y < 0.20f -> TapZoneAction.PREVIOUS_PAGE
+            y >= 0.80f -> TapZoneAction.NEXT_PAGE
+            x < 0.20f -> TapZoneAction.PREVIOUS_PAGE
+            x > 0.80f -> TapZoneAction.NEXT_PAGE
             else -> TapZoneAction.TOGGLE_HUD
         }
         TapZoneLayout.KINDLE -> when {
-            y < 0.20f && x in 0.20f..0.80f -> TapZoneAction.TOGGLE_HUD
+            y < 0.25f -> TapZoneAction.TOGGLE_HUD
             x < 0.20f -> TapZoneAction.PREVIOUS_PAGE
             else -> TapZoneAction.NEXT_PAGE
         }

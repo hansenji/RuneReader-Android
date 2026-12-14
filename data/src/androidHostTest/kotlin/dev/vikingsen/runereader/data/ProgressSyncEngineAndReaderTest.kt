@@ -569,6 +569,60 @@ class ProgressSyncEngineAndReaderTest {
     }
 
     @Test
+    fun `loadKavitaChapter prefers cached LibraryEntity type over ChapterInfoDto libraryType and avoids RTL fallback when omitted`() = runTest {
+        // When ChapterInfoDto omits libraryType (null) and no LibraryEntity is cached,
+        // detectedReaderMode should be null so user defaults apply rather than assuming MANGA/RTL.
+        coEvery { remoteDataSource.getChapterInfo("default", 502, includeDimensions = true) } returns ChapterInfoDto(
+            seriesId = 51,
+            volumeId = 6,
+            libraryId = 99,
+            libraryType = null,
+            seriesName = "Omitted LibraryType Comic",
+            chapterTitle = "Ch 1",
+            seriesFormat = ContentFormat.ARCHIVE.kavitaValue,
+            pages = 10,
+        )
+        coEvery { remoteDataSource.getNextChapter("default", any(), any(), any()) } returns -1
+        coEvery { remoteDataSource.getPrevChapter("default", any(), any(), any()) } returns -1
+        coEvery { remoteDataSource.getProgress("default", 502) } returns ProgressDto(chapterId = 502, pageNum = 0)
+        coEvery { remoteDataSource.getReadingProfile("default", 99, 51) } returns ReadingProfileDto(
+            id = 1,
+            name = "Default",
+            kind = ReadingProfileDto.KIND_DEFAULT,
+            readingDirection = ReadingProfileDto.DIRECTION_LEFT_TO_RIGHT,
+            readerMode = ReadingProfileDto.READER_MODE_LEFT_RIGHT,
+        )
+
+        val omittedResult = readerRepo.loadKavitaChapter("default", 502, 51, 6, 99).getOrThrow()
+        assertEquals(null, omittedResult.detectedReaderMode)
+
+        // When ChapterInfoDto reports 0 (Manga) but cached LibraryEntity is COMIC (1),
+        // cached LibraryEntity takes precedence so Western comics open LTR.
+        db.libraryDao().upsert(LibraryEntity(id = 1, name = "Comics", typeValue = LibraryType.COMIC.kavitaValue))
+        coEvery { remoteDataSource.getChapterInfo("default", 503, includeDimensions = true) } returns ChapterInfoDto(
+            seriesId = 52,
+            volumeId = 7,
+            libraryId = 1,
+            libraryType = 0,
+            seriesName = "Dune Graphic Novel",
+            chapterTitle = "Issue #1",
+            seriesFormat = ContentFormat.ARCHIVE.kavitaValue,
+            pages = 182,
+        )
+        coEvery { remoteDataSource.getProgress("default", 503) } returns ProgressDto(chapterId = 503, pageNum = 0)
+        coEvery { remoteDataSource.getReadingProfile("default", 1, 52) } returns ReadingProfileDto(
+            id = 1,
+            name = "Default",
+            kind = ReadingProfileDto.KIND_DEFAULT,
+            readingDirection = ReadingProfileDto.DIRECTION_LEFT_TO_RIGHT,
+            readerMode = ReadingProfileDto.READER_MODE_LEFT_RIGHT,
+        )
+
+        val comicLibResult = readerRepo.loadKavitaChapter("default", 503, 52, 7, 1).getOrThrow()
+        assertEquals(ReaderMode.LTR, comicLibResult.detectedReaderMode)
+    }
+
+    @Test
     fun `loadKavitaChapter offline autodetects from cached LibraryEntity`() = runTest {
         db.libraryDao().upsert(LibraryEntity(id = 7, name = "Manga Lib", typeValue = LibraryType.MANGA.kavitaValue))
         db.seriesDao().upsert(

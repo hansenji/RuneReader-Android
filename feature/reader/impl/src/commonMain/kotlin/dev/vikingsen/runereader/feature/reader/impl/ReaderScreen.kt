@@ -482,6 +482,7 @@ internal fun ReaderScreen(
                 ReaderHudOverlay(
                     state = uiState,
                     onBackClick = onBackClick,
+                    onToggleHud = onToggleHud,
                     onCycleReadingMode = {
                         hudInteractionTick++
                         onCycleReadingMode()
