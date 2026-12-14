@@ -87,8 +87,14 @@ import org.jetbrains.compose.resources.getString
 import androidx.compose.ui.platform.testTag
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -383,6 +389,7 @@ internal fun SeriesDetailContent(
                                     specials = detail.specials,
                                     expandedVolumes = expandedVolumes,
                                     horizontalPadding = 16.dp,
+                                    itemSpacing = 10.dp,
                                     onOpenChapter = { chapter ->
                                         onOpenChapter(
                                             series.serverId,
@@ -706,7 +713,7 @@ private fun SeriesHeaderSection(
             fallbackFontSize = 48.sp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(260.dp)
+                .height(276.dp)
                 .drawWithCache {
                     val scrimBrush = Brush.verticalGradient(
                         colors = listOf(
@@ -727,7 +734,7 @@ private fun SeriesHeaderSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(top = 56.dp, start = 16.dp, end = 16.dp),
+                .padding(top = 72.dp, start = 16.dp, end = 16.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -942,10 +949,15 @@ private fun SeriesHeaderSection(
                 }
             }
 
-            if (!series.summary.isNullOrBlank()) {
+            val highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+            val formattedSummary = remember(series.summary, highlightColor) {
+                series.summary?.let { parseSynopsisHtml(it, highlightColor = highlightColor) }
+                    ?: AnnotatedString("")
+            }
+            if (formattedSummary.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = series.summary.orEmpty(),
+                    text = formattedSummary,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = if (isSynopsisExpanded) Int.MAX_VALUE else 3,
@@ -989,6 +1001,8 @@ private fun SeriesDetailTabBar(
         Tab(
             selected = selectedTab == SeriesDetailTab.VOLUMES,
             onClick = { onSelectTab(SeriesDetailTab.VOLUMES) },
+            selectedContentColor = MaterialTheme.colorScheme.primary,
+            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             text = {
                 Text(
                     text = stringResource(Res.string.series_detail_tab_volumes, volumesCount),
@@ -1000,6 +1014,8 @@ private fun SeriesDetailTabBar(
         Tab(
             selected = selectedTab == SeriesDetailTab.CHAPTERS,
             onClick = { onSelectTab(SeriesDetailTab.CHAPTERS) },
+            selectedContentColor = MaterialTheme.colorScheme.primary,
+            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             text = {
                 Text(
                     text = stringResource(Res.string.series_detail_tab_chapters, chaptersCount),
@@ -1011,6 +1027,8 @@ private fun SeriesDetailTabBar(
         Tab(
             selected = selectedTab == SeriesDetailTab.SPECIALS,
             onClick = { onSelectTab(SeriesDetailTab.SPECIALS) },
+            selectedContentColor = MaterialTheme.colorScheme.primary,
+            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             text = {
                 Text(
                     text = stringResource(Res.string.series_detail_tab_specials, specialsCount),
@@ -1030,6 +1048,7 @@ private fun LazyListScope.seriesTabItems(
     specials: List<Chapter>,
     expandedVolumes: MutableMap<Int, Boolean>,
     horizontalPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    itemSpacing: androidx.compose.ui.unit.Dp = 0.dp,
     onOpenChapter: (Chapter) -> Unit,
     onDownloadVolume: (Int) -> Unit,
     onRemoveVolumeDownload: (Int) -> Unit,
@@ -1052,7 +1071,13 @@ private fun LazyListScope.seriesTabItems(
                     contentType = { "volume_card" },
                 ) { volume ->
                     val isExpanded = expandedVolumes[volume.id] ?: (volumes.size == 1)
-                    Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
+                    Box(
+                        modifier = Modifier.padding(
+                            start = horizontalPadding,
+                            end = horizontalPadding,
+                            bottom = itemSpacing,
+                        ),
+                    ) {
                         VolumeCard(
                             volume = volume,
                             isExpanded = isExpanded,
@@ -1096,7 +1121,13 @@ private fun LazyListScope.seriesTabItems(
                     key = { "ch_${it.id}" },
                     contentType = { "chapter_row" },
                 ) { chapter ->
-                    Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
+                    Box(
+                        modifier = Modifier.padding(
+                            start = horizontalPadding,
+                            end = horizontalPadding,
+                            bottom = itemSpacing,
+                        ),
+                    ) {
                         ChapterRowCard(
                             chapter = chapter,
                             isReadable = series.format.isComicReadable,
@@ -1128,7 +1159,13 @@ private fun LazyListScope.seriesTabItems(
                     key = { "sp_${it.id}" },
                     contentType = { "chapter_row" },
                 ) { special ->
-                    Box(modifier = Modifier.padding(horizontal = horizontalPadding)) {
+                    Box(
+                        modifier = Modifier.padding(
+                            start = horizontalPadding,
+                            end = horizontalPadding,
+                            bottom = itemSpacing,
+                        ),
+                    ) {
                         ChapterRowCard(
                             chapter = special,
                             isReadable = series.format.isComicReadable,
@@ -1492,4 +1529,177 @@ private fun publicationStatusLabel(status: Int): String? = when (status) {
     3 -> stringResource(Res.string.series_detail_status_cancelled)
     4 -> stringResource(Res.string.series_detail_status_ended)
     else -> null
+}
+
+private val HTML_TOKEN_REGEX = Regex("<!--.*?-->|<(/?)([a-zA-Z][a-zA-Z0-9]*)(?:\\s[^>]*)?/?>", RegexOption.DOT_MATCHES_ALL)
+private val HTML_NUMERIC_ENTITY_REGEX = Regex("&#(?:x([0-9a-fA-F]+)|([0-9]+));")
+private val TRAILING_LINE_SPACE_REGEX = Regex("[ \\t]+\\n")
+private val LEADING_LINE_SPACE_REGEX = Regex("\\n[ \\t]+")
+private val EXCESS_NEWLINES_REGEX = Regex("\\n{3,}")
+
+private val BLOCK_TAGS = setOf("p", "div", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol")
+
+internal fun parseSynopsisHtml(
+    raw: String,
+    highlightColor: Color = Color(0x3338BDF8),
+): AnnotatedString {
+    val normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
+    if (!normalized.contains('<') && !normalized.contains('&')) {
+        val cleaned = normalized
+            .replace(TRAILING_LINE_SPACE_REGEX, "\n")
+            .replace(LEADING_LINE_SPACE_REGEX, "\n")
+            .replace(EXCESS_NEWLINES_REGEX, "\n\n")
+            .trim()
+        return AnnotatedString(cleaned)
+    }
+
+    val built = buildAnnotatedString {
+        val styleStack = ArrayDeque<String>()
+        var hasContent = false
+        var pendingBreak = 0
+        var pendingBullet = false
+        var cursor = 0
+
+        fun appendDecodedText(segment: String) {
+            if (segment.isEmpty()) return
+            val decoded = decodeHtmlEntities(segment)
+                .replace(TRAILING_LINE_SPACE_REGEX, "\n")
+                .replace(LEADING_LINE_SPACE_REGEX, "\n")
+                .replace(EXCESS_NEWLINES_REGEX, "\n\n")
+            val text = if (!hasContent || pendingBreak > 0 || pendingBullet) {
+                decoded.trimStart()
+            } else {
+                decoded
+            }
+            if (text.isEmpty()) return
+
+            if (hasContent && pendingBreak > 0) {
+                append(if (pendingBreak >= 2) "\n\n" else "\n")
+            }
+            pendingBreak = 0
+            if (pendingBullet) {
+                append("• ")
+                pendingBullet = false
+            }
+            append(text)
+            hasContent = true
+        }
+
+        for (match in HTML_TOKEN_REGEX.findAll(normalized)) {
+            appendDecodedText(normalized.substring(cursor, match.range.first))
+            cursor = match.range.last + 1
+
+            val tagName = match.groupValues[2].lowercase()
+            if (tagName.isEmpty()) continue // HTML comment
+            val isClosing = match.groupValues[1] == "/"
+
+            if (!isClosing) {
+                val style = htmlTagSpanStyle(tagName, highlightColor)
+                if (style != null) {
+                    pushStyle(style)
+                    styleStack.addLast(tagName)
+                } else {
+                    when (tagName) {
+                        "br" -> if (hasContent) {
+                            pendingBreak = if (pendingBreak > 0) 2 else 1
+                        }
+                        "li" -> {
+                            if (hasContent) pendingBreak = maxOf(pendingBreak, 1)
+                            pendingBullet = true
+                        }
+                        in BLOCK_TAGS -> if (hasContent) {
+                            pendingBreak = maxOf(pendingBreak, 2)
+                        }
+                    }
+                }
+            } else {
+                val canonical = canonicalStyleTag(tagName)
+                if (canonical != null) {
+                    val idx = styleStack.indexOfLast { canonicalStyleTag(it) == canonical }
+                    if (idx >= 0) {
+                        repeat(styleStack.size - idx) {
+                            styleStack.removeLast()
+                            pop()
+                        }
+                    }
+                } else {
+                    when (tagName) {
+                        "li" -> if (hasContent) pendingBreak = maxOf(pendingBreak, 1)
+                        in BLOCK_TAGS -> if (hasContent) pendingBreak = maxOf(pendingBreak, 2)
+                    }
+                }
+            }
+        }
+
+        if (cursor < normalized.length) {
+            appendDecodedText(normalized.substring(cursor))
+        }
+
+        repeat(styleStack.size) {
+            pop()
+        }
+    }
+
+    var end = built.length
+    while (end > 0 && built[end - 1].isWhitespace()) {
+        end--
+    }
+    return if (end == built.length) built else built.subSequence(0, end)
+}
+
+private fun canonicalStyleTag(tag: String): String? = when (tag) {
+    "b", "strong" -> "b"
+    "i", "em", "cite" -> "i"
+    "u", "ins" -> "u"
+    "s", "del", "strike" -> "s"
+    "code" -> "code"
+    "mark" -> "mark"
+    else -> null
+}
+
+private fun htmlTagSpanStyle(tag: String, highlightColor: Color): SpanStyle? = when (tag) {
+    "b", "strong" -> SpanStyle(fontWeight = FontWeight.Bold)
+    "i", "em", "cite" -> SpanStyle(fontStyle = FontStyle.Italic)
+    "u", "ins" -> SpanStyle(textDecoration = TextDecoration.Underline)
+    "s", "del", "strike" -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+    "code" -> SpanStyle(fontFamily = FontFamily.Monospace)
+    "mark" -> SpanStyle(background = highlightColor)
+    else -> null
+}
+
+private fun decodeHtmlEntities(text: String): String {
+    if (!text.contains('&')) return text
+    val numericDecoded = HTML_NUMERIC_ENTITY_REGEX.replace(text) { match ->
+        val codePoint = match.groupValues[1].takeIf { it.isNotEmpty() }?.toIntOrNull(16)
+            ?: match.groupValues[2].toIntOrNull()
+        if (codePoint != null && codePoint in 1..0x10FFFF) {
+            codePointToString(codePoint)
+        } else {
+            match.value
+        }
+    }
+    return numericDecoded
+        .replace("&nbsp;", " ")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&mdash;", "\u2014")
+        .replace("&ndash;", "\u2013")
+        .replace("&hellip;", "\u2026")
+        .replace("&rsquo;", "\u2019")
+        .replace("&lsquo;", "\u2018")
+        .replace("&rdquo;", "\u201D")
+        .replace("&ldquo;", "\u201C")
+        .replace("&amp;", "&")
+}
+
+private fun codePointToString(codePoint: Int): String = if (codePoint <= 0xFFFF) {
+    codePoint.toChar().toString()
+} else {
+    val offset = codePoint - 0x10000
+    charArrayOf(
+        (0xD800 + (offset shr 10)).toChar(),
+        (0xDC00 + (offset and 0x3FF)).toChar(),
+    ).concatToString()
 }

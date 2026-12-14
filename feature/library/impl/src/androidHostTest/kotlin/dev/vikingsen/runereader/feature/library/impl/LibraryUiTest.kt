@@ -3,6 +3,7 @@ package dev.vikingsen.runereader.feature.library.impl
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -398,5 +399,79 @@ class LibraryUiTest {
         composeRule.onNodeWithContentDescription("Quick read Monstress").assertIsDisplayed().performClick()
         assertEquals("default" to 55, quickLaunchedSeries)
         assertNull(openedSeries)
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h800dp")
+    fun seriesDetail_stripsHtmlSynopsisAndSpacesVolumeCards() {
+        val vol1 = Volume(
+            id = 2,
+            seriesId = 1,
+            number = 1,
+            minNumber = 1f,
+            maxNumber = 1f,
+            name = "Volume 1",
+            pages = 25,
+            pagesRead = 5,
+        )
+        val vol2 = Volume(
+            id = 3,
+            seriesId = 1,
+            number = 2,
+            minNumber = 2f,
+            maxNumber = 2f,
+            name = "Volume 2",
+            pages = 30,
+            pagesRead = 0,
+        )
+        val uiState = SeriesDetailUiState(
+            isLoading = false,
+            detail = SeriesDetail(
+                series = Series(
+                    id = 1,
+                    libraryId = 4,
+                    libraryName = "Manga",
+                    name = "He Who Fights With Monsters",
+                    summary = "<p>Jason wakes up in a <b>mysterious</b> <i>world</i> &amp; fights monsters.</p>",
+                    format = ContentFormat.ARCHIVE,
+                    pages = 55,
+                    pagesRead = 5,
+                ),
+                volumes = listOf(vol1, vol2),
+            ),
+            selectedTab = SeriesDetailTab.VOLUMES,
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                SeriesDetailContent(
+                    uiState = uiState,
+                    snackbarHostState = SnackbarHostState(),
+                    onNavigateBack = {},
+                    onRefresh = {},
+                    onSelectTab = {},
+                    onToggleSynopsis = {},
+                    onToggleWantToRead = {},
+                    onDownloadSeries = {},
+                    onRemoveSeriesDownload = {},
+                    onDownloadVolume = {},
+                    onRemoveVolumeDownload = {},
+                    onDownloadChapter = { _, _ -> },
+                    onRemoveChapterDownload = {},
+                    onCancelChapterDownload = {},
+                    onMarkSeriesRead = {},
+                    onMarkVolumeRead = { _, _ -> },
+                    onMarkChapterRead = { _, _, _ -> },
+                    onResetProgress = { _, _ -> },
+                    onOpenChapter = { _, _, _, _, _ -> },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Jason wakes up in a mysterious world & fights monsters.").assertIsDisplayed()
+        composeRule.onNodeWithText("<p>Jason wakes up in a mysterious world &amp; fights monsters.</p>").assertDoesNotExist()
+        val vol1Bounds = composeRule.onNodeWithText("Volume 1").getUnclippedBoundsInRoot()
+        val vol2Bounds = composeRule.onNodeWithText("Volume 2").getUnclippedBoundsInRoot()
+        assertTrue(vol2Bounds.top > vol1Bounds.bottom)
     }
 }
