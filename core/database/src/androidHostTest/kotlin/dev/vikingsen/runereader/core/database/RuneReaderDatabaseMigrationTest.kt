@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import dev.vikingsen.runereader.core.database.entity.CollectionEntity
 import dev.vikingsen.runereader.core.database.entity.CollectionSeriesEntity
 import dev.vikingsen.runereader.core.database.entity.HomeShelfSeriesEntity
+import dev.vikingsen.runereader.core.database.entity.InstalledDictionaryEntity
 import dev.vikingsen.runereader.core.database.entity.OfflineChapterArchiveEntity
 import dev.vikingsen.runereader.core.database.entity.ReadingListEntity
 import dev.vikingsen.runereader.core.database.entity.ReadingListItemEntity
@@ -136,6 +137,7 @@ class RuneReaderDatabaseMigrationTest {
                 RuneReaderDatabase.MIGRATION_3_4,
                 RuneReaderDatabase.MIGRATION_4_5,
                 RuneReaderDatabase.MIGRATION_5_6,
+                RuneReaderDatabase.MIGRATION_6_7,
             )
             .allowMainThreadQueries()
             .build()
@@ -211,6 +213,7 @@ class RuneReaderDatabaseMigrationTest {
                 RuneReaderDatabase.MIGRATION_3_4,
                 RuneReaderDatabase.MIGRATION_4_5,
                 RuneReaderDatabase.MIGRATION_5_6,
+                RuneReaderDatabase.MIGRATION_6_7,
             )
             .allowMainThreadQueries()
             .build()
@@ -259,6 +262,7 @@ class RuneReaderDatabaseMigrationTest {
                 RuneReaderDatabase.MIGRATION_3_4,
                 RuneReaderDatabase.MIGRATION_4_5,
                 RuneReaderDatabase.MIGRATION_5_6,
+                RuneReaderDatabase.MIGRATION_6_7,
             )
             .allowMainThreadQueries()
             .build()
@@ -356,6 +360,7 @@ class RuneReaderDatabaseMigrationTest {
             .addMigrations(
                 RuneReaderDatabase.MIGRATION_4_5,
                 RuneReaderDatabase.MIGRATION_5_6,
+                RuneReaderDatabase.MIGRATION_6_7,
             )
             .allowMainThreadQueries()
             .build()
@@ -392,7 +397,10 @@ class RuneReaderDatabaseMigrationTest {
         }
 
         val migratedDb = Room.databaseBuilder(context, RuneReaderDatabase::class.java, dbName)
-            .addMigrations(RuneReaderDatabase.MIGRATION_5_6)
+            .addMigrations(
+                RuneReaderDatabase.MIGRATION_5_6,
+                RuneReaderDatabase.MIGRATION_6_7,
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -404,6 +412,51 @@ class RuneReaderDatabaseMigrationTest {
 
             migratedDb.localComicDao().updateKosyncHash(11L, "abc123def456")
             assertEquals("abc123def456", migratedDb.localComicDao().getById(11L)?.kosyncHash)
+        } finally {
+            migratedDb.close()
+        }
+    }
+
+    @Test
+    fun `migrate 6 to 7 creates installed_dictionaries table`() = runTest {
+        val dbName = "migration_test_6_to_7.db"
+        createDatabaseFromSchema(dbName, version = 6) { db ->
+            db.execSQL(
+                """
+                INSERT INTO local_comics (
+                    id, uri, title, pageCount, coverCachePath, lastOpenedAtEpochMs, createdAtEpochMs, kosyncHash, sourceOpdsCatalogId
+                ) VALUES (
+                    12, 'file:///books/hobbit.epub', 'The Hobbit', 19, NULL, 1700000010000, 1700000000000, 'hash123', NULL
+                )
+                """.trimIndent(),
+            )
+        }
+
+        val migratedDb = Room.databaseBuilder(context, RuneReaderDatabase::class.java, dbName)
+            .addMigrations(RuneReaderDatabase.MIGRATION_6_7)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            assertEquals("The Hobbit", migratedDb.localComicDao().getById(12L)?.title)
+            val entity = InstalledDictionaryEntity(
+                id = "en-en",
+                name = "English (Wiktionary)",
+                languageCode = "en",
+                targetLanguageCode = "en",
+                wordCount = 120000,
+                sizeBytes = 15_000_000L,
+                isEnabled = true,
+                priority = 0,
+                sourceUrl = "https://www.reader-dict.com/file/en/dict-en-en.zip",
+                directoryPath = "/tmp/dictionaries/en-en",
+                installedAtEpochMs = 1700000020000L,
+            )
+            migratedDb.dictionaryDao().upsert(entity)
+            val loaded = migratedDb.dictionaryDao().getById("en-en")
+            assertNotNull(loaded)
+            assertEquals("English (Wiktionary)", loaded?.name)
+            assertEquals(120000, loaded?.wordCount)
         } finally {
             migratedDb.close()
         }

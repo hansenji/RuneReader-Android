@@ -10,6 +10,7 @@ import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import dev.vikingsen.runereader.core.database.dao.ChapterDao
+import dev.vikingsen.runereader.core.database.dao.DictionaryDao
 import dev.vikingsen.runereader.core.database.dao.HomeShelfDao
 import dev.vikingsen.runereader.core.database.dao.LibraryDao
 import dev.vikingsen.runereader.core.database.dao.LocalComicDao
@@ -23,6 +24,7 @@ import dev.vikingsen.runereader.core.database.entity.ChapterEntity
 import dev.vikingsen.runereader.core.database.entity.CollectionEntity
 import dev.vikingsen.runereader.core.database.entity.CollectionSeriesEntity
 import dev.vikingsen.runereader.core.database.entity.HomeShelfSeriesEntity
+import dev.vikingsen.runereader.core.database.entity.InstalledDictionaryEntity
 import dev.vikingsen.runereader.core.database.entity.LibraryEntity
 import dev.vikingsen.runereader.core.database.entity.LocalComicEntity
 import dev.vikingsen.runereader.core.database.entity.OfflineChapterArchiveEntity
@@ -51,8 +53,9 @@ import dev.vikingsen.runereader.core.database.entity.VolumeEntity
         ReadingListEntity::class,
         CollectionSeriesEntity::class,
         ReadingListItemEntity::class,
+        InstalledDictionaryEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 @ConstructedBy(RuneReaderDatabaseConstructor::class)
@@ -66,6 +69,7 @@ abstract class RuneReaderDatabase : RoomDatabase() {
     abstract fun localComicDao(): LocalComicDao
     abstract fun seriesReaderOverrideDao(): SeriesReaderOverrideDao
     abstract fun homeShelfDao(): HomeShelfDao
+    abstract fun dictionaryDao(): DictionaryDao
 
     suspend fun clearServerData(serverId: String) {
         useWriterConnection { transactor ->
@@ -680,6 +684,37 @@ abstract class RuneReaderDatabase : RoomDatabase() {
             override fun migrate(connection: SQLiteConnection) {
                 connection.execSQL("ALTER TABLE `local_comics` ADD COLUMN `kosyncHash` TEXT")
                 connection.execSQL("ALTER TABLE `local_comics` ADD COLUMN `sourceOpdsCatalogId` TEXT")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `installed_dictionaries` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `languageCode` TEXT NOT NULL,
+                        `targetLanguageCode` TEXT NOT NULL,
+                        `wordCount` INTEGER NOT NULL,
+                        `sizeBytes` INTEGER NOT NULL,
+                        `isEnabled` INTEGER NOT NULL,
+                        `priority` INTEGER NOT NULL,
+                        `sourceUrl` TEXT,
+                        `directoryPath` TEXT NOT NULL,
+                        `installedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_installed_dictionaries_languageCode` " +
+                        "ON `installed_dictionaries` (`languageCode`)",
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_installed_dictionaries_isEnabled_priority` " +
+                        "ON `installed_dictionaries` (`isEnabled`, `priority`)",
+                )
             }
         }
     }

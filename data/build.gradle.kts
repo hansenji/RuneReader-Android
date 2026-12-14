@@ -29,6 +29,7 @@ kotlin {
             implementation(project(":core:database"))
             implementation(project(":core:archive"))
             implementation(project(":core:epub"))
+            implementation(project(":core:dictionary"))
             implementation(project(":core:opds"))
             implementation(project(":domain"))
             implementation(libs.androidx.paging.common)

@@ -3,6 +3,9 @@ package dev.vikingsen.runereader.feature.settings.impl
 import androidx.compose.runtime.Immutable
 import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.DictionaryCatalogEntry
+import dev.vikingsen.runereader.core.model.DictionaryDownloadProgress
+import dev.vikingsen.runereader.core.model.InstalledDictionary
 import dev.vikingsen.runereader.core.model.OfflineStorageStats
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.PinnedChapterSummary
@@ -21,6 +24,11 @@ data class SettingsUiState(
     ),
     val pinnedChapters: List<PinnedChapterSummary> = emptyList(),
     val activeOpdsDownloads: List<SourceDownloadItem> = emptyList(),
+    val installedDictionaries: List<InstalledDictionary> = emptyList(),
+    val dictionaryCatalog: List<DictionaryCatalogEntry> = emptyList(),
+    val dictionaryDownloadProgress: Map<String, DictionaryDownloadProgress> = emptyMap(),
+    val showDictionaryCatalogDialog: Boolean = false,
+    val removeTargetDictionary: InstalledDictionary? = null,
     val isSyncing: Boolean = false,
     val isClearingCache: Boolean = false,
     val disconnectTargetServerId: String? = null,
@@ -44,6 +52,9 @@ sealed interface SettingsStatusMessage {
     data object PinnedDownloadRemoved : SettingsStatusMessage
     data object DownloadCancelled : SettingsStatusMessage
     data object Disconnected : SettingsStatusMessage
+    data class DictionaryInstalled(val name: String) : SettingsStatusMessage
+    data class DictionaryInstallFailed(val reason: String) : SettingsStatusMessage
+    data object DictionaryRemoved : SettingsStatusMessage
 }
 
 sealed interface SettingsNavigationEvent {

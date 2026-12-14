@@ -149,6 +149,26 @@ class AndroidLocalComicUriHandler(
         }
     }.getOrNull()
 
+    override fun copyUriToFile(sourceUri: String, destPath: Path) {
+        destPath.parent?.let { fileSystem.createDirectories(it) }
+        if (fileSystem.exists(destPath)) {
+            fileSystem.delete(destPath)
+        }
+        val parsed = Uri.parse(sourceUri)
+        if (parsed.scheme.equals("content", ignoreCase = true)) {
+            val inputStream = context.contentResolver.openInputStream(parsed)
+                ?: throw FileNotFoundException("Unable to open stream for URI: $sourceUri")
+            inputStream.source().use { src ->
+                fileSystem.sink(destPath).buffer().use { dst ->
+                    dst.writeAll(src)
+                }
+            }
+        } else {
+            val filePath = extractFilePathIfFileUri(sourceUri) ?: sourceUri.toPath()
+            fileSystem.copy(filePath, destPath)
+        }
+    }
+
     @OptIn(ExperimentalUuidApi::class)
     private fun copyToPrivateStorage(
         sourceUriString: String,

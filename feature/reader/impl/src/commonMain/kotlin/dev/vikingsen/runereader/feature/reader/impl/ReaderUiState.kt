@@ -7,6 +7,7 @@ import dev.vikingsen.runereader.core.epub.EpubChapterContent
 import dev.vikingsen.runereader.core.epub.EpubLocator
 import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.DictionaryLookupResult
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.FitMode
 import dev.vikingsen.runereader.core.model.PageSource
@@ -43,6 +44,22 @@ internal data class EpubFootnoteState(
     val id: String,
     val blocks: List<EpubBlock>,
 )
+
+@Immutable
+internal data class EpubDictionaryLookupState(
+    val queryWord: String,
+    val isLoadingOffline: Boolean = false,
+    val offlineResults: List<DictionaryLookupResult> = emptyList(),
+    val selectedResultIndex: Int = 0,
+    val hasInstalledDictionaries: Boolean = true,
+    val isLoadingOnline: Boolean = false,
+    val onlineResult: DictionaryLookupResult? = null,
+    val onlineNotFound: Boolean = false,
+    val onlineError: String? = null,
+) {
+    val activeResult: DictionaryLookupResult?
+        get() = offlineResults.getOrNull(selectedResultIndex) ?: onlineResult
+}
 
 @Immutable
 internal data class KosyncSyncPrompt(
@@ -107,6 +124,7 @@ internal sealed interface ReaderUiState {
         val isSettingsSheetVisible: Boolean,
         val activeLightboxImage: EpubBlock.ImageBlock?,
         val activeFootnote: EpubFootnoteState?,
+        val activeDictionaryLookup: EpubDictionaryLookupState? = null,
         val chapterTransitionBanner: String?,
         val errorMessage: String?,
         val startAtEnd: Boolean = false,

@@ -170,4 +170,28 @@
     <string name="settings_reader_tap_zone_disabled">Disabled</string>
     <string name="settings_reader_invert_tap_zones">Invert tap zones</string>
     <string name="settings_reader_invert_tap_zones_desc">Swap previous and next page tap regions</string>
+
+    <!-- Offline Dictionaries -->
+    <string name="settings_section_dictionaries">Offline Dictionaries</string>
+    <string name="settings_dict_empty">No StarDict dictionaries installed. Download a language pack or import a local .zip archive for offline EPUB word lookups.</string>
+    <string name="settings_dict_download_btn">Download</string>
+    <string name="settings_dict_import_btn">Import .zip</string>
+    <string name="settings_dict_online_fallback">Auto-fallback to Wiktionary</string>
+    <string name="settings_dict_online_fallback_desc">Search Wiktionary online automatically when offline dictionaries have no match</string>
+    <string name="settings_dict_catalog_title">Download StarDict Dictionaries</string>
+    <string name="settings_dict_catalog_subtitle">Hosted by reader-dict.com (Wiktionary)</string>
+    <string name="settings_dict_catalog_search">Filter languages…</string>
+    <string name="settings_dict_installed_badge">Installed</string>
+    <string name="settings_dict_phase_downloading">Downloading…</string>
+    <string name="settings_dict_phase_extracting">Extracting…</string>
+    <string name="settings_dict_phase_indexing">Indexing…</string>
+    <string name="settings_dict_delete_title">Remove Dictionary?</string>
+    <string name="settings_dict_delete_message">Remove “%1$s” and delete its local index files?</string>
+    <string name="settings_dict_delete_confirm">Remove</string>
+    <string name="settings_dict_cancel">Cancel</string>
+    <string name="settings_dict_close">Close</string>
+    <string name="settings_dict_delete_cd">Remove dictionary</string>
+    <string name="settings_dict_msg_installed">Installed dictionary: %1$s</string>
+    <string name="settings_dict_msg_failed">Dictionary install failed: %1$s</string>
+    <string name="settings_dict_msg_removed">Dictionary removed</string>
 </resources>

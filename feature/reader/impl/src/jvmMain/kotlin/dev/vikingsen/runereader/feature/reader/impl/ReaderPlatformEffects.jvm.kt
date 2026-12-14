@@ -31,3 +31,6 @@ internal actual fun ReaderBrightnessEffect(
     enabled: Boolean,
     brightness: Float,
 ) = Unit
+
+@Composable
+internal actual fun rememberExternalDictionaryLauncher(): ((word: String) -> Unit)? = null

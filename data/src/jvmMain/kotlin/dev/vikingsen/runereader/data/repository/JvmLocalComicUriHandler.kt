@@ -74,6 +74,15 @@ class JvmLocalComicUriHandler(
         return runCatching { URI(uri).path?.toPath() }.getOrNull()
     }
 
+    override fun copyUriToFile(sourceUri: String, destPath: Path) {
+        val sourcePath = extractFilePathIfFileUri(sourceUri) ?: sourceUri.toPath()
+        destPath.parent?.let { fileSystem.createDirectories(it) }
+        if (fileSystem.exists(destPath)) {
+            fileSystem.delete(destPath)
+        }
+        fileSystem.copy(sourcePath, destPath)
+    }
+
     override fun computePartialMd5(uri: String): String? = runCatching {
         val path = extractFilePathIfFileUri(uri) ?: uri.toPath()
         fileSystem.openReadOnly(path).use { handle ->

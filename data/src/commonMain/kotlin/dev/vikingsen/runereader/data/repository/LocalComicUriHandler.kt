@@ -16,4 +16,10 @@ interface LocalComicUriHandler {
     ): PersistedLocalComicUri
     fun extractFilePathIfFileUri(uri: String): Path?
     fun computePartialMd5(uri: String): String? = null
+    fun copyUriToFile(sourceUri: String, destPath: Path) {
+        val path = extractFilePathIfFileUri(sourceUri) ?: okio.Path.Companion.run {
+            throw UnsupportedOperationException("copyUriToFile not supported for URI: $sourceUri")
+        }
+        okio.FileSystem.SYSTEM.copy(path, destPath)
+    }
 }

@@ -86,9 +86,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.DictionaryCatalogEntry
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.InstalledDictionary
 import dev.vikingsen.runereader.core.model.ReaderColorFilter
 import dev.vikingsen.runereader.core.model.TapZoneLayout
 import kotlin.math.roundToInt
@@ -166,6 +168,16 @@ fun SettingsRouteScreen(
         onConfirmRemoveOpdsCatalog = viewModel::onConfirmRemoveOpdsCatalog,
         onCancelOpdsDownload = viewModel::onCancelOpdsDownload,
         onDismissOpdsDownload = viewModel::onDismissOpdsDownload,
+        onOpenDictionaryCatalog = { viewModel.onSetShowDictionaryCatalogDialog(true) },
+        onDismissDictionaryCatalog = { viewModel.onSetShowDictionaryCatalogDialog(false) },
+        onDownloadDictionary = viewModel::onDownloadDictionary,
+        onCancelDictionaryDownload = viewModel::onCancelDictionaryDownload,
+        onImportDictionaryArchive = viewModel::onImportDictionaryArchive,
+        onSetDictionaryEnabled = viewModel::onSetDictionaryEnabled,
+        onRequestDeleteDictionary = viewModel::onRequestDeleteDictionary,
+        onDismissDeleteDictionaryDialog = viewModel::onDismissDeleteDictionaryDialog,
+        onConfirmDeleteDictionary = viewModel::onConfirmDeleteDictionary,
+        onDictionaryOnlineFallbackChanged = viewModel::onDictionaryOnlineFallbackChanged,
         modifier = modifier,
     )
 }
@@ -228,7 +240,18 @@ fun SettingsScreen(
     onReaderContrastChanged: (Float) -> Unit = {},
     onTapZoneLayoutSelected: (TapZoneLayout) -> Unit = {},
     onInvertTapZonesChanged: (Boolean) -> Unit = {},
+    onOpenDictionaryCatalog: () -> Unit = {},
+    onDismissDictionaryCatalog: () -> Unit = {},
+    onDownloadDictionary: (DictionaryCatalogEntry) -> Unit = {},
+    onCancelDictionaryDownload: (String) -> Unit = {},
+    onImportDictionaryArchive: (String) -> Unit = {},
+    onSetDictionaryEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    onRequestDeleteDictionary: (InstalledDictionary) -> Unit = {},
+    onDismissDeleteDictionaryDialog: () -> Unit = {},
+    onConfirmDeleteDictionary: () -> Unit = {},
+    onDictionaryOnlineFallbackChanged: (Boolean) -> Unit = {},
 ) {
+    val launchDictionaryPicker = rememberDictionaryArchivePicker(onArchivePicked = onImportDictionaryArchive)
     val snackbarHostState = remember { SnackbarHostState() }
     val statusMessageText = uiState.statusMessage?.let { statusMessageText(it) }
 
@@ -284,6 +307,25 @@ fun SettingsScreen(
             errorMessage = uiState.opdsCatalogDialogError,
             onDismiss = onDismissOpdsCatalogDialog,
             onSave = onSaveOpdsCatalog,
+        )
+    }
+
+    if (uiState.showDictionaryCatalogDialog) {
+        DictionaryCatalogDialog(
+            catalog = uiState.dictionaryCatalog,
+            installedIds = uiState.installedDictionaries.mapTo(HashSet()) { it.id },
+            downloadProgress = uiState.dictionaryDownloadProgress,
+            onDownload = onDownloadDictionary,
+            onCancelDownload = onCancelDictionaryDownload,
+            onDismiss = onDismissDictionaryCatalog,
+        )
+    }
+
+    uiState.removeTargetDictionary?.let { targetDict ->
+        DictionaryDeleteConfirmDialog(
+            dictionary = targetDict,
+            onConfirm = onConfirmDeleteDictionary,
+            onDismiss = onDismissDeleteDictionaryDialog,
         )
     }
 
@@ -430,6 +472,22 @@ fun SettingsScreen(
                         onReaderContrastChanged = onReaderContrastChanged,
                         onTapZoneLayoutSelected = onTapZoneLayoutSelected,
                         onInvertTapZonesChanged = onInvertTapZonesChanged,
+                    )
+                }
+
+                item(key = "section_dictionaries", contentType = "section_dictionaries") {
+                    SectionHeader(title = stringResource(Res.string.settings_section_dictionaries))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DictionariesSettingsCard(
+                        installedDictionaries = uiState.installedDictionaries,
+                        downloadProgress = uiState.dictionaryDownloadProgress,
+                        onlineFallbackEnabled = uiState.preferences.dictionaryOnlineFallbackEnabled,
+                        onOpenCatalog = onOpenDictionaryCatalog,
+                        onImportArchiveClick = launchDictionaryPicker,
+                        onSetDictionaryEnabled = onSetDictionaryEnabled,
+                        onRequestDeleteDictionary = onRequestDeleteDictionary,
+                        onCancelDownload = onCancelDictionaryDownload,
+                        onOnlineFallbackChanged = onDictionaryOnlineFallbackChanged,
                     )
                 }
 
@@ -1032,7 +1090,18 @@ private fun ReaderDefaultsCard(
     onReaderContrastChanged: (Float) -> Unit = {},
     onTapZoneLayoutSelected: (TapZoneLayout) -> Unit = {},
     onInvertTapZonesChanged: (Boolean) -> Unit = {},
+    onOpenDictionaryCatalog: () -> Unit = {},
+    onDismissDictionaryCatalog: () -> Unit = {},
+    onDownloadDictionary: (DictionaryCatalogEntry) -> Unit = {},
+    onCancelDictionaryDownload: (String) -> Unit = {},
+    onImportDictionaryArchive: (String) -> Unit = {},
+    onSetDictionaryEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    onRequestDeleteDictionary: (InstalledDictionary) -> Unit = {},
+    onDismissDeleteDictionaryDialog: () -> Unit = {},
+    onConfirmDeleteDictionary: () -> Unit = {},
+    onDictionaryOnlineFallbackChanged: (Boolean) -> Unit = {},
 ) {
+    val launchDictionaryPicker = rememberDictionaryArchivePicker(onArchivePicked = onImportDictionaryArchive)
     val prefs = uiState.preferences
     SettingsCard {
         Column(
@@ -1591,6 +1660,15 @@ private fun statusMessageText(statusMessage: SettingsStatusMessage): String = wh
     SettingsStatusMessage.PinnedDownloadRemoved -> stringResource(Res.string.settings_msg_pinned_removed)
     SettingsStatusMessage.DownloadCancelled -> stringResource(Res.string.settings_msg_download_cancelled)
     SettingsStatusMessage.Disconnected -> stringResource(Res.string.settings_msg_disconnected)
+    is SettingsStatusMessage.DictionaryInstalled -> stringResource(
+        Res.string.settings_dict_msg_installed,
+        statusMessage.name,
+    )
+    is SettingsStatusMessage.DictionaryInstallFailed -> stringResource(
+        Res.string.settings_dict_msg_failed,
+        statusMessage.reason,
+    )
+    SettingsStatusMessage.DictionaryRemoved -> stringResource(Res.string.settings_dict_msg_removed)
 }
 
 private fun downloadStatusStringRes(status: DownloadStatus): StringResource = when (status) {

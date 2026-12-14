@@ -3,6 +3,8 @@ package dev.vikingsen.runereader.feature.reader.impl
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
@@ -138,4 +140,42 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+@Composable
+internal actual fun rememberExternalDictionaryLauncher(): ((word: String) -> Unit)? {
+    val view = LocalView.current
+    return remember(view) {
+        { word: String ->
+            val context = view.context
+            val processTextIntent = Intent(Intent.ACTION_PROCESS_TEXT).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_PROCESS_TEXT, word)
+                putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val colorDictIntent = Intent("colordict.intent.action.SEARCH").apply {
+                putExtra("EXTRA_QUERY", word)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val pm = context.packageManager
+            when {
+                colorDictIntent.resolveActivity(pm) != null -> {
+                    runCatching { context.startActivity(colorDictIntent) }
+                }
+                processTextIntent.resolveActivity(pm) != null -> {
+                    runCatching {
+                        context.startActivity(Intent.createChooser(processTextIntent, word))
+                    }
+                }
+                else -> {
+                    val url = "https://en.wiktionary.org/wiki/${Uri.encode(word)}"
+                    val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(browserIntent) }
+                }
+            }
+        }
+    }
 }
