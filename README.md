@@ -108,7 +108,7 @@ graph TD
 ### Tech Stack Details
 
 - **Language & Build**: Kotlin Multiplatform, Gradle (with configuration cache), JDK 21
-- **Android SDK**: `minSdk = 26`, `compileSdk = 37`, `targetSdk = 37`
+- **Android SDK**: `minSdk = 26`, `compileSdk = 37.1`, `targetSdk = 37`
 - **UI**: Compose Multiplatform, Material 3, Material 3 Adaptive (`NavigationSuiteScaffold`), Navigation 3, Compose Multiplatform Resources
 - **Dependency Injection**: Koin (Koin Compiler Plugin DSL)
 - **Networking & Serialization**: Ktor Client (OkHttp engine), `kotlinx.serialization`
@@ -122,7 +122,7 @@ graph TD
 
 ### Prerequisites
 - **JDK 21**
-- **Android Studio** (or Android SDK command-line tools) with **Android SDK 37** installed
+- **Android Studio** (or Android SDK command-line tools) with **Android SDK Platform 37.1** installed
 
 ### Configuration
 1. Clone the repository:

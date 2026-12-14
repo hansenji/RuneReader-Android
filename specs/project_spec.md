@@ -48,7 +48,7 @@ Users self-host their own comic, manga, and book collections and expect a fast, 
 Rune Reader mirrors Skald's Clean Architecture and multi-module Gradle structure, with shared modules built as **Kotlin Multiplatform** (`android` + `jvm` targets):
 
 - **Package Namespace**: `dev.vikingsen.runereader`
-- **SDK Targets**: `minSdk = 26`, `compileSdk = 37`, `targetSdk = 37`
+- **SDK Targets**: `minSdk = 26`, `compileSdk = 37.1` (`release(37) { minorApiLevel = 1 }`, required by Compose 1.13+), `targetSdk = 37`
 - **Architecture Style**: Clean Architecture with strict separation of concerns (Presentation, Domain, and Data layers) and the Repository pattern.
 - **Multiplatform**: All library and feature modules are KMP with shared code in `commonMain` and platform implementations in `androidMain` / `jvmMain` (`expect`/`actual` or injected platform interfaces). Platform-specific code must stay in those source sets; `commonMain` must not reference `android.*` or `java.awt.*`.
 - **Code Organization**: Multi-Module Gradle Architecture:
