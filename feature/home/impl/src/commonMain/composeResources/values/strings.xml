@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="home_title">Home</string>
-    <string name="home_settings_cd">Open settings</string>
     <string name="home_offline_banner">You are offline. Showing cached and downloaded content.</string>
     <string name="home_session_expired_banner">Your Kavita session has expired. Sign in again to refresh your library.</string>
     <string name="home_session_expired_action">Sign In</string>
@@ -26,11 +25,20 @@
     <string name="card_downloaded_cd">Downloaded for offline reading</string>
     <string name="card_format_epub">EPUB</string>
     <string name="card_format_pdf">PDF</string>
-    <string name="card_progress_pages">%1$d / %2$d pages</string>
-    <string name="card_total_pages">%1$d pages</string>
+    <plurals name="card_progress_pages">
+        <item quantity="one">%1$d / %2$d page</item>
+        <item quantity="other">%1$d / %2$d pages</item>
+    </plurals>
+    <plurals name="card_total_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
     <string name="card_page_of_total">Page %1$d / %2$d</string>
     <string name="card_collection_series_count">%1$d series</string>
-    <string name="card_reading_list_item_count">%1$d items</string>
+    <plurals name="card_reading_list_item_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
     <string name="card_quick_launch_cd">Quick read %1$s</string>
     <string name="home_quick_launch_failed">Could not open comic.</string>
 </resources>
