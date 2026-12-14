@@ -132,19 +132,55 @@ class LibraryViewModel(
     private val localAndDownloadContentFlow = combine(
         localComicRepository.observeLocalComics(),
         downloadedSeriesGroupsFlow,
-        searchQueryFlow,
-    ) { localComics, downloadedGroups, query ->
-        val trimmed = query.trim()
-        val filteredLocal = if (trimmed.isEmpty()) {
-            localComics
-        } else {
-            localComics.filter { it.title.contains(trimmed, ignoreCase = true) }
-        }
-        val filteredDownloads = if (trimmed.isEmpty()) {
-            downloadedGroups
-        } else {
-            downloadedGroups.filter { it.seriesName.contains(trimmed, ignoreCase = true) }
-        }
+        filterControlsFlow,
+    ) { localComics, downloadedGroups, filters ->
+        val trimmed = filters.query.trim()
+        val filteredLocal = localComics
+            .asSequence()
+            .filter { comic ->
+                trimmed.isEmpty() || comic.title.contains(trimmed, ignoreCase = true)
+            }
+            .filter { comic ->
+                val pagesRead = localComicPagesRead(comic)
+                when (filters.readFilter) {
+                    ReadStatusFilter.ALL -> true
+                    ReadStatusFilter.UNREAD -> pagesRead == 0
+                    ReadStatusFilter.IN_PROGRESS -> comic.pageCount > 0 && pagesRead in 1 until comic.pageCount
+                    ReadStatusFilter.COMPLETED -> comic.pageCount > 0 && pagesRead >= comic.pageCount
+                }
+            }
+            .toList()
+            .let { list ->
+                val comparator = when (filters.sortField) {
+                    SeriesSortField.CREATED_DATE -> compareBy<dev.vikingsen.runereader.core.model.LocalComic> { it.createdAtEpochMs }
+                    SeriesSortField.LAST_MODIFIED_DATE -> compareBy { it.lastOpenedAtEpochMs }
+                    SeriesSortField.READ_PROGRESS -> compareBy { comic ->
+                        if (comic.pageCount > 0) {
+                            localComicPagesRead(comic).toFloat() / comic.pageCount.toFloat()
+                        } else {
+                            0f
+                        }
+                    }
+                    else -> compareBy { it.title.lowercase() }
+                }.thenBy { it.title.lowercase() }
+                if (filters.ascending) {
+                    list.sortedWith(comparator)
+                } else {
+                    list.sortedWith(comparator.reversed())
+                }
+            }
+
+        val filteredDownloads = downloadedGroups
+            .filter { group ->
+                trimmed.isEmpty() || group.seriesName.contains(trimmed, ignoreCase = true)
+            }
+            .let { list ->
+                if (filters.ascending) {
+                    list.sortedBy { it.seriesName.lowercase() }
+                } else {
+                    list.sortedByDescending { it.seriesName.lowercase() }
+                }
+            }
         filteredLocal to filteredDownloads
     }
 
@@ -496,6 +532,13 @@ class LibraryViewModel(
         manualSegment != null -> manualSegment
         else -> LibrarySegment.KAVITA
     }
+
+    private fun localComicPagesRead(comic: dev.vikingsen.runereader.core.model.LocalComic): Int =
+        if (comic.currentPage > 0) {
+            (comic.currentPage + 1).coerceAtMost(comic.pageCount)
+        } else {
+            0
+        }
 
     private fun aggregateChapterStatuses(statuses: List<DownloadStatus>): DownloadStatus {
         if (statuses.isEmpty()) return DownloadStatus.NOT_DOWNLOADED

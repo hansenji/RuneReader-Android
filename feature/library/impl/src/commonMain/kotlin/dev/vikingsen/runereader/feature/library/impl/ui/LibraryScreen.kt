@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,8 +27,11 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -63,8 +67,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -83,6 +85,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.pluralStringResource
@@ -94,6 +106,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -299,24 +312,33 @@ internal fun LibraryContent(
                     )
                 },
                 actions = {
-                    if (uiState.sources.size > 1 || uiState.serverProfiles.isNotEmpty()) {
+                    if (uiState.sources.isNotEmpty() || uiState.serverProfiles.isNotEmpty()) {
                         val activeSource = uiState.activeSource
                         val activeLabel = when (activeSource) {
                             is ContentSource.Local -> "Local"
-                            else -> activeSource?.displayName
-                                ?: uiState.activeServerName
-                                ?: stringResource(Res.string.library_title)
+                            null -> if (uiState.selectedSegment == LibrarySegment.OPDS) {
+                                "OPDS"
+                            } else {
+                                uiState.activeServerName ?: stringResource(Res.string.library_title)
+                            }
+                            else -> activeSource.displayName
                         }
-                        val activeIcon = when (activeSource) {
-                            is ContentSource.Opds -> Icons.Default.Public
-                            is ContentSource.Local -> Icons.Default.Folder
+                        val activeIcon = when {
+                            activeSource is ContentSource.Opds || uiState.selectedSegment == LibrarySegment.OPDS -> Icons.Default.Public
+                            activeSource is ContentSource.Local || uiState.selectedSegment == LibrarySegment.LOCAL_DOWNLOADS -> Icons.Default.Folder
                             else -> Icons.Default.Dns
                         }
                         Box(modifier = Modifier.padding(end = 4.dp)) {
                             FilterChip(
-                                selected = activeSource != null,
+                                selected = true,
                                 onClick = { sourceMenuExpanded = true },
-                                modifier = Modifier.widthIn(max = 160.dp),
+                                modifier = Modifier.widthIn(max = 200.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                                    selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
                                 leadingIcon = {
                                     Icon(
                                         imageVector = activeIcon,
@@ -451,12 +473,17 @@ internal fun LibraryContent(
                 )
             }
 
-            LibrarySwitcherRow(
-                uiState = uiState,
-                onSelectLibrary = onSelectLibrary,
-                onSelectOpds = onSelectOpds,
-                onSelectLocalDownloads = onSelectLocalDownloads,
-            )
+            if (
+                uiState.selectedSegment == LibrarySegment.KAVITA &&
+                !uiState.showConnectServerPrompt &&
+                uiState.libraries.size > 1
+            ) {
+                LibrarySwitcherRow(
+                    libraries = uiState.libraries,
+                    selectedLibraryId = uiState.selectedLibraryId,
+                    onSelectLibrary = onSelectLibrary,
+                )
+            }
 
             if (uiState.selectedSegment != LibrarySegment.OPDS) {
                 SearchSortFilterBar(
@@ -464,7 +491,7 @@ internal fun LibraryContent(
                     sortField = uiState.sortField,
                     sortAscending = uiState.sortAscending,
                     readFilter = uiState.readFilter,
-                    showKavitaControls = uiState.selectedSegment == LibrarySegment.KAVITA,
+                    isLocalMode = uiState.selectedSegment == LibrarySegment.LOCAL_DOWNLOADS,
                     onSearchQueryChange = onSearchQueryChange,
                     onSortFieldChange = onSortFieldChange,
                     onToggleSortAscending = onToggleSortAscending,
@@ -700,71 +727,51 @@ private fun StatusBanner(
 
 @Composable
 private fun LibrarySwitcherRow(
-    uiState: LibraryUiState,
+    libraries: List<dev.vikingsen.runereader.core.model.Library>,
+    selectedLibraryId: Int?,
     onSelectLibrary: (Int?) -> Unit,
-    onSelectOpds: () -> Unit,
-    onSelectLocalDownloads: () -> Unit,
 ) {
+    val listState = rememberLazyListState()
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        state = listState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalFadingEdge(
+                showStart = listState.canScrollBackward,
+                showEnd = listState.canScrollForward,
+            ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!uiState.showConnectServerPrompt) {
-            item(key = "all_libraries", contentType = "library_chip") {
-                FilterChip(
-                    selected = uiState.selectedSegment == LibrarySegment.KAVITA &&
-                        uiState.selectedLibraryId == null,
-                    onClick = { onSelectLibrary(null) },
-                    label = { Text(text = stringResource(Res.string.library_all_libraries)) },
-                    colors = chipColors(),
-                )
-            }
-            items(
-                items = uiState.libraries,
-                key = { it.id },
-                contentType = { "library_chip" },
-            ) { library ->
-                FilterChip(
-                    selected = uiState.selectedSegment == LibrarySegment.KAVITA &&
-                        uiState.selectedLibraryId == library.id,
-                    onClick = { onSelectLibrary(library.id) },
-                    label = { Text(text = library.name) },
-                    colors = chipColors(),
-                )
-            }
-        }
-        item(key = "opds_catalogs", contentType = "library_icon_chip") {
+        item(key = "all_libraries", contentType = "library_chip") {
             FilterChip(
-                selected = uiState.selectedSegment == LibrarySegment.OPDS,
-                onClick = onSelectOpds,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Public,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-                label = { Text(text = "OPDS") },
+                selected = selectedLibraryId == null,
+                onClick = { onSelectLibrary(null) },
+                label = { Text(text = stringResource(Res.string.library_all_libraries)) },
                 colors = chipColors(),
             )
         }
-        item(key = "local_downloads", contentType = "library_icon_chip") {
+        items(
+            items = libraries,
+            key = { it.id },
+            contentType = { "library_chip" },
+        ) { library ->
             FilterChip(
-                selected = uiState.selectedSegment == LibrarySegment.LOCAL_DOWNLOADS,
-                onClick = onSelectLocalDownloads,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Folder,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-                label = { Text(text = stringResource(Res.string.library_local_downloads_tab)) },
+                selected = selectedLibraryId == library.id,
+                onClick = { onSelectLibrary(library.id) },
+                label = { Text(text = library.name) },
                 colors = chipColors(),
             )
         }
     }
 }
+
+private val LocalSortFields = listOf(
+    SeriesSortField.SORT_NAME,
+    SeriesSortField.CREATED_DATE,
+    SeriesSortField.LAST_MODIFIED_DATE,
+    SeriesSortField.READ_PROGRESS,
+)
 
 @Composable
 private fun SearchSortFilterBar(
@@ -772,139 +779,221 @@ private fun SearchSortFilterBar(
     sortField: SeriesSortField,
     sortAscending: Boolean,
     readFilter: ReadStatusFilter,
-    showKavitaControls: Boolean,
+    isLocalMode: Boolean,
     onSearchQueryChange: (String) -> Unit,
     onSortFieldChange: (SeriesSortField) -> Unit,
     onToggleSortAscending: () -> Unit,
     onReadFilterChange: (ReadStatusFilter) -> Unit,
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    var searchFocused by remember { mutableStateOf(false) }
+    val chipScrollState = rememberScrollState()
+    val availableSortFields = if (isLocalMode) LocalSortFields else SeriesSortField.entries
+    val effectiveSortField = if (sortField in availableSortFields) sortField else SeriesSortField.SORT_NAME
+    val placeholderText = stringResource(
+        if (isLocalMode) {
+            Res.string.library_search_local_placeholder
+        } else {
+            Res.string.library_search_kavita_placeholder
+        },
+    )
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(top = 2.dp, bottom = 2.dp),
     ) {
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .height(42.dp),
             shape = RoundedCornerShape(12.dp),
-            placeholder = {
-                Text(
-                    text = stringResource(Res.string.library_search_placeholder),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            leadingIcon = {
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (searchFocused) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+            ),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Icon(
                     imageVector = Icons.Default.Search,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
-            },
-            trailingIcon = {
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = placeholderText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { searchFocused = it.isFocused },
+                    )
+                }
                 if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchQueryChange("") }) {
+                    IconButton(
+                        onClick = { onSearchQueryChange("") },
+                        modifier = Modifier.size(34.dp),
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Clear,
                             contentDescription = stringResource(Res.string.library_search_clear),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
-                }
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = MaterialTheme.colorScheme.surfaceVariant,
-                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-            ),
-        )
-
-        if (showKavitaControls) {
-            Spacer(modifier = Modifier.height(6.dp))
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                item(key = "sort_dropdown", contentType = "sort_dropdown") {
-                    Box {
-                        FilterChip(
-                            selected = true,
-                            onClick = { sortMenuExpanded = true },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Sort,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
-                            label = {
-                                Text(text = sortFieldLabel(sortField))
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                selectedLabelColor = MaterialTheme.colorScheme.onSurface,
-                                selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
-                            ),
-                        )
-
-                        DropdownMenu(
-                            expanded = sortMenuExpanded,
-                            onDismissRequest = { sortMenuExpanded = false },
-                        ) {
-                            SeriesSortField.entries.forEach { field ->
-                                DropdownMenuItem(
-                                    text = { Text(text = sortFieldLabel(field)) },
-                                    onClick = {
-                                        sortMenuExpanded = false
-                                        onSortFieldChange(field)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item(key = "sort_direction", contentType = "sort_direction") {
-                    IconButton(onClick = onToggleSortAscending) {
-                        Icon(
-                            imageVector = if (sortAscending) {
-                                Icons.Default.ArrowUpward
-                            } else {
-                                Icons.Default.ArrowDownward
-                            },
-                            contentDescription = stringResource(
-                                if (sortAscending) {
-                                    Res.string.library_sort_ascending
-                                } else {
-                                    Res.string.library_sort_descending
-                                },
-                            ),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-
-                items(
-                    items = ReadStatusFilter.entries,
-                    key = { it.ordinal },
-                    contentType = { "filter_chip" },
-                ) { filter ->
-                    FilterChip(
-                        selected = readFilter == filter,
-                        onClick = { onReadFilterChange(filter) },
-                        label = { Text(text = readFilterLabel(filter)) },
-                        colors = chipColors(),
-                    )
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalFadingEdge(
+                    showStart = chipScrollState.canScrollBackward,
+                    showEnd = chipScrollState.canScrollForward,
+                )
+                .horizontalScroll(chipScrollState)
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box {
+                FilterChip(
+                    selected = true,
+                    onClick = { sortMenuExpanded = true },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Sort,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    label = {
+                        Text(text = sortFieldLabel(effectiveSortField))
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
+                    ),
+                )
+
+                DropdownMenu(
+                    expanded = sortMenuExpanded,
+                    onDismissRequest = { sortMenuExpanded = false },
+                ) {
+                    availableSortFields.forEach { field ->
+                        DropdownMenuItem(
+                            text = { Text(text = sortFieldLabel(field)) },
+                            onClick = {
+                                sortMenuExpanded = false
+                                onSortFieldChange(field)
+                            },
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onToggleSortAscending,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    imageVector = if (sortAscending) {
+                        Icons.Default.ArrowUpward
+                    } else {
+                        Icons.Default.ArrowDownward
+                    },
+                    contentDescription = stringResource(
+                        if (sortAscending) {
+                            Res.string.library_sort_ascending
+                        } else {
+                            Res.string.library_sort_descending
+                        },
+                    ),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            ReadStatusFilter.entries.forEach { filter ->
+                FilterChip(
+                    selected = readFilter == filter,
+                    onClick = { onReadFilterChange(filter) },
+                    label = { Text(text = readFilterLabel(filter)) },
+                    colors = chipColors(),
+                )
+            }
+        }
     }
+}
+
+private fun Modifier.horizontalFadingEdge(
+    showStart: Boolean,
+    showEnd: Boolean,
+    edgeWidth: Dp = 24.dp,
+): Modifier {
+    if (!showStart && !showEnd) return this
+    return this
+        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val edgePx = edgeWidth.toPx().coerceAtMost(size.width / 2f)
+            if (showStart && edgePx > 0f) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, Color.Black),
+                        startX = 0f,
+                        endX = edgePx,
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(edgePx, size.height),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (showEnd && edgePx > 0f) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Black, Color.Transparent),
+                        startX = size.width - edgePx,
+                        endX = size.width,
+                    ),
+                    topLeft = Offset(size.width - edgePx, 0f),
+                    size = Size(edgePx, size.height),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1213,7 +1302,7 @@ private fun LocalAndDownloadsView(
                     coverModel = comic.coverCachePath?.toPath(),
                     pages = comic.pageCount,
                     pagesRead = pagesRead,
-                    downloadStatus = DownloadStatus.DOWNLOADED,
+                    downloadStatus = DownloadStatus.NOT_DOWNLOADED,
                     onClick = { onOpenLocalComic(comic.id) },
                     onLongClick = { onLocalComicLongClick(comic) },
                 )
@@ -1339,7 +1428,7 @@ private fun DownloadedSeriesRow(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(68.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .semantics {
                         contentDescription = quickLaunchCd
@@ -1353,13 +1442,13 @@ private fun DownloadedSeriesRow(
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(60.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (isQuickLaunching) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
                                 color = MaterialTheme.colorScheme.onPrimary,
                             )
                         } else {
@@ -1367,7 +1456,7 @@ private fun DownloadedSeriesRow(
                                 imageVector = Icons.AutoMirrored.Filled.MenuBook,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(30.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }

@@ -409,4 +409,80 @@ class LibraryViewModelTest {
 
         collectJob.cancel()
     }
+
+    @Test
+    fun `local comics support read status filtering and sorting`() = runTest {
+        localComicsFlow.value = listOf(
+            LocalComic(
+                id = 1L,
+                uri = "file:///a.cbz",
+                title = "Zeta",
+                pageCount = 20,
+                currentPage = 0,
+                lastOpenedAtEpochMs = 100L,
+                createdAtEpochMs = 300L,
+            ),
+            LocalComic(
+                id = 2L,
+                uri = "file:///b.cbz",
+                title = "Alpha",
+                pageCount = 20,
+                currentPage = 9,
+                lastOpenedAtEpochMs = 500L,
+                createdAtEpochMs = 100L,
+            ),
+            LocalComic(
+                id = 3L,
+                uri = "file:///c.cbz",
+                title = "Mid",
+                pageCount = 20,
+                currentPage = 19,
+                lastOpenedAtEpochMs = 200L,
+                createdAtEpochMs = 200L,
+            ),
+        )
+        val viewModel = createViewModel(initialShowLocalTab = true)
+        val collectJob = launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+
+        // Default: SORT_NAME ascending
+        assertEquals(listOf("Alpha", "Mid", "Zeta"), viewModel.uiState.value.localComics.map { it.title })
+
+        // Toggle descending
+        viewModel.toggleSortAscending()
+        advanceUntilIdle()
+        assertEquals(listOf("Zeta", "Mid", "Alpha"), viewModel.uiState.value.localComics.map { it.title })
+
+        // Sort by CREATED_DATE ascending
+        viewModel.toggleSortAscending()
+        viewModel.updateSortField(SeriesSortField.CREATED_DATE)
+        advanceUntilIdle()
+        assertEquals(listOf("Alpha", "Mid", "Zeta"), viewModel.uiState.value.localComics.map { it.title })
+
+        // Sort by LAST_MODIFIED_DATE descending
+        viewModel.updateSortField(SeriesSortField.LAST_MODIFIED_DATE)
+        viewModel.toggleSortAscending()
+        advanceUntilIdle()
+        assertEquals(listOf("Alpha", "Mid", "Zeta"), viewModel.uiState.value.localComics.map { it.title })
+
+        // Sort by READ_PROGRESS descending
+        viewModel.updateSortField(SeriesSortField.READ_PROGRESS)
+        advanceUntilIdle()
+        assertEquals(listOf("Mid", "Alpha", "Zeta"), viewModel.uiState.value.localComics.map { it.title })
+
+        // Read status filters
+        viewModel.updateReadFilter(ReadStatusFilter.UNREAD)
+        advanceUntilIdle()
+        assertEquals(listOf("Zeta"), viewModel.uiState.value.localComics.map { it.title })
+
+        viewModel.updateReadFilter(ReadStatusFilter.IN_PROGRESS)
+        advanceUntilIdle()
+        assertEquals(listOf("Alpha"), viewModel.uiState.value.localComics.map { it.title })
+
+        viewModel.updateReadFilter(ReadStatusFilter.COMPLETED)
+        advanceUntilIdle()
+        assertEquals(listOf("Mid"), viewModel.uiState.value.localComics.map { it.title })
+
+        collectJob.cancel()
+    }
 }

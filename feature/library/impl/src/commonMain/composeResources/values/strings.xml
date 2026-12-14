@@ -4,6 +4,8 @@
     <string name="library_all_libraries">All Libraries</string>
     <string name="library_local_downloads_tab">Local &amp; Downloads</string>
     <string name="library_search_placeholder">Search series or local comics…</string>
+    <string name="library_search_kavita_placeholder">Search series…</string>
+    <string name="library_search_local_placeholder">Search local comics &amp; downloads…</string>
     <string name="library_search_clear">Clear search</string>
     <string name="library_sort_label">Sort</string>
     <string name="library_sort_ascending">Sort ascending</string>

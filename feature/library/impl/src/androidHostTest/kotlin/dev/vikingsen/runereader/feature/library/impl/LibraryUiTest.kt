@@ -14,6 +14,8 @@ import dev.vikingsen.runereader.core.model.Chapter
 import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.ContentSource
 import dev.vikingsen.runereader.core.model.DownloadStatus
+import dev.vikingsen.runereader.core.model.Library
+import dev.vikingsen.runereader.core.model.LibraryType
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.Series
 import dev.vikingsen.runereader.core.model.ServerProfile
@@ -473,5 +475,142 @@ class LibraryUiTest {
         val vol1Bounds = composeRule.onNodeWithText("Volume 1").getUnclippedBoundsInRoot()
         val vol2Bounds = composeRule.onNodeWithText("Volume 2").getUnclippedBoundsInRoot()
         assertTrue(vol2Bounds.top > vol1Bounds.bottom)
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h800dp")
+    fun libraryScreen_localMode_hidesDuplicateSourceChipsShowsSortFilterAndOmitsOfflinePin() {
+        val profile = ServerProfile(
+            id = "default",
+            name = "Home Kavita",
+            serverUrl = "https://example.com",
+            username = "reader",
+        )
+        val uiState = LibraryUiState(
+            authState = AuthState.Authenticated(
+                profiles = listOf(profile),
+                activeServerId = "default",
+            ),
+            serverProfiles = listOf(profile),
+            activeServerId = "default",
+            sources = listOf(ContentSource.Kavita(profile), ContentSource.Local),
+            selectedSegment = LibrarySegment.LOCAL_DOWNLOADS,
+            libraries = listOf(
+                Library(serverId = "default", id = 1, name = "Comics", type = LibraryType.COMIC),
+                Library(serverId = "default", id = 2, name = "Manga", type = LibraryType.MANGA),
+            ),
+            localComics = listOf(
+                LocalComic(
+                    id = 5L,
+                    uri = "file:///sample.cbz",
+                    title = "Local Manga",
+                    pageCount = 15,
+                    currentPage = 14,
+                    lastOpenedAtEpochMs = 100L,
+                    createdAtEpochMs = 50L,
+                ),
+            ),
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                LibraryContent(
+                    uiState = uiState,
+                    pagedSeries = null,
+                    snackbarHostState = SnackbarHostState(),
+                    onSelectLibrary = {},
+                    onSelectLocalDownloads = {},
+                    onSearchQueryChange = {},
+                    onSortFieldChange = {},
+                    onToggleSortAscending = {},
+                    onReadFilterChange = {},
+                    onRefresh = {},
+                    onImportCbzClick = {},
+                    onOpenSeries = { _, _ -> },
+                    onOpenLocalComic = {},
+                    onOpenSettings = {},
+                    onToggleWantToRead = {},
+                    onMarkSeriesRead = { _, _, _ -> },
+                    onDownloadSeries = { _, _ -> },
+                    onRemoveSeriesDownload = { _, _ -> },
+                    onResetSeriesProgress = { _, _ -> },
+                    onDeleteLocalComic = {},
+                )
+            }
+        }
+
+        // Source switcher shows Local in TopAppBar, and duplicate source/library chips are absent
+        composeRule.onNodeWithText("Local").assertIsDisplayed()
+        composeRule.onNodeWithText("All Libraries").assertDoesNotExist()
+        composeRule.onNodeWithText("OPDS").assertDoesNotExist()
+        composeRule.onNodeWithText("Local & Downloads").assertDoesNotExist()
+
+        // Local mode shows sort/filter bar and local-specific search placeholder
+        composeRule.onNodeWithText("Search local comics & downloads…").assertIsDisplayed()
+        composeRule.onNodeWithText("Name").assertIsDisplayed()
+        composeRule.onNodeWithText("Unread").assertIsDisplayed()
+
+        // Local comic shows completed checkmark without redundant offline pin
+        composeRule.onNodeWithContentDescription("Completed").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Downloaded offline").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h800dp")
+    fun libraryScreen_kavitaMultiLibrary_showsOnlyLibrarySubFilterChips() {
+        val profile = ServerProfile(
+            id = "default",
+            name = "Home Kavita",
+            serverUrl = "https://example.com",
+            username = "reader",
+        )
+        val uiState = LibraryUiState(
+            authState = AuthState.Authenticated(
+                profiles = listOf(profile),
+                activeServerId = "default",
+            ),
+            serverProfiles = listOf(profile),
+            activeServerId = "default",
+            sources = listOf(ContentSource.Kavita(profile), ContentSource.Local),
+            selectedSegment = LibrarySegment.KAVITA,
+            libraries = listOf(
+                Library(serverId = "default", id = 1, name = "Comics", type = LibraryType.COMIC),
+                Library(serverId = "default", id = 2, name = "Manga", type = LibraryType.MANGA),
+            ),
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                LibraryContent(
+                    uiState = uiState,
+                    pagedSeries = null,
+                    snackbarHostState = SnackbarHostState(),
+                    onSelectLibrary = {},
+                    onSelectLocalDownloads = {},
+                    onSearchQueryChange = {},
+                    onSortFieldChange = {},
+                    onToggleSortAscending = {},
+                    onReadFilterChange = {},
+                    onRefresh = {},
+                    onImportCbzClick = {},
+                    onOpenSeries = { _, _ -> },
+                    onOpenLocalComic = {},
+                    onOpenSettings = {},
+                    onToggleWantToRead = {},
+                    onMarkSeriesRead = { _, _, _ -> },
+                    onDownloadSeries = { _, _ -> },
+                    onRemoveSeriesDownload = { _, _ -> },
+                    onResetSeriesProgress = { _, _ -> },
+                    onDeleteLocalComic = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("All Libraries").assertIsDisplayed()
+        composeRule.onNodeWithText("Comics").assertIsDisplayed()
+        composeRule.onNodeWithText("Manga").assertIsDisplayed()
+        composeRule.onNodeWithText("OPDS").assertDoesNotExist()
+        composeRule.onNodeWithText("Local & Downloads").assertDoesNotExist()
+        composeRule.onNodeWithText("Search series…").assertIsDisplayed()
     }
 }
