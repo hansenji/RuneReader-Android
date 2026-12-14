@@ -86,7 +86,7 @@ Adapted from Skald's `BookCard` for portrait comic/manga covers:
     - If completed: `Icons.Default.CheckCircle` tinted `RuneCyan` (`primary`) in a translucent dark circle (`Color(0x99000000)`).
     - If unread chapters remain (series level): Compact pill showing remaining count (e.g., `12`) in `RuneCyan` with `onPrimary` bold text.
   - *Downloaded Badge (TopEnd)*: `Icons.Default.OfflinePin` tinted green (`Color(0xFF4ADE80)`) in a translucent dark circle (`Color(0x99000000)`) when available offline.
-  - *Format Badge (Optional, BottomEnd above progress)*: Subtle translucent pill for non-readable formats in v1 (e.g., `EPUB` muted badge).
+  - *Format Badge (Optional, BottomEnd above progress)*: Subtle translucent pill (`Color(0xB3000000)` scrim) labeling non-comic formats (`EPUB`, `PDF`) so users know which reader will open.
 - **Progress Bar**: A `4.dp` `LinearProgressIndicator` (`RuneCyan` track fill) overlays the bottom edge of the cover art when in-progress (not yet completed).
 
 ```
@@ -121,6 +121,17 @@ Echoes Skald's immersive blurred cover aesthetic:
   - **Top Bar**: Back button, Series + Chapter title, current page pill (`14 / 32`), and quick actions (Reading Mode toggle, Reader Settings).
   - **Bottom Bar**: Interactive page scrubber slider (`RuneCyan` active track) with live page preview indicator, plus Previous Chapter / Next Chapter buttons.
   - **Subtle Page Counter (Optional HUD-off)**: Optional unobtrusive `11.sp` translucent pill in the bottom corner when HUD is hidden.
+
+### C2. EPUB Reader Chrome (`EpubReaderScreen`)
+
+Unlike the comic canvas, the EPUB reader is themed by the reading palette (`EpubThemePalette`) rather than the app's dark scheme, so text pages, HUD, and sheets (TOC, footnotes, dictionary, settings) stay legible on light backgrounds:
+
+| Theme | Background | Text | Link |
+| :--- | :--- | :--- | :--- |
+| **Light** | `#FAF8F5` | `#1E1E1E` | `#2563EB` |
+| **Sepia** | `#F4ECD8` | `#3B2F23` | `#8B4513` |
+| **Dark** | `#1A1B1E` | `#E2E2E6` | `#7AA2F7` |
+| **OLED Black** | `#000000` | `#DCDCE0` | `#7AA2F7` |
 
 ### D. Contextual Item Action Sheet (`ItemActionBottomSheet`)
 

@@ -1,12 +1,12 @@
-# Specification: Kavita Authentication, Token Refresh & Local-Only Mode
+# Specification: Authentication, Credential Storage & Local-Only Mode
 
-This specification defines how **Rune Reader** authenticates against a self-hosted **Kavita** server, stores credentials securely, refreshes JWTs, authenticates image/page requests, and supports an optional Local-Only mode.
+This specification defines how **Rune Reader** authenticates against self-hosted **Kavita** servers, **OPDS** catalogs, and **KOSync** servers, stores credentials securely, refreshes JWTs, authenticates image/page requests, and supports an optional Local-Only mode.
 
 ---
 
 ## 1. Overview & Modes
 
-Rune Reader supports two operating modes:
+Rune Reader supports two operating modes for Kavita (OPDS catalogs and KOSync are configured independently in Settings and work in either mode; see §7):
 1. **Connected Mode (Kavita Servers)**: One or more saved Kavita server profiles (`ServerProfile`), each using username/password login. Each profile acquires its own JWT **Access Token**, **Refresh Token**, and **API Key** (used by Kavita's image and reader endpoints). Profiles are deduplicated by `(normalizedServerUrl, username)` so multiple accounts on the same server URL are supported as separate profiles, while re-authenticating the same URL + username updates that existing profile in place.
 2. **Local-Only Mode**: Users may skip login on the welcome screen ("Use Local Only") to read local CBZ/PDF/EPUB files from device storage without a Kavita server. One or more Kavita servers can be connected later at any time from Settings or the Library server switcher.
 
@@ -54,11 +54,13 @@ Users may enter arbitrary self-hosted URLs (local IPs, custom ports, reverse pro
 
 ## 4. Persistent Token Storage (Tink-Encrypted DataStore)
 
-Mirrors Skald's encrypted DataStore architecture:
+Mirrors Skald's encrypted DataStore architecture, behind the KMP `TokenStorage` interface in `:core:preferences`:
 - **Library**: `androidx.datastore:datastore-tink`
-- **Encryption**: Tink AEAD (`AES256_GCM`) via `AeadSerializer` backed by `AndroidKeysetManager` (`android-keystore://runereader_datastore_master_key`).
+- **Encryption**: Tink AEAD (`AES256_GCM`) via `AeadSerializer`.
 - **Associated Data**: `"runereader_auth_tokens".encodeToByteArray()`
 - **File**: `secure_tokens.pb`
+- **Android (`TinkTokenStorage`)**: Keyset managed by `AndroidKeysetManager` and wrapped by the Android Keystore master key (`android-keystore://runereader_datastore_master_key`). Tokens are excluded from Auto Backup; if the keyset or token file is corrupt or unreadable (e.g., restored to a new device), the store is reset to empty and the user re-authenticates.
+- **Desktop JVM (`JvmTinkTokenStorage`)**: Keyset stored as `runereader_tink_keyset.json` alongside `secure_tokens.pb` in the per-OS config directory (`~/Library/Application Support/RuneReader`, `%APPDATA%\RuneReader`, or `$XDG_CONFIG_HOME/runereader`), with POSIX `0600` permissions where supported.
 - **Schema (`SecureTokenStore`)**:
   ```kotlin
   @Serializable
@@ -71,6 +73,8 @@ Mirrors Skald's encrypted DataStore architecture:
   @Serializable
   data class SecureTokenStore(
       val tokensByServer: Map<String, SecureTokens> = emptyMap(),
+      val opdsPasswordsByCatalog: Map<String, String> = emptyMap(),
+      val kosyncPassword: String? = null,
       // Legacy top-level fields retained for seamless single-server upgrade to serverId = "default"
       val accessToken: String? = null,
       val refreshToken: String? = null,
@@ -127,3 +131,19 @@ To avoid leaking credentials into Room caches, logs, or UI models:
 - Domain/UI models reference logical image keys with `serverId` (e.g., `KavitaImage.SeriesCover(serverId, seriesId)`, `KavitaImage.ReaderPage(serverId, chapterId, page)`).
 - A custom Coil 3 `Fetcher.Factory` backed by the authenticated Ktor `HttpClient` resolves the profile's server base URL, attaches `KavitaServerIdAttribute`, `Authorization: Bearer <token>`, and the profile's `apiKey` from `SecureTokenStore` at request time, and strips sensitive query parameters from HTTP logs.
 - Coil disk/memory cache keys are derived from `"$serverId|${image.cacheId}"`—never the raw secret `apiKey`, and isolated per server profile.
+
+---
+
+## 7. OPDS Catalog & KOSync Credentials
+
+Secrets for non-Kavita sources live in the same Tink-encrypted `SecureTokenStore`; only non-sensitive settings (URLs, usernames, server types) are stored in app preferences.
+
+### A. OPDS Catalogs
+- Each `OpdsCatalogProfile` (`id`, `name`, `catalogUrl`, optional `username`, `serverType`, `kosyncEnabled`, `kosyncUrlOverride`) is stored in preferences; its password is stored in `SecureTokenStore.opdsPasswordsByCatalog[catalogId]`.
+- When `username` is set, `OpdsRemoteDataSource` and the Coil 3 `OpdsImageFetcher` attach `Authorization: Basic <base64(username:password)>` at request time. Coil cache keys (`OpdsImageKeyer`) are `"opds|<catalogId>|<url>"` and never contain credentials.
+- Removing a catalog deletes its profile and stored password; books already downloaded from it remain in the Local Library.
+
+### B. KOSync
+- **Per-Catalog KOSync** (OPDS-sourced books): Reuses the catalog's credentials. `CALIBRE_WEB_AUTOMATED` catalogs authenticate to `<origin>/kosync` with HTTP Basic Auth; `KAVITA` catalogs use `<origin>/api/koreader/<AuthKey>` derived from the OPDS URL; `GENERIC` catalogs require an explicit `kosyncUrlOverride`.
+- **Global KOSync** (side-loaded books): `KosyncConfig` (`serverType`, `serverUrl`, `username`, `deviceName`, `deviceId`, `matchMode`) is stored in preferences and the password in `SecureTokenStore.kosyncPassword`. `STANDARD` servers authenticate with `x-auth-user: <username>` and `x-auth-key: <md5(password)>`; `CALIBRE_WEB_AUTOMATED` uses HTTP Basic Auth; `KAVITA` embeds the auth key in the URL.
+- Passwords and auth keys must never be logged (`SanitizedKtorLogger`) or included in UI models.
