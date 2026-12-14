@@ -79,6 +79,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -698,34 +699,29 @@ private fun SeriesHeaderSection(
 
     Box(modifier = Modifier.fillMaxWidth()) {
         // Blurred 40.dp backdrop fading into DarkBg
-        Box(
+        CoverArtwork(
+            model = KavitaImage.SeriesCover(series.id, series.serverId),
+            title = series.name,
+            contentDescription = null,
+            fallbackFontSize = 48.sp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(260.dp),
-        ) {
-            CoverArtwork(
-                model = KavitaImage.SeriesCover(series.id, series.serverId),
-                title = series.name,
-                contentDescription = null,
-                fallbackFontSize = 48.sp,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(40.dp),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                bgColor.copy(alpha = 0.25f),
-                                bgColor.copy(alpha = 0.78f),
-                                bgColor,
-                            ),
+                .height(260.dp)
+                .drawWithCache {
+                    val scrimBrush = Brush.verticalGradient(
+                        colors = listOf(
+                            bgColor.copy(alpha = 0.25f),
+                            bgColor.copy(alpha = 0.78f),
+                            bgColor,
                         ),
-                    ),
-            )
-        }
+                    )
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(scrimBrush)
+                    }
+                }
+                .blur(40.dp),
+        )
 
         Column(
             modifier = Modifier

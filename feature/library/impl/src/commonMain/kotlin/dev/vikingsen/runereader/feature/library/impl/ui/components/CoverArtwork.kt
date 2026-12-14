@@ -1,6 +1,5 @@
 package dev.vikingsen.runereader.feature.library.impl.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -39,13 +39,16 @@ fun CoverArtwork(
     }
 
     Box(
-        modifier = modifier.background(
-            brush = Brush.linearGradient(
+        modifier = modifier.drawWithCache {
+            val brush = Brush.linearGradient(
                 colors = listOf(primary, secondary),
                 start = Offset.Zero,
                 end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
-            ),
-        ),
+            )
+            onDrawBehind {
+                drawRect(brush)
+            }
+        },
         contentAlignment = Alignment.Center,
     ) {
         Text(
