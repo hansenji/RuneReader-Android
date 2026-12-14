@@ -26,6 +26,7 @@ import dev.vikingsen.runereader.core.model.ReaderSpread
 import dev.vikingsen.runereader.core.model.ReadingProgress
 import dev.vikingsen.runereader.core.model.SeriesReaderOverride
 import dev.vikingsen.runereader.core.model.TapZoneLayout
+import dev.vikingsen.runereader.domain.repository.DictionaryRepository
 import dev.vikingsen.runereader.domain.repository.KosyncRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
@@ -59,6 +60,7 @@ internal class ReaderViewModel(
     private val computeReaderSpreadsUseCase: ComputeReaderSpreadsUseCase,
     private val epubParser: EpubDocumentParser,
     private val kosyncRepository: KosyncRepository? = null,
+    private val dictionaryRepository: DictionaryRepository? = null,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ViewModel() {
 
@@ -89,6 +91,7 @@ internal class ReaderViewModel(
         val isEpubTocVisible: Boolean = false,
         val epubLightboxImage: EpubBlock.ImageBlock? = null,
         val epubFootnote: EpubFootnoteState? = null,
+        val epubDictionaryLookup: EpubDictionaryLookupState? = null,
         val epubTransitionBanner: String? = null,
         val epubChapterErrorMessage: String? = null,
         val kosyncPrompt: KosyncSyncPrompt? = null,
@@ -101,6 +104,7 @@ internal class ReaderViewModel(
     private var lastOverrideWriteJob: Job? = null
     private var loadJob: Job? = null
     private var epubChapterLoadJob: Job? = null
+    private var epubDictionaryJob: Job? = null
     private var isTransitioningChapter = false
 
     private val effectChannel = Channel<ReaderEffect>(Channel.BUFFERED)
@@ -400,6 +404,112 @@ internal class ReaderViewModel(
 
     fun dismissEpubFootnote() {
         internalState.update { it.copy(epubFootnote = null) }
+    }
+
+    fun lookupEpubWord(word: String) {
+        val cleaned = word.trim()
+        if (cleaned.isEmpty()) return
+        val repo = dictionaryRepository ?: return
+        val currentState = internalState.value
+        val bookLanguage = currentState.epubBook?.metadata?.language
+        val autoOnlineFallback = currentState.basePreferences.dictionaryOnlineFallbackEnabled
+
+        epubDictionaryJob?.cancel()
+        internalState.update {
+            it.copy(
+                epubDictionaryLookup = EpubDictionaryLookupState(
+                    queryWord = cleaned,
+                    isLoadingOffline = true,
+                ),
+            )
+        }
+
+        epubDictionaryJob = viewModelScope.launch {
+            val installed = runCatching { repo.observeInstalledDictionaries().first() }.getOrDefault(emptyList())
+            val hasEnabled = installed.any { it.isEnabled }
+            val offlineResults = runCatching {
+                repo.lookupOffline(word = cleaned, bookLanguage = bookLanguage)
+            }.getOrDefault(emptyList())
+
+            internalState.update { state ->
+                val current = state.epubDictionaryLookup
+                if (current == null || current.queryWord != cleaned) return@update state
+                state.copy(
+                    epubDictionaryLookup = current.copy(
+                        isLoadingOffline = false,
+                        offlineResults = offlineResults,
+                        selectedResultIndex = 0,
+                        hasInstalledDictionaries = hasEnabled,
+                    ),
+                )
+            }
+
+            if (offlineResults.isEmpty() && autoOnlineFallback) {
+                lookupActiveWordOnline()
+            }
+        }
+    }
+
+    fun selectEpubDictionaryResult(index: Int) {
+        internalState.update { state ->
+            val current = state.epubDictionaryLookup ?: return@update state
+            if (index !in current.offlineResults.indices) return@update state
+            state.copy(epubDictionaryLookup = current.copy(selectedResultIndex = index))
+        }
+    }
+
+    fun lookupActiveWordOnline() {
+        val repo = dictionaryRepository ?: return
+        val currentState = internalState.value
+        val lookup = currentState.epubDictionaryLookup ?: return
+        val word = lookup.queryWord
+        val bookLanguage = currentState.epubBook?.metadata?.language
+
+        internalState.update { state ->
+            val current = state.epubDictionaryLookup ?: return@update state
+            state.copy(
+                epubDictionaryLookup = current.copy(
+                    isLoadingOnline = true,
+                    onlineNotFound = false,
+                    onlineError = null,
+                ),
+            )
+        }
+
+        epubDictionaryJob = viewModelScope.launch {
+            val result = repo.lookupWiktionary(word = word, languageCode = bookLanguage)
+            internalState.update { state ->
+                val current = state.epubDictionaryLookup
+                if (current == null || current.queryWord != word) return@update state
+                result.fold(
+                    onSuccess = { hit ->
+                        state.copy(
+                            epubDictionaryLookup = current.copy(
+                                isLoadingOnline = false,
+                                onlineResult = hit,
+                                onlineNotFound = hit == null,
+                                onlineError = null,
+                            ),
+                        )
+                    },
+                    onFailure = { err ->
+                        state.copy(
+                            epubDictionaryLookup = current.copy(
+                                isLoadingOnline = false,
+                                onlineNotFound = false,
+                                onlineError = err.message ?: "Network error",
+                            ),
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    fun dismissEpubDictionary() {
+        epubDictionaryJob?.cancel()
+        epubDictionaryJob = null
+        internalState.update { it.copy(epubDictionaryLookup = null) }
     }
 
     fun selectEpubSpine(
@@ -1295,6 +1405,7 @@ internal class ReaderViewModel(
                 isSettingsSheetVisible = isSettingsSheetVisible,
                 activeLightboxImage = epubLightboxImage,
                 activeFootnote = epubFootnote,
+                activeDictionaryLookup = epubDictionaryLookup,
                 chapterTransitionBanner = epubTransitionBanner,
                 errorMessage = epubChapterErrorMessage,
                 startAtEnd = epubStartAtEnd,

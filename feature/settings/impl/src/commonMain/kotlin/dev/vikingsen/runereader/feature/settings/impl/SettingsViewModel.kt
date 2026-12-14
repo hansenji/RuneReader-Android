@@ -3,9 +3,12 @@ package dev.vikingsen.runereader.feature.settings.impl
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.DictionaryCatalogEntry
+import dev.vikingsen.runereader.core.model.DictionaryDownloadProgress
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.InstalledDictionary
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.OpdsServerType
 import dev.vikingsen.runereader.core.model.PrefetchScope
@@ -18,6 +21,7 @@ import dev.vikingsen.runereader.core.model.SourceDownloadItem
 import dev.vikingsen.runereader.core.model.SourceDownloadKind
 import dev.vikingsen.runereader.core.model.TapZoneLayout
 import dev.vikingsen.runereader.domain.repository.AuthRepository
+import dev.vikingsen.runereader.domain.repository.DictionaryRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.OpdsRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
@@ -43,6 +47,7 @@ class SettingsViewModel(
     private val readerRepository: ReaderRepository,
     private val opdsRepository: OpdsRepository? = null,
     private val sourceRepository: SourceRepository? = null,
+    private val dictionaryRepository: DictionaryRepository? = null,
 ) : ViewModel() {
 
     private data class LocalUiState(
@@ -55,6 +60,8 @@ class SettingsViewModel(
         val isSavingOpdsCatalog: Boolean = false,
         val opdsCatalogDialogError: String? = null,
         val removeTargetOpdsCatalog: OpdsCatalogProfile? = null,
+        val showDictionaryCatalogDialog: Boolean = false,
+        val removeTargetDictionary: InstalledDictionary? = null,
         val statusMessage: SettingsStatusMessage? = null,
     )
 
@@ -74,6 +81,12 @@ class SettingsViewModel(
         }
         ?: flowOf(emptyList())
 
+    private val installedDictionariesFlow: Flow<List<InstalledDictionary>> =
+        dictionaryRepository?.observeInstalledDictionaries() ?: flowOf(emptyList())
+
+    private val dictionaryDownloadProgressFlow: Flow<Map<String, DictionaryDownloadProgress>> =
+        dictionaryRepository?.observeDownloadProgress() ?: flowOf(emptyMap())
+
     val uiState: StateFlow<SettingsUiState> = combine(
         authRepository.authState,
         settingsRepository.observePreferences(),
@@ -86,6 +99,9 @@ class SettingsViewModel(
             preferences = preferences,
             storageStats = storageStats,
             pinnedChapters = pinnedChapters,
+            dictionaryCatalog = dictionaryRepository?.getCatalogEntries().orEmpty(),
+            showDictionaryCatalogDialog = local.showDictionaryCatalogDialog,
+            removeTargetDictionary = local.removeTargetDictionary,
             isSyncing = local.isSyncing,
             isClearingCache = local.isClearingCache,
             disconnectTargetServerId = local.disconnectTargetServerId,
@@ -99,6 +115,10 @@ class SettingsViewModel(
         )
     }.combine(activeOpdsDownloadsFlow) { state, opdsDownloads ->
         state.copy(activeOpdsDownloads = opdsDownloads)
+    }.combine(installedDictionariesFlow) { state, dictionaries ->
+        state.copy(installedDictionaries = dictionaries)
+    }.combine(dictionaryDownloadProgressFlow) { state, progress ->
+        state.copy(dictionaryDownloadProgress = progress)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -361,6 +381,92 @@ class SettingsViewModel(
 
     fun onStatusMessageConsumed() {
         localUiState.update { it.copy(statusMessage = null) }
+    }
+
+    fun onSetShowDictionaryCatalogDialog(visible: Boolean) {
+        localUiState.update { it.copy(showDictionaryCatalogDialog = visible) }
+    }
+
+    fun onDownloadDictionary(entry: DictionaryCatalogEntry) {
+        val repo = dictionaryRepository ?: return
+        viewModelScope.launch {
+            val result = repo.downloadDictionary(entry)
+            result.fold(
+                onSuccess = { installed ->
+                    localUiState.update {
+                        it.copy(statusMessage = SettingsStatusMessage.DictionaryInstalled(installed.name))
+                    }
+                },
+                onFailure = { err ->
+                    localUiState.update {
+                        it.copy(
+                            statusMessage = SettingsStatusMessage.DictionaryInstallFailed(
+                                err.message ?: "Download failed",
+                            ),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun onCancelDictionaryDownload(catalogId: String) {
+        dictionaryRepository?.cancelDownload(catalogId)
+        localUiState.update { it.copy(statusMessage = SettingsStatusMessage.DownloadCancelled) }
+    }
+
+    fun onImportDictionaryArchive(uri: String) {
+        val repo = dictionaryRepository ?: return
+        viewModelScope.launch {
+            val result = repo.importDictionaryArchive(uri)
+            result.fold(
+                onSuccess = { installed ->
+                    localUiState.update {
+                        it.copy(statusMessage = SettingsStatusMessage.DictionaryInstalled(installed.name))
+                    }
+                },
+                onFailure = { err ->
+                    localUiState.update {
+                        it.copy(
+                            statusMessage = SettingsStatusMessage.DictionaryInstallFailed(
+                                err.message ?: "Invalid StarDict archive",
+                            ),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun onSetDictionaryEnabled(id: String, enabled: Boolean) {
+        val repo = dictionaryRepository ?: return
+        viewModelScope.launch {
+            repo.setDictionaryEnabled(id, enabled)
+        }
+    }
+
+    fun onRequestDeleteDictionary(dictionary: InstalledDictionary) {
+        localUiState.update { it.copy(removeTargetDictionary = dictionary) }
+    }
+
+    fun onDismissDeleteDictionaryDialog() {
+        localUiState.update { it.copy(removeTargetDictionary = null) }
+    }
+
+    fun onConfirmDeleteDictionary() {
+        val target = localUiState.value.removeTargetDictionary ?: return
+        val repo = dictionaryRepository ?: return
+        localUiState.update { it.copy(removeTargetDictionary = null) }
+        viewModelScope.launch {
+            repo.deleteDictionary(target.id)
+            localUiState.update { it.copy(statusMessage = SettingsStatusMessage.DictionaryRemoved) }
+        }
+    }
+
+    fun onDictionaryOnlineFallbackChanged(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(dictionaryOnlineFallbackEnabled = enabled) }
+        }
     }
 
     fun onOpenAddOpdsCatalog(editing: OpdsCatalogProfile? = null) {

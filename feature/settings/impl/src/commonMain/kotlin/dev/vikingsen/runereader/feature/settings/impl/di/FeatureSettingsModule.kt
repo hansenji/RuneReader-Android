@@ -13,6 +13,7 @@ val featureSettingsModule = module {
             readerRepository = get(),
             opdsRepository = get(),
             sourceRepository = getOrNull(),
+            dictionaryRepository = getOrNull(),
         )
     }
 }

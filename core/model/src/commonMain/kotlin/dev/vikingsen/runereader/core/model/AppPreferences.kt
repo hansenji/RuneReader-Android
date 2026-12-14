@@ -39,6 +39,8 @@ data class AppPreferences(
     val epubTheme: EpubTheme = EpubTheme.DARK,
     val epubLayoutMode: EpubLayoutMode = EpubLayoutMode.PAGINATED,
     val epubSpreadMode: DoublePageMode = DoublePageMode.AUTO,
+    val dictionaryOnlineFallbackEnabled: Boolean = false,
+    val dictionaryPreferredLanguage: String? = null,
 ) {
     val activeServerProfile: ServerProfile?
         get() = serverProfiles.firstOrNull { it.id == activeServerId } ?: serverProfiles.firstOrNull()

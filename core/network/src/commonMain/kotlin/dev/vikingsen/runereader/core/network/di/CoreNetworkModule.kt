@@ -1,6 +1,7 @@
 package dev.vikingsen.runereader.core.network.di
 
 import dev.vikingsen.runereader.core.network.AuthEventBus
+import dev.vikingsen.runereader.core.network.DictionaryRemoteDataSource
 import dev.vikingsen.runereader.core.network.HttpClientFactory
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.network.KosyncRemoteDataSource
@@ -50,6 +51,12 @@ val coreNetworkModule = module {
     }
     single {
         KosyncRemoteDataSource(
+            httpClient = get(OPDS_HTTP_CLIENT_QUALIFIER),
+            json = get(),
+        )
+    }
+    single {
+        DictionaryRemoteDataSource(
             httpClient = get(OPDS_HTTP_CLIENT_QUALIFIER),
             json = get(),
         )

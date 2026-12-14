@@ -102,6 +102,16 @@
     <string name="epub_align_start">Left</string>
     <string name="epub_align_justify">Justify</string>
     <string name="epub_footnote_title">Footnote</string>
+    <string name="epub_dictionary_searching">Looking up “%1$s”…</string>
+    <string name="epub_dictionary_no_match">No offline definition found for “%1$s”.</string>
+    <string name="epub_dictionary_none_installed">No offline dictionaries installed yet. Download or import a StarDict dictionary in Settings.</string>
+    <string name="epub_dictionary_matched_from">Matched from “%1$s”</string>
+    <string name="epub_dictionary_search_wiktionary">Search Wiktionary</string>
+    <string name="epub_dictionary_external_app">External Dictionary</string>
+    <string name="epub_dictionary_copy_cd">Copy definition</string>
+    <string name="epub_dictionary_close_cd">Close dictionary</string>
+    <string name="epub_dictionary_online_error">Online lookup failed: %1$s</string>
+    <string name="epub_dictionary_wiktionary_no_match">No definition found on Wiktionary for “%1$s”.</string>
     <string name="epub_lightbox_close_cd">Close illustration</string>
     <string name="epub_illustration_cd">Book illustration</string>
 

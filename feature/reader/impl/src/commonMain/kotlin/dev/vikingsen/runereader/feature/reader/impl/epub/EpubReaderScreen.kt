@@ -62,6 +62,10 @@ internal fun EpubReaderScreen(
     onOpenLightbox: (EpubBlock.ImageBlock) -> Unit,
     onDismissLightbox: () -> Unit,
     onDismissFootnote: () -> Unit,
+    onWordLongPress: (String) -> Unit = {},
+    onSelectDictionaryResult: (Int) -> Unit = {},
+    onSearchWiktionary: () -> Unit = {},
+    onDismissDictionary: () -> Unit = {},
     onDismissTransitionBanner: () -> Unit,
     onThemeChange: (EpubTheme) -> Unit,
     onLayoutModeChange: (EpubLayoutMode) -> Unit,
@@ -111,13 +115,15 @@ internal fun EpubReaderScreen(
         state.isSettingsSheetVisible,
         state.isTocSheetVisible,
         state.activeFootnote,
+        state.activeDictionaryLookup,
         hudInteractionTick,
     ) {
         if (
             state.isHudVisible &&
             !state.isSettingsSheetVisible &&
             !state.isTocSheetVisible &&
-            state.activeFootnote == null
+            state.activeFootnote == null &&
+            state.activeDictionaryLookup == null
         ) {
             delay(EPUB_HUD_AUTO_HIDE_DELAY_MS)
             onSetHudVisible(false)
@@ -150,6 +156,7 @@ internal fun EpubReaderScreen(
                     Key.Escape -> {
                         when {
                             state.activeLightboxImage != null -> onDismissLightbox()
+                            state.activeDictionaryLookup != null -> onDismissDictionary()
                             state.activeFootnote != null -> onDismissFootnote()
                             state.isTocSheetVisible -> onSetTocVisible(false)
                             state.isSettingsSheetVisible -> onSetSettingsVisible(false)
@@ -252,6 +259,7 @@ internal fun EpubReaderScreen(
                     onPreviousChapter = onPreviousChapter,
                     onLinkClick = onLinkClick,
                     onImageClick = onOpenLightbox,
+                    onWordLongPress = onWordLongPress,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -336,6 +344,17 @@ internal fun EpubReaderScreen(
                 styleConfig = styleConfig,
                 onLinkClick = onLinkClick,
                 onDismiss = onDismissFootnote,
+            )
+        }
+
+        val activeDictionary = state.activeDictionaryLookup
+        if (activeDictionary != null) {
+            EpubDictionarySheet(
+                lookup = activeDictionary,
+                styleConfig = styleConfig,
+                onSelectResultIndex = onSelectDictionaryResult,
+                onSearchWiktionary = onSearchWiktionary,
+                onDismiss = onDismissDictionary,
             )
         }
 

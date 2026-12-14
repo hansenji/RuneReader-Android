@@ -613,6 +613,7 @@ class RuneReaderDatabaseTest {
                 RuneReaderDatabase.MIGRATION_3_4,
                 RuneReaderDatabase.MIGRATION_4_5,
                 RuneReaderDatabase.MIGRATION_5_6,
+                RuneReaderDatabase.MIGRATION_6_7,
             )
             .allowMainThreadQueries()
             .build()

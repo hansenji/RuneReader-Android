@@ -7,6 +7,7 @@ import dev.vikingsen.runereader.core.archive.coreArchiveModule
 import dev.vikingsen.runereader.core.epub.EpubDocumentParser
 import dev.vikingsen.runereader.core.epub.EpubResourceFetcherFactory
 import dev.vikingsen.runereader.core.epub.EpubResourceKeyer
+import dev.vikingsen.runereader.core.dictionary.coreDictionaryModule
 import dev.vikingsen.runereader.core.epub.coreEpubModule
 import dev.vikingsen.runereader.core.database.RuneReaderDatabase
 import dev.vikingsen.runereader.core.database.di.coreDatabaseModule
@@ -89,6 +90,7 @@ class KoinGraphVerificationTest {
                 coreDatabaseModule,
                 coreArchiveModule,
                 coreEpubModule,
+                coreDictionaryModule,
                 domainModule,
                 dataModule,
                 featureLoginModule,

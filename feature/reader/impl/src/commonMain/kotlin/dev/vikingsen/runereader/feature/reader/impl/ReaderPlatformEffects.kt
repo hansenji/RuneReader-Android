@@ -29,3 +29,6 @@ internal expect fun ReaderBrightnessEffect(
     enabled: Boolean,
     brightness: Float,
 )
+
+@Composable
+internal expect fun rememberExternalDictionaryLauncher(): ((word: String) -> Unit)?

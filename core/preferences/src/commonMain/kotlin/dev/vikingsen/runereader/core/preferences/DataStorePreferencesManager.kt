@@ -191,6 +191,8 @@ class DataStorePreferencesManager(
         val epubTheme: EpubTheme = EpubTheme.DARK,
         val epubLayoutMode: EpubLayoutMode = EpubLayoutMode.PAGINATED,
         val epubSpreadMode: DoublePageMode = DoublePageMode.AUTO,
+        val dictionaryOnlineFallbackEnabled: Boolean = false,
+        val dictionaryPreferredLanguage: String? = null,
     ) {
         fun toModel(): AppPreferences = AppPreferences(
             serverProfiles = serverProfiles.map { it.toModel() },
@@ -231,6 +233,8 @@ class DataStorePreferencesManager(
             epubTheme = epubTheme,
             epubLayoutMode = epubLayoutMode,
             epubSpreadMode = epubSpreadMode,
+            dictionaryOnlineFallbackEnabled = dictionaryOnlineFallbackEnabled,
+            dictionaryPreferredLanguage = dictionaryPreferredLanguage,
         )
     }
 
@@ -331,6 +335,8 @@ class DataStorePreferencesManager(
             epubTheme = epubTheme,
             epubLayoutMode = epubLayoutMode,
             epubSpreadMode = epubSpreadMode,
+            dictionaryOnlineFallbackEnabled = dictionaryOnlineFallbackEnabled,
+            dictionaryPreferredLanguage = dictionaryPreferredLanguage,
         )
     }
 }

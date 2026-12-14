@@ -6,6 +6,7 @@ import dev.vikingsen.runereader.data.offline.OpdsDownloadManager
 import dev.vikingsen.runereader.data.offline.PinnedDownloadManager
 import dev.vikingsen.runereader.data.offline.TwoTierPrefetchEngine
 import dev.vikingsen.runereader.data.repository.AuthRepositoryImpl
+import dev.vikingsen.runereader.data.repository.DictionaryRepositoryImpl
 import dev.vikingsen.runereader.data.repository.KosyncRepositoryImpl
 import dev.vikingsen.runereader.data.repository.LibraryRepositoryImpl
 import dev.vikingsen.runereader.data.repository.LocalComicRepositoryImpl
@@ -17,6 +18,7 @@ import dev.vikingsen.runereader.data.repository.SourceRepositoryImpl
 import dev.vikingsen.runereader.data.sync.AppSyncCoordinator
 import dev.vikingsen.runereader.data.sync.ProgressSyncEngine
 import dev.vikingsen.runereader.domain.repository.AuthRepository
+import dev.vikingsen.runereader.domain.repository.DictionaryRepository
 import dev.vikingsen.runereader.domain.repository.KosyncRepository
 import dev.vikingsen.runereader.domain.repository.LibraryRepository
 import dev.vikingsen.runereader.domain.repository.LocalComicRepository
@@ -213,6 +215,16 @@ val dataModule = module {
             preferencesManager = get(),
             offlineRepository = get(),
             opdsDownloadManager = get(),
+        )
+    }
+    single<DictionaryRepository> {
+        DictionaryRepositoryImpl(
+            dictionaryDao = get(),
+            starDictEngine = get(),
+            remoteDataSource = get(),
+            storageProvider = get(),
+            uriHandler = get(),
+            preferencesManager = get(),
         )
     }
 }

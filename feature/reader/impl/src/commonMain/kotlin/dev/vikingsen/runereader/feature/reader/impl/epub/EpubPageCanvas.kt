@@ -53,11 +53,15 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +69,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import dev.vikingsen.runereader.core.dictionary.WordNormalizer
 import dev.vikingsen.runereader.core.epub.EpubBlock
 import dev.vikingsen.runereader.core.epub.EpubChapterContent
 import dev.vikingsen.runereader.core.epub.EpubInline
@@ -109,9 +114,11 @@ internal fun EpubPageCanvas(
     onPreviousChapter: () -> Unit,
     onLinkClick: (href: String, isFootnoteRef: Boolean) -> Unit,
     onImageClick: (EpubBlock.ImageBlock) -> Unit,
+    onWordLongPress: (word: String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val documentId = state.chapterInfo.localComicId ?: -state.chapterInfo.chapterId.toLong()
+    val highlightedWord = state.activeDictionaryLookup?.queryWord
     val colorFilter = remember(state.preferences.readerColorFilter, state.preferences.readerContrast) {
         buildReaderColorFilter(
             filter = state.preferences.readerColorFilter,
@@ -134,6 +141,8 @@ internal fun EpubPageCanvas(
                 onPreviousChapter = onPreviousChapter,
                 onLinkClick = onLinkClick,
                 onImageClick = onImageClick,
+                onWordLongPress = onWordLongPress,
+                highlightedWord = highlightedWord,
                 modifier = filteredModifier,
             )
         }
@@ -151,6 +160,8 @@ internal fun EpubPageCanvas(
                 onPreviousChapter = onPreviousChapter,
                 onLinkClick = onLinkClick,
                 onImageClick = onImageClick,
+                onWordLongPress = onWordLongPress,
+                highlightedWord = highlightedWord,
                 modifier = filteredModifier,
             )
         }
@@ -171,6 +182,8 @@ private fun EpubPaginatedCanvas(
     onPreviousChapter: () -> Unit,
     onLinkClick: (href: String, isFootnoteRef: Boolean) -> Unit,
     onImageClick: (EpubBlock.ImageBlock) -> Unit,
+    onWordLongPress: (word: String) -> Unit,
+    highlightedWord: String?,
     modifier: Modifier = Modifier,
 ) {
     val palette = styleConfig.palette
@@ -352,6 +365,7 @@ private fun EpubPaginatedCanvas(
             }
 
             var containerSize by remember { mutableStateOf(IntSize.Zero) }
+            var containerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
             val tapZoneLayout = state.preferences.tapZoneLayout
             val invertTapZones = state.preferences.invertTapZones
             val handleTapZone: (Offset) -> Unit = { tapOffset ->
@@ -375,11 +389,20 @@ private fun EpubPaginatedCanvas(
                     onToggleHud()
                 }
             }
+            val handleTextFallbackTap: (Offset?) -> Unit = { windowOffset ->
+                val coords = containerCoords
+                if (windowOffset != null && coords != null && coords.isAttached) {
+                    handleTapZone(coords.windowToLocal(windowOffset))
+                } else {
+                    onToggleHud()
+                }
+            }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .onSizeChanged { containerSize = it }
+                    .onGloballyPositioned { containerCoords = it }
                     .nestedScroll(edgeNestedScroll)
                     .pointerInput(goPrev, goNext, onToggleHud, tapZoneLayout, invertTapZones) {
                         detectTapGestures(onTap = handleTapZone)
@@ -411,7 +434,9 @@ private fun EpubPaginatedCanvas(
                                         styleConfig = styleConfig,
                                         onLinkClick = onLinkClick,
                                         onImageClick = onImageClick,
-                                        onFallbackTap = onToggleHud,
+                                        onFallbackTap = handleTextFallbackTap,
+                                        onWordLongPress = onWordLongPress,
+                                        highlightedWord = highlightedWord,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
@@ -427,7 +452,9 @@ private fun EpubPaginatedCanvas(
                                             styleConfig = styleConfig,
                                             onLinkClick = onLinkClick,
                                             onImageClick = onImageClick,
-                                            onFallbackTap = onToggleHud,
+                                            onFallbackTap = handleTextFallbackTap,
+                                            onWordLongPress = onWordLongPress,
+                                            highlightedWord = highlightedWord,
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .fillMaxHeight(),
@@ -453,7 +480,9 @@ private fun EpubPaginatedCanvas(
                                                 styleConfig = styleConfig,
                                                 onLinkClick = onLinkClick,
                                                 onImageClick = onImageClick,
-                                                onFallbackTap = onToggleHud,
+                                                onFallbackTap = handleTextFallbackTap,
+                                                onWordLongPress = onWordLongPress,
+                                                highlightedWord = highlightedWord,
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .fillMaxHeight(),
@@ -536,7 +565,9 @@ private fun EpubSinglePageContent(
     styleConfig: EpubStyleConfig,
     onLinkClick: (href: String, isFootnoteRef: Boolean) -> Unit,
     onImageClick: (EpubBlock.ImageBlock) -> Unit,
-    onFallbackTap: () -> Unit,
+    onFallbackTap: (Offset?) -> Unit,
+    onWordLongPress: (String) -> Unit,
+    highlightedWord: String?,
     modifier: Modifier = Modifier,
 ) {
     val palette = styleConfig.palette
@@ -602,6 +633,9 @@ private fun EpubSinglePageContent(
                                 linkTargets = slice.linkTargets,
                                 onLinkClick = onLinkClick,
                                 onNonLinkTap = onFallbackTap,
+                                onWordLongPress = onWordLongPress,
+                                highlightedWord = highlightedWord,
+                                highlightColor = palette.link.copy(alpha = 0.25f),
                                 modifier = Modifier.padding(8.dp),
                             )
                         }
@@ -624,6 +658,9 @@ private fun EpubSinglePageContent(
                                 linkTargets = slice.linkTargets,
                                 onLinkClick = onLinkClick,
                                 onNonLinkTap = onFallbackTap,
+                                onWordLongPress = onWordLongPress,
+                                highlightedWord = highlightedWord,
+                                highlightColor = palette.link.copy(alpha = 0.25f),
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -634,6 +671,9 @@ private fun EpubSinglePageContent(
                             linkTargets = slice.linkTargets,
                             onLinkClick = onLinkClick,
                             onNonLinkTap = onFallbackTap,
+                            onWordLongPress = onWordLongPress,
+                            highlightedWord = highlightedWord,
+                            highlightColor = palette.link.copy(alpha = 0.25f),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = inset),
@@ -679,6 +719,8 @@ private fun EpubScrollCanvas(
     onPreviousChapter: () -> Unit,
     onLinkClick: (href: String, isFootnoteRef: Boolean) -> Unit,
     onImageClick: (EpubBlock.ImageBlock) -> Unit,
+    onWordLongPress: (String) -> Unit,
+    highlightedWord: String?,
     modifier: Modifier = Modifier,
 ) {
     val palette = styleConfig.palette
@@ -810,7 +852,9 @@ private fun EpubScrollCanvas(
                     styleConfig = styleConfig,
                     onLinkClick = onLinkClick,
                     onImageClick = onImageClick,
-                    onFallbackTap = onToggleHud,
+                    onFallbackTap = { onToggleHud() },
+                    onWordLongPress = onWordLongPress,
+                    highlightedWord = highlightedWord,
                 )
             }
         }
@@ -846,9 +890,12 @@ private fun EpubScrollBlockItem(
     styleConfig: EpubStyleConfig,
     onLinkClick: (href: String, isFootnoteRef: Boolean) -> Unit,
     onImageClick: (EpubBlock.ImageBlock) -> Unit,
-    onFallbackTap: () -> Unit,
+    onFallbackTap: (Offset?) -> Unit,
+    onWordLongPress: (String) -> Unit,
+    highlightedWord: String?,
 ) {
     val palette = styleConfig.palette
+    val highlightColor = palette.link.copy(alpha = 0.25f)
     when (block) {
         is EpubBlock.Heading -> {
             val style = when (block.level) {
@@ -866,6 +913,9 @@ private fun EpubScrollBlockItem(
                 linkTargets = links,
                 onLinkClick = onLinkClick,
                 onNonLinkTap = onFallbackTap,
+                onWordLongPress = onWordLongPress,
+                highlightedWord = highlightedWord,
+                highlightColor = highlightColor,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -879,6 +929,9 @@ private fun EpubScrollBlockItem(
                 linkTargets = links,
                 onLinkClick = onLinkClick,
                 onNonLinkTap = onFallbackTap,
+                onWordLongPress = onWordLongPress,
+                highlightedWord = highlightedWord,
+                highlightColor = highlightColor,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -898,6 +951,8 @@ private fun EpubScrollBlockItem(
                         onLinkClick = onLinkClick,
                         onImageClick = onImageClick,
                         onFallbackTap = onFallbackTap,
+                        onWordLongPress = onWordLongPress,
+                        highlightedWord = highlightedWord,
                     )
                 }
             }
@@ -924,6 +979,9 @@ private fun EpubScrollBlockItem(
                         linkTargets = links,
                         onLinkClick = onLinkClick,
                         onNonLinkTap = onFallbackTap,
+                        onWordLongPress = onWordLongPress,
+                        highlightedWord = highlightedWord,
+                        highlightColor = highlightColor,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1022,36 +1080,82 @@ internal fun EpubInteractiveText(
     style: TextStyle,
     linkTargets: List<EpubLinkSpan>,
     onLinkClick: (href: String, isFootnoteRef: Boolean) -> Unit,
-    onNonLinkTap: (() -> Unit)? = null,
+    onNonLinkTap: ((Offset?) -> Unit)? = null,
+    onWordLongPress: ((String) -> Unit)? = null,
+    highlightedWord: String? = null,
+    highlightColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
     modifier: Modifier = Modifier,
 ) {
-    if (linkTargets.isEmpty()) {
+    val renderedText = remember(text, highlightedWord, highlightColor) {
+        if (highlightedWord.isNullOrBlank() || highlightColor == androidx.compose.ui.graphics.Color.Unspecified) {
+            text
+        } else {
+            buildAnnotatedString {
+                append(text)
+                val target = highlightedWord
+                var searchFrom = 0
+                while (searchFrom < text.length) {
+                    val idx = text.text.indexOf(target, startIndex = searchFrom, ignoreCase = true)
+                    if (idx < 0) break
+                    val end = idx + target.length
+                    val leftBoundary = idx == 0 || !text.text[idx - 1].isLetter()
+                    val rightBoundary = end >= text.length || !text.text[end].isLetter()
+                    if (leftBoundary && rightBoundary) {
+                        addStyle(SpanStyle(background = highlightColor), idx, end)
+                    }
+                    searchFrom = end
+                }
+            }
+        }
+    }
+
+    if (linkTargets.isEmpty() && onWordLongPress == null) {
         Text(
-            text = text,
+            text = renderedText,
             style = style,
             modifier = modifier,
         )
         return
     }
 
-    var layoutResult by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    var layoutResult by remember(renderedText) { mutableStateOf<TextLayoutResult?>(null) }
+    var textCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     Text(
-        text = text,
+        text = renderedText,
         style = style,
         onTextLayout = { layoutResult = it },
-        modifier = modifier.pointerInput(text, linkTargets, onLinkClick, onNonLinkTap) {
-            detectTapGestures { tapOffset ->
-                val result = layoutResult
-                if (result != null) {
-                    val charOffset = result.getOffsetForPosition(tapOffset)
-                    val hit = linkTargets.firstOrNull { charOffset in it.start until it.end }
-                    if (hit != null) {
-                        onLinkClick(hit.href, hit.isFootnoteRef)
-                        return@detectTapGestures
-                    }
-                }
-                onNonLinkTap?.invoke()
-            }
-        },
+        modifier = modifier
+            .onGloballyPositioned { textCoords = it }
+            .pointerInput(renderedText, linkTargets, onLinkClick, onNonLinkTap, onWordLongPress) {
+                detectTapGestures(
+                    onTap = { tapOffset ->
+                        val result = layoutResult
+                        if (result != null && linkTargets.isNotEmpty()) {
+                            val charOffset = result.getOffsetForPosition(tapOffset)
+                            val hit = linkTargets.firstOrNull { charOffset in it.start until it.end }
+                            if (hit != null) {
+                                onLinkClick(hit.href, hit.isFootnoteRef)
+                                return@detectTapGestures
+                            }
+                        }
+                        val windowPos = textCoords?.takeIf { it.isAttached }?.localToWindow(tapOffset)
+                        onNonLinkTap?.invoke(windowPos)
+                    },
+                    onLongPress = if (onWordLongPress != null) {
+                        { pressOffset ->
+                            val result = layoutResult
+                            if (result != null) {
+                                val charOffset = result.getOffsetForPosition(pressOffset)
+                                val span = WordNormalizer.extractWordAt(renderedText.text, charOffset)
+                                if (span != null) {
+                                    onWordLongPress(span.word)
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                )
+            },
     )
 }

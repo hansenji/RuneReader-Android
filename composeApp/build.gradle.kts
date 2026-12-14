@@ -32,6 +32,7 @@ kotlin {
             api(project(":core:database"))
             api(project(":core:archive"))
             api(project(":core:epub"))
+            api(project(":core:dictionary"))
             api(project(":domain"))
             api(project(":data"))
             api(project(":feature:login:api"))

@@ -177,6 +177,10 @@ internal fun ReaderRouteScreen(
         onOpenEpubLightbox = viewModel::openEpubLightbox,
         onDismissEpubLightbox = viewModel::dismissEpubLightbox,
         onDismissEpubFootnote = viewModel::dismissEpubFootnote,
+        onEpubWordLongPress = viewModel::lookupEpubWord,
+        onSelectEpubDictionaryResult = viewModel::selectEpubDictionaryResult,
+        onSearchEpubWiktionary = viewModel::lookupActiveWordOnline,
+        onDismissEpubDictionary = viewModel::dismissEpubDictionary,
         onEpubThemeChange = viewModel::setEpubTheme,
         onEpubLayoutModeChange = viewModel::setEpubLayoutMode,
         onEpubSpreadModeChange = viewModel::setEpubSpreadMode,
@@ -236,6 +240,10 @@ internal fun ReaderScreen(
     onOpenEpubLightbox: (EpubBlock.ImageBlock) -> Unit = {},
     onDismissEpubLightbox: () -> Unit = {},
     onDismissEpubFootnote: () -> Unit = {},
+    onEpubWordLongPress: (String) -> Unit = {},
+    onSelectEpubDictionaryResult: (Int) -> Unit = {},
+    onSearchEpubWiktionary: () -> Unit = {},
+    onDismissEpubDictionary: () -> Unit = {},
     onEpubThemeChange: (EpubTheme) -> Unit = {},
     onEpubLayoutModeChange: (EpubLayoutMode) -> Unit = {},
     onEpubSpreadModeChange: (DoublePageMode) -> Unit = {},
@@ -256,6 +264,7 @@ internal fun ReaderScreen(
             !epubState.isSettingsSheetVisible &&
             !epubState.isTocSheetVisible &&
             epubState.activeFootnote == null &&
+            epubState.activeDictionaryLookup == null &&
             epubState.activeLightboxImage == null
         else -> false
     }
@@ -548,6 +557,10 @@ internal fun ReaderScreen(
                     onOpenLightbox = onOpenEpubLightbox,
                     onDismissLightbox = onDismissEpubLightbox,
                     onDismissFootnote = onDismissEpubFootnote,
+                    onWordLongPress = onEpubWordLongPress,
+                    onSelectDictionaryResult = onSelectEpubDictionaryResult,
+                    onSearchWiktionary = onSearchEpubWiktionary,
+                    onDismissDictionary = onDismissEpubDictionary,
                     onDismissTransitionBanner = onDismissChapterTransitionBanner,
                     onThemeChange = onEpubThemeChange,
                     onLayoutModeChange = onEpubLayoutModeChange,

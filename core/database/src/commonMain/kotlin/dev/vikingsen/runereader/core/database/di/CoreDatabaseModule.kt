@@ -17,4 +17,5 @@ val coreDatabaseModule = module {
     single { get<RuneReaderDatabase>().localComicDao() }
     single { get<RuneReaderDatabase>().seriesReaderOverrideDao() }
     single { get<RuneReaderDatabase>().homeShelfDao() }
+    single { get<RuneReaderDatabase>().dictionaryDao() }
 }
