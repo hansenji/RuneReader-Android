@@ -1,5 +1,7 @@
 # Rune Reader — Orchestrator Implementation Plan
 
+> **Historical document.** This is the original from-scratch plan for the Android-only v1 (Kavita + local CBZ), kept for reference. It is complete and no longer describes the current architecture. Since v1 the project has moved to Kotlin Multiplatform with a Desktop target and added PDF, EPUB, OPDS, KOSync, multi-server, and dictionary support. For current architecture see [project_spec.md](project_spec.md); for completed and planned work see [roadmap.md](roadmap.md).
+
 This plan is designed to be handed directly to an orchestrator (multi-agent coordinator or autonomous build loop) to implement **Rune Reader** (`dev.vikingsen.runereader`) from scratch through a verified v1 release.
 
 ---
