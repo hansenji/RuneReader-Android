@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -188,8 +189,11 @@ private fun EpubPaginatedCanvas(
         modifier = modifier
             .fillMaxSize()
             .background(palette.background)
-            .windowInsetsPadding(WindowInsets.displayCutout)
-            .padding(bottom = 8.dp),
+            .windowInsetsPadding(
+                WindowInsets.displayCutout.union(
+                    WindowInsets(top = 16.dp, bottom = 24.dp),
+                ),
+            ),
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -749,7 +753,7 @@ private fun EpubScrollCanvas(
         contentPadding = PaddingValues(
             start = marginDp,
             end = marginDp,
-            top = 24.dp,
+            top = 32.dp,
             bottom = 48.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp),

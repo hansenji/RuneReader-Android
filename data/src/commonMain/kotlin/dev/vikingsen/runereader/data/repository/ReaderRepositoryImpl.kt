@@ -304,13 +304,19 @@ class ReaderRepositoryImpl(
                     null
                 }
                 val cachedSeries = seriesDao.getById(serverId, resolvedSeriesId)
+                val cachedLibraryType = libraryDao.getById(serverId, resolvedLibraryId)
+                    ?.typeValue
+                    ?.let { LibraryType.fromKavitaInt(it) }
+                    ?.takeIf { it != LibraryType.UNKNOWN }
+                val resolvedLibraryType = cachedLibraryType
+                    ?: dto.libraryType?.let { LibraryType.fromKavitaInt(it) }
 
                 val detectedReaderMode = detectReadingDirection(
                     readingProfile = readingProfile,
                     comicInfo = comicInfo,
                     seriesGenresJson = cachedSeries?.genresJson,
                     seriesTagsJson = cachedSeries?.tagsJson,
-                    libraryType = LibraryType.fromKavitaInt(dto.libraryType),
+                    libraryType = resolvedLibraryType,
                 )
 
                 val baseInfo = dto.toDomain(

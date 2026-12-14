@@ -42,13 +42,16 @@ class VisualReadingEnhancementsTest {
     fun `l-shaped tap zones map top and left to prev, bottom and right to next, center to HUD`() {
         assertEquals(TapZoneAction.PREVIOUS_PAGE, resolveTapZone(0.5f, 0.1f, TapZoneLayout.L_SHAPED))
         assertEquals(TapZoneAction.PREVIOUS_PAGE, resolveTapZone(0.1f, 0.5f, TapZoneLayout.L_SHAPED))
+        assertEquals(TapZoneAction.TOGGLE_HUD, resolveTapZone(0.22f, 0.22f, TapZoneLayout.L_SHAPED))
         assertEquals(TapZoneAction.TOGGLE_HUD, resolveTapZone(0.5f, 0.5f, TapZoneLayout.L_SHAPED))
+        assertEquals(TapZoneAction.TOGGLE_HUD, resolveTapZone(0.78f, 0.78f, TapZoneLayout.L_SHAPED))
         assertEquals(TapZoneAction.NEXT_PAGE, resolveTapZone(0.9f, 0.5f, TapZoneLayout.L_SHAPED))
         assertEquals(TapZoneAction.NEXT_PAGE, resolveTapZone(0.5f, 0.9f, TapZoneLayout.L_SHAPED))
     }
 
     @Test
-    fun `kindle tap zones map top center to HUD, left strip to prev, right body to next`() {
+    fun `kindle tap zones map top strip to HUD, left strip to prev, right body to next`() {
+        assertEquals(TapZoneAction.TOGGLE_HUD, resolveTapZone(0.1f, 0.22f, TapZoneLayout.KINDLE))
         assertEquals(TapZoneAction.TOGGLE_HUD, resolveTapZone(0.5f, 0.1f, TapZoneLayout.KINDLE))
         assertEquals(TapZoneAction.PREVIOUS_PAGE, resolveTapZone(0.1f, 0.5f, TapZoneLayout.KINDLE))
         assertEquals(TapZoneAction.NEXT_PAGE, resolveTapZone(0.5f, 0.5f, TapZoneLayout.KINDLE))

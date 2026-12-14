@@ -74,6 +74,7 @@ import kotlin.math.roundToInt
 internal fun ReaderHudOverlay(
     state: ReaderUiState.Reading,
     onBackClick: () -> Unit,
+    onToggleHud: () -> Unit,
     onCycleReadingMode: () -> Unit,
     onOpenSettings: () -> Unit,
     onScrubStart: () -> Unit,
@@ -169,6 +170,7 @@ internal fun ReaderHudOverlay(
                 .padding(end = 16.dp, bottom = 12.dp),
         ) {
             Surface(
+                onClick = onToggleHud,
                 color = ReaderColors.PillScrim,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.border(
