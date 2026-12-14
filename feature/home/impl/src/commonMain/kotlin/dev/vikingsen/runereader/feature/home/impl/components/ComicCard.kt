@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,6 +40,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -94,8 +94,8 @@ internal fun SeriesComicCard(
         else -> null
     }
     val subtitle = when {
-        totalPages > 0 && pagesRead > 0 -> stringResource(Res.string.card_progress_pages, pagesRead, totalPages)
-        totalPages > 0 -> stringResource(Res.string.card_total_pages, totalPages)
+        totalPages > 0 && pagesRead > 0 -> pluralStringResource(Res.plurals.card_progress_pages, totalPages, pagesRead, totalPages)
+        totalPages > 0 -> pluralStringResource(Res.plurals.card_total_pages, totalPages, totalPages)
         else -> series.libraryName.orEmpty()
     }
 
@@ -134,7 +134,7 @@ internal fun LocalComicCard(
     val subtitle = if (currentPage > 0 && totalPages > 0) {
         stringResource(Res.string.card_page_of_total, (currentPage + 1).coerceAtMost(totalPages), totalPages)
     } else {
-        stringResource(Res.string.card_total_pages, totalPages)
+        pluralStringResource(Res.plurals.card_total_pages, totalPages, totalPages)
     }
 
     ComicCard(
@@ -183,7 +183,7 @@ internal fun ReadingListCard(
 ) {
     ComicCard(
         title = readingList.title,
-        subtitle = stringResource(Res.string.card_reading_list_item_count, readingList.itemCount),
+        subtitle = pluralStringResource(Res.plurals.card_reading_list_item_count, readingList.itemCount, readingList.itemCount),
         imageModel = KavitaImage.ReadingListCover(readingList.id, readingList.serverId),
         isCompleted = false,
         badgeCount = readingList.itemCount.takeIf { it > 0 },
@@ -215,19 +215,19 @@ internal fun ComicCard(
     val cardShape = RoundedCornerShape(16.dp)
     var isImageLoaded by remember(imageModel) { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .width(136.dp)
-            .clip(cardShape)
-            .clickable(onClick = onClick),
+    Surface(
+        onClick = onClick,
+        modifier = modifier.width(136.dp),
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.surface,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .clip(cardShape)
-                .background(MaterialTheme.colorScheme.surface),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)),
+            ) {
             if (!isImageLoaded || imageModel == null) {
                 FallbackCoverArt(title = title)
             }
@@ -307,7 +307,7 @@ internal fun ComicCard(
                             end = 2.dp,
                             bottom = if (progressFraction != null) 6.dp else 2.dp,
                         )
-                        .size(68.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .semantics {
                             contentDescription = quickLaunchCd
@@ -322,13 +322,13 @@ internal fun ComicCard(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primary,
                         shadowElevation = 4.dp,
-                        modifier = Modifier.size(60.dp),
+                        modifier = Modifier.size(36.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             if (isQuickLaunching) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(24.dp),
-                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
                                     color = MaterialTheme.colorScheme.onPrimary,
                                 )
                             } else {
@@ -336,7 +336,7 @@ internal fun ComicCard(
                                     imageVector = Icons.AutoMirrored.Filled.MenuBook,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(30.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
@@ -378,36 +378,37 @@ internal fun ComicCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Column(
-            modifier = Modifier.padding(horizontal = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle.isNotBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            if (!serverLabel.isNullOrBlank()) {
-                Text(
-                    text = serverLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!serverLabel.isNullOrBlank()) {
+                    Text(
+                        text = serverLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

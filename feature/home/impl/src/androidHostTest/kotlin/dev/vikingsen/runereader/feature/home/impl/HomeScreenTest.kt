@@ -9,10 +9,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import dev.vikingsen.runereader.core.model.AuthState
 import dev.vikingsen.runereader.core.model.Collection
 import dev.vikingsen.runereader.core.model.ContentFormat
+import dev.vikingsen.runereader.core.model.ContinueReadingItem
 import dev.vikingsen.runereader.core.model.LocalComic
 import dev.vikingsen.runereader.core.model.ReadingList
 import dev.vikingsen.runereader.core.model.Series
@@ -52,20 +54,26 @@ class HomeScreenTest {
         var openedReadingList: Triple<String, Int, String>? = null
         var openedLocalId: Long? = null
 
+        val sagaSeries = Series(
+            serverId = "default",
+            id = 1,
+            libraryId = 1,
+            name = "Saga",
+            format = ContentFormat.ARCHIVE,
+            pages = 100,
+            pagesRead = 50,
+        )
         val uiState = HomeUiState(
             authState = singleServerAuth(),
             isOnline = false,
-            onDeck = listOf(
-                Series(
-                    serverId = "default",
-                    id = 1,
-                    libraryId = 1,
-                    name = "Saga",
-                    format = ContentFormat.ARCHIVE,
-                    pages = 100,
-                    pagesRead = 50,
+            continueReading = listOf(
+                ContinueReadingItem.KavitaSeries(
+                    series = sagaSeries,
+                    isDownloaded = false,
+                    sourceLabel = null,
                 ),
             ),
+            onDeck = listOf(sagaSeries),
             recentlyAdded = listOf(
                 Series(
                     serverId = "default",
@@ -101,7 +109,7 @@ class HomeScreenTest {
                 HomeScreenContent(
                     uiState = uiState,
                     onRefresh = {},
-                    onSelectServerFilter = {},
+                    onSelectSourceFilter = {},
                     onOpenSeries = { serverId, seriesId -> openedSeries = serverId to seriesId },
                     onOpenLocalComic = { openedLocalId = it },
                     onOpenCollection = { serverId, id, title -> openedCollection = Triple(serverId, id, title) },
@@ -120,15 +128,15 @@ class HomeScreenTest {
         composeRule.onNodeWithText("Recently Added").assertIsDisplayed()
         composeRule.onNodeWithText("Novel Book").assertIsDisplayed()
 
-        composeRule.onNodeWithTag(HOME_FEED_LIST_TAG).performScrollToNode(hasText("Weekend Reads"))
+        composeRule.onNodeWithTag(HOME_FEED_LIST_TAG).performScrollToKey("section_reading_lists")
         composeRule.onNodeWithText("Weekend Reads").performClick()
         assertEquals(Triple("default", 30, "Weekend Reads"), openedReadingList)
 
-        composeRule.onNodeWithTag(HOME_FEED_LIST_TAG).performScrollToNode(hasText("Space Opera"))
+        composeRule.onNodeWithTag(HOME_FEED_LIST_TAG).performScrollToKey("section_collections")
         composeRule.onNodeWithText("Space Opera").performClick()
         assertEquals(Triple("default", 40, "Space Opera"), openedCollection)
 
-        composeRule.onNodeWithTag(HOME_FEED_LIST_TAG).performScrollToNode(hasText("Local Zine"))
+        composeRule.onNodeWithTag(HOME_FEED_LIST_TAG).performScrollToKey("section_local_comics")
         composeRule.onNodeWithText("Local Zine").performClick()
         assertEquals(99L, openedLocalId)
     }
@@ -158,7 +166,7 @@ class HomeScreenTest {
                 HomeScreenContent(
                     uiState = uiState,
                     onRefresh = {},
-                    onSelectServerFilter = {},
+                    onSelectSourceFilter = {},
                     onOpenSeries = { _, _ -> },
                     onOpenLocalComic = { openedLocalId = it },
                     onOpenCollection = { _, _, _ -> },
@@ -181,28 +189,39 @@ class HomeScreenTest {
         var openedSeries: Pair<String, Int>? = null
         var quickLaunchedSeries: Pair<String, Int>? = null
 
+        val sagaSeries = Series(
+            serverId = "default",
+            id = 1,
+            libraryId = 1,
+            name = "Saga",
+            format = ContentFormat.ARCHIVE,
+            pages = 100,
+            pagesRead = 50,
+        )
+        val novelSeries = Series(
+            serverId = "default",
+            id = 2,
+            libraryId = 1,
+            name = "Novel Book",
+            format = ContentFormat.UNKNOWN,
+            pages = 200,
+            pagesRead = 0,
+        )
         val uiState = HomeUiState(
             authState = singleServerAuth(),
-            onDeck = listOf(
-                Series(
-                    serverId = "default",
-                    id = 1,
-                    libraryId = 1,
-                    name = "Saga",
-                    format = ContentFormat.ARCHIVE,
-                    pages = 100,
-                    pagesRead = 50,
+            continueReading = listOf(
+                ContinueReadingItem.KavitaSeries(
+                    series = sagaSeries,
+                    isDownloaded = false,
+                    sourceLabel = null,
                 ),
-                Series(
-                    serverId = "default",
-                    id = 2,
-                    libraryId = 1,
-                    name = "Novel Book",
-                    format = ContentFormat.UNKNOWN,
-                    pages = 200,
-                    pagesRead = 0,
+                ContinueReadingItem.KavitaSeries(
+                    series = novelSeries,
+                    isDownloaded = false,
+                    sourceLabel = null,
                 ),
             ),
+            onDeck = listOf(sagaSeries, novelSeries),
         )
 
         composeRule.setContent {
@@ -210,7 +229,7 @@ class HomeScreenTest {
                 HomeScreenContent(
                     uiState = uiState,
                     onRefresh = {},
-                    onSelectServerFilter = {},
+                    onSelectSourceFilter = {},
                     onOpenSeries = { s, id -> openedSeries = s to id },
                     onQuickLaunchSeries = { s, id -> quickLaunchedSeries = s to id },
                     onOpenLocalComic = {},
@@ -225,5 +244,51 @@ class HomeScreenTest {
         assertEquals("default" to 1, quickLaunchedSeries)
         assertNull(openedSeries)
         composeRule.onNodeWithContentDescription("Quick read Novel Book").assertDoesNotExist()
+    }
+
+    @Test
+    fun `top bar omits redundant settings button and pluralizes single-page local comics`() {
+        val uiState = HomeUiState(
+            authState = AuthState.LocalOnly,
+            localComics = listOf(
+                LocalComic(
+                    id = 1L,
+                    uri = "file:///single.cbz",
+                    title = "One Pager",
+                    pageCount = 1,
+                    lastOpenedAtEpochMs = 200L,
+                    createdAtEpochMs = 100L,
+                    currentPage = 0,
+                ),
+                LocalComic(
+                    id = 2L,
+                    uri = "file:///multi.cbz",
+                    title = "Multi Pager",
+                    pageCount = 22,
+                    lastOpenedAtEpochMs = 150L,
+                    createdAtEpochMs = 100L,
+                    currentPage = 0,
+                ),
+            ),
+        )
+
+        composeRule.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                HomeScreenContent(
+                    uiState = uiState,
+                    onRefresh = {},
+                    onSelectSourceFilter = {},
+                    onOpenSeries = { _, _ -> },
+                    onOpenLocalComic = {},
+                    onOpenCollection = { _, _, _ -> },
+                    onOpenReadingList = { _, _, _ -> },
+                    onOpenSettings = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Open settings").assertDoesNotExist()
+        composeRule.onNodeWithText("1 page").assertIsDisplayed()
+        composeRule.onNodeWithText("22 pages").assertIsDisplayed()
     }
 }

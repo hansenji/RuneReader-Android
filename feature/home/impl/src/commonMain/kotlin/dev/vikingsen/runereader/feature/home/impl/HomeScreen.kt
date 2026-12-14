@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.LockClock
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -41,7 +40,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -166,7 +164,7 @@ internal fun HomeScreenContent(
                             is ContentSource.Local -> Icons.Default.Folder
                             else -> Icons.Default.Dns
                         }
-                        Box {
+                        Box(modifier = Modifier.padding(end = 12.dp)) {
                             FilterChip(
                                 selected = uiState.selectedSourceFilterId != null,
                                 onClick = { sourceFilterMenuExpanded = true },
@@ -242,12 +240,6 @@ internal fun HomeScreenContent(
                                 }
                             }
                         }
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = stringResource(Res.string.home_settings_cd),
-                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
