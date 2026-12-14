@@ -2,6 +2,7 @@ package dev.vikingsen.runereader.feature.library.impl.ui.components
 
 import dev.vikingsen.runereader.feature.library.impl.resources.*
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -119,17 +120,18 @@ fun ComicCard(
                             }
                         }
                         remainingCount > 0 -> {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.primary)
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                border = BorderStroke(1.dp, LibraryColors.BadgeScrim),
+                                shadowElevation = 2.dp,
                             ) {
                                 Text(
                                     text = remainingCount.toString(),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                 )
                             }
                         }
@@ -187,7 +189,7 @@ fun ComicCard(
                                 end = 2.dp,
                                 bottom = if (isInProgress) 6.dp else 2.dp,
                             )
-                            .size(68.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .semantics {
                                 contentDescription = quickLaunchCd
@@ -202,13 +204,13 @@ fun ComicCard(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primary,
                             shadowElevation = 4.dp,
-                            modifier = Modifier.size(60.dp),
+                            modifier = Modifier.size(36.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 if (isQuickLaunching) {
                                     CircularProgressIndicator(
-                                        modifier = Modifier.size(24.dp),
-                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
                                         color = MaterialTheme.colorScheme.onPrimary,
                                     )
                                 } else {
@@ -216,7 +218,7 @@ fun ComicCard(
                                         imageVector = Icons.AutoMirrored.Filled.MenuBook,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(30.dp),
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
