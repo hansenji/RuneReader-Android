@@ -3,6 +3,8 @@ package dev.vikingsen.runereader.feature.settings.impl
 import dev.vikingsen.runereader.feature.settings.impl.resources.*
 
 import org.jetbrains.compose.resources.StringResource
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,12 +55,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -69,6 +73,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +88,6 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1229,7 +1233,7 @@ private fun ReaderDefaultsCard(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    Slider(
+                    ValueSlider(
                         value = prefs.customBrightness,
                         onValueChange = onCustomBrightnessChanged,
                         valueRange = -0.75f..1.0f,
@@ -1272,7 +1276,7 @@ private fun ReaderDefaultsCard(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                Slider(
+                ValueSlider(
                     value = prefs.readerContrast,
                     onValueChange = onReaderContrastChanged,
                     valueRange = 0.5f..2.0f,
@@ -1648,6 +1652,30 @@ private fun <T> ChipOptionGroup(
 /** FilterChip's 16dp label padding on each side, plus slack so labels never ellipsize. */
 private val ChipCellHorizontalPadding = 40.dp
 
+/**
+ * Value-driven wrapper over the state-based Material 3 [Slider], which replaces the deprecated
+ * `Slider(value, onValueChange, ...)` overload. [value] stays the source of truth.
+ */
+@Composable
+private fun ValueSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+) {
+    val state = remember(valueRange) { SliderState(value = value, trackRange = valueRange) }
+    // With an onValueChange callback the state no longer updates itself, so mirror the caller's value.
+    SideEffect {
+        if (state.value != value) state.value = value
+    }
+    Slider(
+        state = state,
+        onValueChange = { next ->
+            state.value = next
+            onValueChange(next)
+        },
+    )
+}
+
 @Composable
 private fun SwitchSettingRow(
     title: String,
@@ -1766,7 +1794,7 @@ private fun SettingsOpdsCatalogDialog(
     var name by remember(editing?.id) { mutableStateOf(editing?.name.orEmpty()) }
     var url by remember(editing?.id) { mutableStateOf(editing?.catalogUrl.orEmpty()) }
     var username by remember(editing?.id) { mutableStateOf(editing?.username.orEmpty()) }
-    var password by remember(editing?.id) { mutableStateOf("") }
+    val passwordState = remember(editing?.id) { TextFieldState() }
     var serverType by remember(editing?.id) { mutableStateOf(editing?.serverType ?: OpdsServerType.GENERIC) }
     var kosyncEnabled by remember(editing?.id) { mutableStateOf(editing?.kosyncEnabled ?: false) }
     var kosyncUrlOverride by remember(editing?.id) { mutableStateOf(editing?.kosyncUrlOverride.orEmpty()) }
@@ -1844,9 +1872,8 @@ private fun SettingsOpdsCatalogDialog(
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
+                OutlinedSecureTextField(
+                    state = passwordState,
                     label = {
                         Text(
                             stringResource(
@@ -1858,8 +1885,7 @@ private fun SettingsOpdsCatalogDialog(
                             ),
                         )
                     },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    textObfuscationMode = TextObfuscationMode.Hidden,
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1912,7 +1938,7 @@ private fun SettingsOpdsCatalogDialog(
                         name,
                         url,
                         username,
-                        password,
+                        passwordState.text.toString(),
                         serverType,
                         kosyncEnabled,
                         kosyncUrlOverride.trim().ifBlank { null },

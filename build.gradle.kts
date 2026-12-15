@@ -1,7 +1,6 @@
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.LibraryExtension
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
 plugins {
@@ -43,12 +42,6 @@ subprojects {
             if (requested.group == "androidx.lifecycle" && (requested.version == "2.9.4" || requested.version == "2.10.0")) {
                 useVersion(lifecycleVersion)
             }
-        }
-    }
-
-    tasks.withType<KotlinCompilationTask<*>>().configureEach {
-        compilerOptions {
-            freeCompilerArgs.add("-Xexplicit-backing-fields")
         }
     }
 

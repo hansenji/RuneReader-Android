@@ -3,6 +3,13 @@ package dev.vikingsen.runereader.feature.library.impl.ui
 import dev.vikingsen.runereader.feature.library.impl.resources.*
 
 import dev.vikingsen.runereader.feature.library.impl.ui.components.rememberCbzFilePicker
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.drop
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -787,6 +794,7 @@ private fun SearchSortFilterBar(
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
+    val searchState = rememberReportingTextFieldState(searchQuery, onSearchQueryChange)
     val chipScrollState = rememberScrollState()
     val availableSortFields = if (isLocalMode) LocalSortFields else SeriesSortField.entries
     val effectiveSortField = if (sortField in availableSortFields) sortField else SeriesSortField.SORT_NAME
@@ -836,7 +844,7 @@ private fun SearchSortFilterBar(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (searchQuery.isEmpty()) {
+                    if (searchState.text.isEmpty()) {
                         Text(
                             text = placeholderText,
                             style = MaterialTheme.typography.bodyMedium,
@@ -846,9 +854,8 @@ private fun SearchSortFilterBar(
                         )
                     }
                     BasicTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        singleLine = true,
+                        state = searchState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.onSurface,
                         ),
@@ -858,9 +865,9 @@ private fun SearchSortFilterBar(
                             .onFocusChanged { searchFocused = it.isFocused },
                     )
                 }
-                if (searchQuery.isNotEmpty()) {
+                if (searchState.text.isNotEmpty()) {
                     IconButton(
-                        onClick = { onSearchQueryChange("") },
+                        onClick = { searchState.clearText() },
                         modifier = Modifier.size(34.dp),
                     ) {
                         Icon(
@@ -1535,4 +1542,23 @@ private fun readFilterLabel(filter: ReadStatusFilter): String = when (filter) {
 private fun formatOneDecimal(value: Double): String {
     val scaled = kotlin.math.round(value * 10.0).toLong()
     return "${scaled / 10L}.${scaled % 10L}"
+}
+
+/**
+ * A [TextFieldState] seeded from [initialText] that reports every user edit through [onTextChange].
+ * The field owns the text after that; the view model only echoes it back, so nothing is pushed in.
+ */
+@Composable
+private fun rememberReportingTextFieldState(
+    initialText: String,
+    onTextChange: (String) -> Unit,
+): TextFieldState {
+    val state = rememberTextFieldState(initialText)
+    val currentOnTextChange by rememberUpdatedState(onTextChange)
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }
+            .drop(1)
+            .collect { currentOnTextChange(it) }
+    }
+    return state
 }

@@ -1,5 +1,13 @@
 package dev.vikingsen.runereader.feature.login.impl
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.drop
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -26,11 +34,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Visibility
@@ -65,8 +73,6 @@ import dev.vikingsen.runereader.feature.login.impl.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -238,7 +244,7 @@ fun LoginScreen(
                             },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Rounded.Label,
+                                    imageVector = Icons.AutoMirrored.Rounded.Label,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -362,12 +368,11 @@ fun LoginScreen(
                             colors = fieldColors,
                         )
 
-                        OutlinedTextField(
-                            value = uiState.password,
-                            onValueChange = onPasswordChanged,
+                        val passwordState = rememberReportingTextFieldState(uiState.password, onPasswordChanged)
+                        OutlinedSecureTextField(
+                            state = passwordState,
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !uiState.isLoading,
-                            singleLine = true,
                             label = {
                                 Text(
                                     text = if (uiState.serverType == ServerType.KAVITA) {
@@ -412,10 +417,10 @@ fun LoginScreen(
                                     )
                                 }
                             },
-                            visualTransformation = if (uiState.isPasswordVisible) {
-                                VisualTransformation.None
+                            textObfuscationMode = if (uiState.isPasswordVisible) {
+                                TextObfuscationMode.Visible
                             } else {
-                                PasswordVisualTransformation()
+                                TextObfuscationMode.Hidden
                             },
                             isError = uiState.passwordErrorRes != null,
                             supportingText = uiState.passwordErrorRes?.let { errorRes ->
@@ -431,12 +436,10 @@ fun LoginScreen(
                                 imeAction = ImeAction.Done,
                                 autoCorrectEnabled = false,
                             ),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    focusManager.clearFocus()
-                                    onSubmitLogin()
-                                },
-                            ),
+                            onKeyboardAction = KeyboardActionHandler {
+                                focusManager.clearFocus()
+                                onSubmitLogin()
+                            },
                             shape = RoundedCornerShape(16.dp),
                             colors = fieldColors,
                         )
@@ -703,4 +706,23 @@ private fun LoginHeader(
             textAlign = TextAlign.Center,
         )
     }
+}
+
+/**
+ * A [TextFieldState] seeded from [initialText] that reports every user edit through [onTextChange].
+ * The field owns the text after that; the view model only echoes it back, so nothing is pushed in.
+ */
+@Composable
+private fun rememberReportingTextFieldState(
+    initialText: String,
+    onTextChange: (String) -> Unit,
+): TextFieldState {
+    val state = rememberTextFieldState(initialText)
+    val currentOnTextChange by rememberUpdatedState(onTextChange)
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }
+            .drop(1)
+            .collect { currentOnTextChange(it) }
+    }
+    return state
 }
