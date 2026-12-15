@@ -41,6 +41,52 @@ class SanitizedKtorLoggerTest {
     }
 
     @Test
+    fun `sanitize redacts Kavita auth keys embedded in KOReader and OPDS URL paths`() {
+        val koreader = "REQUEST: https://kavita.example/api/koreader/8f2c1e7a-secret-key/syncs/progress/0123abcd"
+        assertEquals(
+            "REQUEST: https://kavita.example/api/koreader/***/syncs/progress/0123abcd",
+            SanitizedKtorLogger.sanitize(koreader),
+        )
+
+        val opds = "REQUEST: https://kavita.example/api/opds/8f2c1e7a-secret-key/series/42?pageNumber=2"
+        assertEquals(
+            "REQUEST: https://kavita.example/api/opds/***/series/42?pageNumber=2",
+            SanitizedKtorLogger.sanitize(opds),
+        )
+
+        val opdsRoot = "REQUEST: https://kavita.example/api/opds/8f2c1e7a-secret-key"
+        assertEquals("REQUEST: https://kavita.example/api/opds/***", SanitizedKtorLogger.sanitize(opdsRoot))
+
+        val calibreOpds = "REQUEST: https://cwa.example/opds/search?query=dune"
+        assertEquals(calibreOpds, SanitizedKtorLogger.sanitize(calibreOpds))
+    }
+
+    @Test
+    fun `OPDS HttpClient Logging plugin never logs Kavita auth key from URL path`() = runTest {
+        val secretAuthKey = "very-secret-kavita-auth-key"
+        val loggedLines = mutableListOf<String>()
+        val logger = SanitizedKtorLogger { line -> loggedLines.add(line) }
+
+        val client = HttpClientFactory(
+            json = createKavitaJson(),
+            tokenStorage = FakeTokenStorage(SecureTokens()),
+            preferencesManager = FakePreferencesManager(AppPreferences()),
+            authEventBus = AuthEventBus(),
+            sanitizedLogger = logger,
+            nowEpochSeconds = { 1_500L },
+        ).createOpdsClient(engine = MockEngine { respond("ok", HttpStatusCode.OK) }, logLevel = LogLevel.ALL)
+
+        client.get("https://kavita.example/api/opds/$secretAuthKey/libraries")
+        client.get("https://kavita.example/api/koreader/$secretAuthKey/syncs/progress/0123abcd")
+
+        val combinedLogs = loggedLines.joinToString("\n")
+        assertTrue(combinedLogs.isNotBlank())
+        assertFalse(combinedLogs.contains(secretAuthKey))
+        assertTrue(combinedLogs.contains("/api/opds/***/libraries"))
+        assertTrue(combinedLogs.contains("/api/koreader/***/syncs/progress/0123abcd"))
+    }
+
+    @Test
     fun `HttpClient Logging plugin never logs raw Authorization token or apiKey`() = runTest {
         val validJwt = createTestJwt(iatEpochSeconds = 1_000L, expEpochSeconds = 10_000L)
         val secretApiKey = "very-secret-kavita-api-key"
