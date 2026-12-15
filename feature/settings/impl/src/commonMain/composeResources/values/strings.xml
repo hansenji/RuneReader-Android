@@ -22,7 +22,6 @@
     <string name="settings_action_syncing">Syncing…</string>
     <string name="settings_action_reauthenticate">Re-authenticate</string>
     <string name="settings_action_switch_server">Switch Server</string>
-    <string name="settings_action_disconnect">Disconnect</string>
     <string name="settings_action_connect_server">Connect Kavita Server</string>
 
     <string name="settings_disconnect_dialog_title">Disconnect from Kavita?</string>
@@ -151,9 +150,9 @@
     <string name="settings_kosync_register">Register</string>
     <string name="settings_kosync_save">Save</string>
     <string name="settings_kosync_cancel">Cancel</string>
-    <string name="settings_reader_auto_crop">Auto-crop page margins</string>
+    <string name="settings_reader_auto_crop">Auto-Crop Page Margins</string>
     <string name="settings_reader_auto_crop_desc">Automatically trim uniform white or black borders on comic and PDF pages</string>
-    <string name="settings_reader_custom_brightness">Custom reader brightness</string>
+    <string name="settings_reader_custom_brightness">Custom Reader Brightness</string>
     <string name="settings_reader_custom_brightness_desc">Override brightness while reading (negative values add extra dimming)</string>
     <string name="settings_reader_color_filter">Color &amp; E-Ink Filter</string>
     <string name="settings_reader_color_filter_none">None</string>
@@ -168,7 +167,7 @@
     <string name="settings_reader_tap_zone_kindle">Right-Handed</string>
     <string name="settings_reader_tap_zone_edge">Edges Only</string>
     <string name="settings_reader_tap_zone_disabled">Disabled</string>
-    <string name="settings_reader_invert_tap_zones">Invert tap zones</string>
+    <string name="settings_reader_invert_tap_zones">Invert Tap Zones</string>
     <string name="settings_reader_invert_tap_zones_desc">Swap previous and next page tap regions</string>
 
     <!-- Offline Dictionaries -->
@@ -176,7 +175,7 @@
     <string name="settings_dict_empty">No StarDict dictionaries installed. Download a language pack or import a local .zip archive for offline EPUB word lookups.</string>
     <string name="settings_dict_download_btn">Download</string>
     <string name="settings_dict_import_btn">Import .zip</string>
-    <string name="settings_dict_online_fallback">Auto-fallback to Wiktionary</string>
+    <string name="settings_dict_online_fallback">Auto-Fallback to Wiktionary</string>
     <string name="settings_dict_online_fallback_desc">Search Wiktionary online automatically when offline dictionaries have no match</string>
     <string name="settings_dict_catalog_title">Download StarDict Dictionaries</string>
     <string name="settings_dict_catalog_subtitle">Hosted by reader-dict.com (Wiktionary)</string>
@@ -194,4 +193,60 @@
     <string name="settings_dict_msg_installed">Installed dictionary: %1$s</string>
     <string name="settings_dict_msg_failed">Dictionary install failed: %1$s</string>
     <string name="settings_dict_msg_removed">Dictionary removed</string>
+    <!-- Servers card -->
+    <string name="settings_account_active">Active</string>
+    <string name="settings_action_set_active">Set Active</string>
+    <string name="settings_action_add_server">Add Server</string>
+    <string name="settings_action_save">Save</string>
+    <string name="settings_action_cancel">Cancel</string>
+    <string name="settings_action_remove">Remove</string>
+    <string name="settings_action_dismiss">Dismiss</string>
+    <string name="settings_cd_edit_server">Edit %1$s</string>
+    <string name="settings_cd_remove_server">Remove %1$s</string>
+    <string name="settings_cd_disconnect_server">Disconnect %1$s</string>
+    <string name="settings_badge_kavita">Kavita</string>
+    <string name="settings_badge_kosync">KOSync</string>
+    <string name="settings_badge_kavita_opds">Kavita OPDS</string>
+    <string name="settings_badge_calibre_web">Calibre-Web</string>
+    <string name="settings_badge_generic_opds">Generic OPDS</string>
+    <string name="settings_badge_basic_auth">Basic Auth (%1$s)</string>
+    <string name="settings_remove_named_title">Remove %1$s?</string>
+    <string name="settings_remove_catalog_message">This removes the OPDS catalog and its saved credentials. Books you already downloaded remain in your Local Library.</string>
+
+    <!-- Edit Kavita server dialog -->
+    <string name="settings_edit_server_title">Edit Server</string>
+    <string name="settings_server_name_label">Server Name</string>
+    <string name="settings_kosync_toggle_title">Enable KOSync Progress Sync</string>
+    <string name="settings_kavita_kosync_toggle_subtitle">Sync reading progress with KOReader / KOSync via /api/koreader.</string>
+
+    <!-- OPDS catalog dialog -->
+    <string name="settings_opds_add_title">Add OPDS Server</string>
+    <string name="settings_opds_server_type_label">Server Type</string>
+    <string name="settings_opds_catalog_url_label">Catalog URL</string>
+    <string name="settings_opds_name_label">Name (optional)</string>
+    <string name="settings_opds_username_label">Username (optional)</string>
+    <string name="settings_opds_password_label">Password (optional)</string>
+    <string name="settings_opds_password_keep_label">Password (leave blank to keep existing)</string>
+    <string name="settings_opds_kosync_cwa_subtitle">Syncs books from this server to /kosync using your Calibre-Web credentials.</string>
+    <string name="settings_opds_kosync_kavita_subtitle">Syncs books from this server to /api/koreader/&lt;AuthKey&gt;.</string>
+    <string name="settings_opds_kosync_override_label">KOSync URL Override (optional)</string>
+    <string name="settings_opds_kosync_auto_cwa">Auto-derived (&lt;base&gt;/kosync)</string>
+    <string name="settings_opds_kosync_auto_kavita">Auto-derived (/api/koreader/&lt;AuthKey&gt;)</string>
+
+    <!-- OPDS downloads -->
+    <string name="settings_opds_downloads_header">OPDS Downloads</string>
+    <string name="settings_opds_download_queued">%1$s • Queued</string>
+    <string name="settings_opds_download_progress">%1$s • Downloading %2$s</string>
+    <string name="settings_opds_download_indeterminate">%1$s • Downloading…</string>
+    <string name="settings_opds_download_failed">Download failed</string>
+
+    <!-- Reader Defaults sub-cards -->
+    <string name="settings_reader_group_layout">Layout</string>
+    <string name="settings_reader_group_display">Display &amp; Color</string>
+    <string name="settings_reader_group_controls">Controls</string>
+
+    <plurals name="settings_dict_entries">
+        <item quantity="one">%1$d entry • %2$s</item>
+        <item quantity="other">%1$d entries • %2$s</item>
+    </plurals>
 </resources>

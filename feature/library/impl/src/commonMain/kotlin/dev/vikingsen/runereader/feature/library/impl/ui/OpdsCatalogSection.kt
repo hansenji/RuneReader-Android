@@ -1,5 +1,7 @@
 package dev.vikingsen.runereader.feature.library.impl.ui
 
+import dev.vikingsen.runereader.feature.library.impl.resources.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -174,7 +176,7 @@ fun OpdsCatalogSection(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "This catalog feed has no items.",
+                                text = stringResource(Res.string.opds_feed_empty),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -233,7 +235,7 @@ fun OpdsCatalogSection(
                                             CircularProgressIndicator(modifier = Modifier.size(28.dp))
                                         } else {
                                             OutlinedButton(onClick = onLoadNextPage) {
-                                                Text("Load more")
+                                                Text(stringResource(Res.string.opds_load_more))
                                             }
                                         }
                                     }
@@ -293,13 +295,13 @@ private fun OpdsEmptyCatalogsState(
         )
         Spacer(modifier = Modifier.height(12.dp))
         Text(
-            text = "Browse OPDS Catalogs",
+            text = stringResource(Res.string.opds_empty_title),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Connect OPDS 1.2 or 2.0 catalogs (Kavita, Komga, Calibre-Web, Standard Ebooks) to browse, search, and download EPUB, CBZ, and PDF books.",
+            text = stringResource(Res.string.opds_empty_message),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -312,7 +314,7 @@ private fun OpdsEmptyCatalogsState(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Add OPDS Catalog")
+            Text(stringResource(Res.string.opds_add_catalog))
         }
     }
 }
@@ -347,7 +349,7 @@ private fun OpdsCatalogHeaderBar(
                 },
                 label = {
                     Text(
-                        text = activeCatalog?.name ?: "Select Catalog",
+                        text = activeCatalog?.name ?: stringResource(Res.string.opds_select_catalog),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -394,7 +396,7 @@ private fun OpdsCatalogHeaderBar(
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text("Add OPDS Catalog") },
+                    text = { Text(stringResource(Res.string.opds_add_catalog)) },
                     leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
                     onClick = {
                         expanded = false
@@ -405,10 +407,10 @@ private fun OpdsCatalogHeaderBar(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onAddCatalog) {
-                Icon(Icons.Default.Add, contentDescription = "Add OPDS catalog")
+                Icon(Icons.Default.Add, contentDescription = stringResource(Res.string.opds_add_catalog_cd))
             }
             IconButton(onClick = onRefresh, enabled = !isLoading) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh catalog")
+                Icon(Icons.Default.Refresh, contentDescription = stringResource(Res.string.opds_refresh_cd))
             }
         }
     }
@@ -428,7 +430,7 @@ private fun OpdsBreadcrumbBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.opds_back_cd))
         }
         Text(
             text = title,
@@ -440,7 +442,7 @@ private fun OpdsBreadcrumbBar(
         )
         if (showRootButton) {
             IconButton(onClick = onRoot) {
-                Icon(Icons.Default.Home, contentDescription = "Catalog root")
+                Icon(Icons.Default.Home, contentDescription = stringResource(Res.string.opds_root_cd))
             }
         }
     }
@@ -456,12 +458,12 @@ private fun OpdsSearchBar(
         value = query,
         onValueChange = onQueryChange,
         singleLine = true,
-        placeholder = { Text("Search catalog...") },
+        placeholder = { Text(stringResource(Res.string.opds_search_placeholder)) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = {
             if (query.isNotEmpty()) {
                 IconButton(onClick = { onQueryChange("") }) {
-                    Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                    Icon(Icons.Default.Clear, contentDescription = stringResource(Res.string.opds_clear_search_cd))
                 }
             }
         },
@@ -678,7 +680,7 @@ private fun OpdsErrorState(
         )
         Spacer(modifier = Modifier.height(12.dp))
         OutlinedButton(onClick = onRetry) {
-            Text("Retry")
+            Text(stringResource(Res.string.opds_retry))
         }
     }
 }
@@ -744,7 +746,7 @@ private fun OpdsEntryDetailSheet(
             HorizontalDivider()
 
             Text(
-                text = "Available Formats",
+                text = stringResource(Res.string.opds_available_formats),
                 style = MaterialTheme.typography.titleSmall,
             )
 
@@ -775,7 +777,7 @@ private fun OpdsEntryDetailSheet(
                                     val mb = bytes / (1024.0 * 1024.0)
                                     add(if (mb >= 0.1) "${((mb * 10).toInt() / 10.0)} MB" else "${bytes / 1024} KB")
                                 }
-                                if (!acq.isSupported) add("Unsupported")
+                                if (!acq.isSupported) add(stringResource(Res.string.opds_unsupported))
                             }.joinToString(" • ")
                             Text(
                                 text = meta,
@@ -795,7 +797,7 @@ private fun OpdsEntryDetailSheet(
                                     color = MaterialTheme.colorScheme.onPrimary,
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Downloading...")
+                                Text(stringResource(Res.string.opds_downloading))
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.Download,
@@ -803,7 +805,7 @@ private fun OpdsEntryDetailSheet(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (acq.isSupported) "Download & Read" else "Unsupported")
+                                Text(stringResource(if (acq.isSupported) Res.string.opds_download_and_read else Res.string.opds_unsupported))
                             }
                         }
                     }
@@ -857,14 +859,14 @@ fun OpdsAddCatalogDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text(if (editing != null) "Edit OPDS Catalog" else "Add OPDS Catalog") },
+        title = { Text(stringResource(if (editing != null) Res.string.opds_edit_catalog else Res.string.opds_add_catalog)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Server Type",
+                    text = stringResource(Res.string.opds_server_type_label),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -874,9 +876,9 @@ fun OpdsAddCatalogDialog(
                 ) {
                     OpdsServerType.entries.forEach { option ->
                         val label = when (option) {
-                            OpdsServerType.GENERIC -> "Generic OPDS"
-                            OpdsServerType.CALIBRE_WEB_AUTOMATED -> "Calibre-Web"
-                            OpdsServerType.KAVITA -> "Kavita OPDS"
+                            OpdsServerType.GENERIC -> stringResource(Res.string.opds_server_type_generic)
+                            OpdsServerType.CALIBRE_WEB_AUTOMATED -> stringResource(Res.string.opds_server_type_cwa)
+                            OpdsServerType.KAVITA -> stringResource(Res.string.opds_server_type_kavita)
                         }
                         FilterChip(
                             selected = serverType == option,
@@ -892,7 +894,7 @@ fun OpdsAddCatalogDialog(
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("Catalog URL") },
+                    label = { Text(stringResource(Res.string.opds_catalog_url_label)) },
                     placeholder = {
                         Text(
                             when (serverType) {
@@ -909,7 +911,7 @@ fun OpdsAddCatalogDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Name (optional)") },
+                    label = { Text(stringResource(Res.string.opds_name_label)) },
                     singleLine = true,
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
@@ -917,7 +919,7 @@ fun OpdsAddCatalogDialog(
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text("Username (optional)") },
+                    label = { Text(stringResource(Res.string.opds_username_label)) },
                     singleLine = true,
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
@@ -927,11 +929,13 @@ fun OpdsAddCatalogDialog(
                     onValueChange = { password = it },
                     label = {
                         Text(
-                            if (editing != null && editing.requiresAuth) {
-                                "Password (leave blank to keep existing)"
-                            } else {
-                                "Password (optional)"
-                            },
+                            stringResource(
+                                if (editing != null && editing.requiresAuth) {
+                                    Res.string.opds_password_keep_label
+                                } else {
+                                    Res.string.opds_password_label
+                                },
+                            ),
                         )
                     },
                     singleLine = true,
@@ -947,13 +951,13 @@ fun OpdsAddCatalogDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                             Text(
-                                text = "Sync progress via KOSync",
+                                text = stringResource(Res.string.opds_kosync_title),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Text(
                                 text = when (serverType) {
-                                    OpdsServerType.CALIBRE_WEB_AUTOMATED -> "Uses /kosync with CWA credentials"
-                                    OpdsServerType.KAVITA -> "Uses /api/koreader/<AuthKey>"
+                                    OpdsServerType.CALIBRE_WEB_AUTOMATED -> stringResource(Res.string.opds_kosync_cwa_subtitle)
+                                    OpdsServerType.KAVITA -> stringResource(Res.string.opds_kosync_kavita_subtitle)
                                     OpdsServerType.GENERIC -> ""
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -989,12 +993,12 @@ fun OpdsAddCatalogDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                 }
-                Text("Save")
+                Text(stringResource(Res.string.opds_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving) {
-                Text("Cancel")
+                Text(stringResource(Res.string.opds_cancel))
             }
         },
     )

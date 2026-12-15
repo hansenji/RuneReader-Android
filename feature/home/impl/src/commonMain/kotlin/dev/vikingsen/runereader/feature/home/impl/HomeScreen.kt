@@ -195,7 +195,7 @@ internal fun HomeScreenContent(
                                 onDismissRequest = { sourceFilterMenuExpanded = false },
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("All Sources") },
+                                    text = { Text(stringResource(Res.string.home_all_sources)) },
                                     trailingIcon = if (uiState.selectedSourceFilterId == null) {
                                         { Icon(Icons.Default.Check, contentDescription = null) }
                                     } else {
