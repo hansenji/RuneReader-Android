@@ -56,6 +56,7 @@ import dev.vikingsen.runereader.feature.settings.impl.resources.settings_dict_de
 import dev.vikingsen.runereader.feature.settings.impl.resources.settings_dict_delete_confirm
 import dev.vikingsen.runereader.feature.settings.impl.resources.settings_dict_delete_message
 import dev.vikingsen.runereader.feature.settings.impl.resources.settings_dict_delete_title
+import dev.vikingsen.runereader.feature.settings.impl.resources.settings_dict_entries
 import dev.vikingsen.runereader.feature.settings.impl.resources.settings_dict_download_btn
 import dev.vikingsen.runereader.feature.settings.impl.resources.settings_dict_empty
 import dev.vikingsen.runereader.feature.settings.impl.resources.settings_dict_import_btn
@@ -65,6 +66,7 @@ import dev.vikingsen.runereader.feature.settings.impl.resources.settings_dict_on
 import dev.vikingsen.runereader.feature.settings.impl.resources.settings_dict_phase_downloading
 import dev.vikingsen.runereader.feature.settings.impl.resources.settings_dict_phase_extracting
 import dev.vikingsen.runereader.feature.settings.impl.resources.settings_dict_phase_indexing
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -210,7 +212,12 @@ private fun InstalledDictionaryRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${dictionary.wordCount} entries • ${formatDictSize(dictionary.sizeBytes)}",
+                text = pluralStringResource(
+                    Res.plurals.settings_dict_entries,
+                    dictionary.wordCount,
+                    dictionary.wordCount,
+                    formatDictSize(dictionary.sizeBytes),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

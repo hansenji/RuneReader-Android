@@ -1,6 +1,9 @@
 package dev.vikingsen.runereader.feature.library.impl.ui
 
 import androidx.lifecycle.ViewModel
+import dev.vikingsen.runereader.feature.library.impl.resources.Res
+import dev.vikingsen.runereader.feature.library.impl.resources.opds_search_title
+import org.jetbrains.compose.resources.getString
 import androidx.lifecycle.viewModelScope
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.OpdsAcquisition
@@ -194,7 +197,7 @@ class OpdsCatalogViewModel(
                 onSuccess = { feed ->
                     val item = OpdsFeedHistoryItem(
                         url = feed.url,
-                        title = "Search: $query",
+                        title = getString(Res.string.opds_search_title, query),
                         feed = feed,
                     )
                     _uiState.update { current ->

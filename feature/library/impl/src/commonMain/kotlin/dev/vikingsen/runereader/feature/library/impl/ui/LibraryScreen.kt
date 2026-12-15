@@ -417,7 +417,7 @@ internal fun LibraryContent(
                                     )
                                 }
                                 DropdownMenuItem(
-                                    text = { Text("Add Server") },
+                                    text = { Text(stringResource(Res.string.library_add_server)) },
                                     leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
                                     onClick = {
                                         sourceMenuExpanded = false
@@ -1169,7 +1169,7 @@ private fun LocalAndDownloadsView(
                 contentType = "section_header",
             ) {
                 Text(
-                    text = "Active Downloads",
+                    text = stringResource(Res.string.library_active_downloads),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,

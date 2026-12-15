@@ -117,4 +117,42 @@
     <string name="reading_list_detail_error">Unable to load reading list items.</string>
     <string name="reading_list_item_subtitle_vol_ch">Vol. %1$s • Ch. %2$s</string>
     <string name="reading_list_item_subtitle_ch">Ch. %1$s</string>
+
+    <!-- OPDS catalogs -->
+    <string name="opds_feed_empty">This catalog feed has no items.</string>
+    <string name="opds_load_more">Load More</string>
+    <string name="opds_empty_title">Browse OPDS Catalogs</string>
+    <string name="opds_empty_message">Connect OPDS 1.2 or 2.0 catalogs (Kavita, Komga, Calibre-Web, Standard Ebooks) to browse, search, and download EPUB, CBZ, and PDF books.</string>
+    <string name="opds_add_catalog">Add OPDS Catalog</string>
+    <string name="opds_edit_catalog">Edit OPDS Catalog</string>
+    <string name="opds_select_catalog">Select Catalog</string>
+    <string name="opds_add_catalog_cd">Add OPDS catalog</string>
+    <string name="opds_refresh_cd">Refresh catalog</string>
+    <string name="opds_back_cd">Back</string>
+    <string name="opds_root_cd">Catalog root</string>
+    <string name="opds_search_placeholder">Search catalog…</string>
+    <string name="opds_clear_search_cd">Clear search</string>
+    <string name="opds_search_title">Search: %1$s</string>
+    <string name="opds_retry">Retry</string>
+    <string name="opds_available_formats">Available Formats</string>
+    <string name="opds_unsupported">Unsupported</string>
+    <string name="opds_downloading">Downloading…</string>
+    <string name="opds_download_and_read">Download &amp; Read</string>
+    <string name="opds_server_type_label">Server Type</string>
+    <string name="opds_server_type_generic">Generic OPDS</string>
+    <string name="opds_server_type_cwa">Calibre-Web</string>
+    <string name="opds_server_type_kavita">Kavita OPDS</string>
+    <string name="opds_catalog_url_label">Catalog URL</string>
+    <string name="opds_name_label">Name (optional)</string>
+    <string name="opds_username_label">Username (optional)</string>
+    <string name="opds_password_label">Password (optional)</string>
+    <string name="opds_password_keep_label">Password (leave blank to keep existing)</string>
+    <string name="opds_kosync_title">Sync Progress via KOSync</string>
+    <string name="opds_kosync_cwa_subtitle">Uses /kosync with CWA credentials</string>
+    <string name="opds_kosync_kavita_subtitle">Uses /api/koreader/&lt;AuthKey&gt;</string>
+    <string name="opds_save">Save</string>
+    <string name="opds_cancel">Cancel</string>
+
+    <string name="library_add_server">Add Server</string>
+    <string name="library_active_downloads">Active Downloads</string>
 </resources>

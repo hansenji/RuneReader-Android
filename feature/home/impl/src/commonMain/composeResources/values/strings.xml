@@ -41,4 +41,6 @@
     </plurals>
     <string name="card_quick_launch_cd">Quick read %1$s</string>
     <string name="home_quick_launch_failed">Could not open comic.</string>
+
+    <string name="home_all_sources">All Sources</string>
 </resources>

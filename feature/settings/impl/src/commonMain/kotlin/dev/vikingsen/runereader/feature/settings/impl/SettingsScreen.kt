@@ -6,6 +6,7 @@ import org.jetbrains.compose.resources.StringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -75,6 +76,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -82,6 +84,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -266,19 +270,19 @@ fun SettingsScreen(
         var draftKosyncEnabled by remember(profile.id) { mutableStateOf(profile.kosyncEnabled) }
         AlertDialog(
             onDismissRequest = onDismissRenameDialog,
-            title = { Text(text = "Edit Server") },
+            title = { Text(text = stringResource(Res.string.settings_edit_server_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = draftName,
                         onValueChange = { draftName = it },
                         singleLine = true,
-                        label = { Text("Server Name") },
+                        label = { Text(stringResource(Res.string.settings_server_name_label)) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     SwitchSettingRow(
-                        title = "Enable KOSync progress sync",
-                        subtitle = "Sync reading progress with KOReader / KOSync via /api/koreader.",
+                        title = stringResource(Res.string.settings_kosync_toggle_title),
+                        subtitle = stringResource(Res.string.settings_kavita_kosync_toggle_subtitle),
                         checked = draftKosyncEnabled,
                         onCheckedChange = { draftKosyncEnabled = it },
                     )
@@ -289,12 +293,12 @@ fun SettingsScreen(
                     onClick = { onConfirmEditKavitaServer(profile.id, draftName, draftKosyncEnabled) },
                     enabled = draftName.trim().isNotEmpty(),
                 ) {
-                    Text("Save")
+                    Text(stringResource(Res.string.settings_action_save))
                 }
             },
             dismissButton = {
                 TextButton(onClick = onDismissRenameDialog) {
-                    Text(text = stringResource(Res.string.settings_disconnect_dialog_cancel))
+                    Text(text = stringResource(Res.string.settings_action_cancel))
                 }
             },
         )
@@ -332,9 +336,9 @@ fun SettingsScreen(
     uiState.removeTargetOpdsCatalog?.let { target ->
         AlertDialog(
             onDismissRequest = onDismissRemoveOpdsCatalogDialog,
-            title = { Text("Remove ${target.name}?") },
+            title = { Text(stringResource(Res.string.settings_remove_named_title, target.name)) },
             text = {
-                Text("This removes the OPDS catalog and its saved credentials. Books you already downloaded remain in your Local Library.")
+                Text(stringResource(Res.string.settings_remove_catalog_message))
             },
             confirmButton = {
                 Button(
@@ -344,12 +348,12 @@ fun SettingsScreen(
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
                 ) {
-                    Text("Remove")
+                    Text(stringResource(Res.string.settings_action_remove))
                 }
             },
             dismissButton = {
                 TextButton(onClick = onDismissRemoveOpdsCatalogDialog) {
-                    Text("Cancel")
+                    Text(stringResource(Res.string.settings_action_cancel))
                 }
             },
         )
@@ -364,7 +368,7 @@ fun SettingsScreen(
             title = {
                 Text(
                     text = if (targetName != null) {
-                        "Remove $targetName?"
+                        stringResource(Res.string.settings_remove_named_title, targetName)
                     } else {
                         stringResource(Res.string.settings_disconnect_dialog_title)
                     },
@@ -529,7 +533,7 @@ fun SettingsScreen(
                 if (uiState.activeOpdsDownloads.isNotEmpty()) {
                     item(key = "opds_downloads_header", contentType = "pinned_group_header") {
                         Text(
-                            text = "OPDS Downloads",
+                            text = stringResource(Res.string.settings_opds_downloads_header),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -562,13 +566,20 @@ fun SettingsScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         val statusLabel = when (download.status) {
-                                            DownloadStatus.QUEUED -> "${download.sourceName} • Queued"
+                                            DownloadStatus.QUEUED -> stringResource(
+                                                Res.string.settings_opds_download_queued,
+                                                download.sourceName,
+                                            )
                                             DownloadStatus.DOWNLOADING -> {
                                                 val pct = download.progressFraction?.let { "${(it * 100).toInt()}%" }
-                                                if (pct != null) "${download.sourceName} • Downloading $pct"
-                                                else "${download.sourceName} • Downloading…"
+                                                if (pct != null) {
+                                                    stringResource(Res.string.settings_opds_download_progress, download.sourceName, pct)
+                                                } else {
+                                                    stringResource(Res.string.settings_opds_download_indeterminate, download.sourceName)
+                                                }
                                             }
-                                            DownloadStatus.FAILED -> download.errorMessage ?: "Download failed"
+                                            DownloadStatus.FAILED -> download.errorMessage
+                                                ?: stringResource(Res.string.settings_opds_download_failed)
                                             else -> download.sourceName
                                         }
                                         Text(
@@ -592,7 +603,15 @@ fun SettingsScreen(
                                             }
                                         },
                                     ) {
-                                        Text(if (download.status == DownloadStatus.FAILED) "Dismiss" else "Cancel")
+                                        Text(
+                                            stringResource(
+                                                if (download.status == DownloadStatus.FAILED) {
+                                                    Res.string.settings_action_dismiss
+                                                } else {
+                                                    Res.string.settings_action_cancel
+                                                },
+                                            ),
+                                        )
                                     }
                                 }
                                 if (download.status == DownloadStatus.DOWNLOADING || download.status == DownloadStatus.QUEUED) {
@@ -857,36 +876,53 @@ private fun AccountServerCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             val badges = buildList {
-                                add("Kavita")
-                                if (profile.kosyncEnabled) add("KOSync")
+                                add(stringResource(Res.string.settings_badge_kavita))
+                                if (profile.kosyncEnabled) add(stringResource(Res.string.settings_badge_kosync))
                             }
-                            Text(
-                                text = badges.joinToString(" • "),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                            Row(
+                                modifier = Modifier.padding(top = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = badges.joinToString(" • "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                StatusBadge(
+                                    text = when {
+                                        isExpired -> stringResource(Res.string.settings_account_session_expired)
+                                        kavitaProfiles.size > 1 && isActive -> stringResource(Res.string.settings_account_active)
+                                        else -> stringResource(Res.string.settings_account_connected)
+                                    },
+                                    containerColor = if (isExpired) {
+                                        MaterialTheme.colorScheme.error.copy(alpha = 0.18f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                    },
+                                    contentColor = if (isExpired) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                )
+                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    StatusBadge(
-                        text = when {
-                            isExpired -> stringResource(Res.string.settings_account_session_expired)
-                            kavitaProfiles.size > 1 && isActive -> "Active"
-                            else -> stringResource(Res.string.settings_account_connected)
-                        },
-                        containerColor = if (isExpired) {
-                            MaterialTheme.colorScheme.error.copy(alpha = 0.18f)
-                        } else {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                        },
-                        contentColor = if (isExpired) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                    )
+                    IconButton(onClick = { onRequestRenameServer(profile) }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = stringResource(Res.string.settings_cd_edit_server, profile.name),
+                        )
+                    }
+                    IconButton(onClick = { onRequestDisconnect(profile.id) }) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = stringResource(Res.string.settings_cd_disconnect_server, profile.name),
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
 
                 if (isExpired) {
@@ -915,32 +951,12 @@ private fun AccountServerCard(
                     } else {
                         if (kavitaProfiles.size > 1 && !isActive) {
                             OutlinedButton(onClick = { onSelectActiveServer(profile.id) }) {
-                                Text(text = "Set Active")
+                                Text(text = stringResource(Res.string.settings_action_set_active))
                             }
                         }
                         OutlinedButton(onClick = { onReauthenticateClick(profile.id) }) {
                             Text(text = stringResource(Res.string.settings_action_reauthenticate))
                         }
-                    }
-
-                    OutlinedButton(onClick = { onRequestRenameServer(profile) }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "Edit")
-                    }
-
-                    OutlinedButton(
-                        onClick = { onRequestDisconnect(profile.id) },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-                    ) {
-                        Text(text = stringResource(Res.string.settings_action_disconnect))
                     }
                 }
             }
@@ -971,15 +987,15 @@ private fun AccountServerCard(
                         )
                         val badgeParts = buildList {
                             when (catalog.serverType) {
-                                OpdsServerType.CALIBRE_WEB_AUTOMATED -> add("Calibre-Web")
-                                OpdsServerType.KAVITA -> add("Kavita OPDS")
-                                OpdsServerType.GENERIC -> add("Generic OPDS")
+                                OpdsServerType.CALIBRE_WEB_AUTOMATED -> add(stringResource(Res.string.settings_badge_calibre_web))
+                                OpdsServerType.KAVITA -> add(stringResource(Res.string.settings_badge_kavita_opds))
+                                OpdsServerType.GENERIC -> add(stringResource(Res.string.settings_badge_generic_opds))
                             }
                             if (catalog.kosyncEnabled && catalog.resolvedKosyncUrl() != null) {
-                                add("KOSync")
+                                add(stringResource(Res.string.settings_badge_kosync))
                             }
                             if (!catalog.username.isNullOrBlank()) {
-                                add("Basic Auth (${catalog.username})")
+                                add(stringResource(Res.string.settings_badge_basic_auth, catalog.username.orEmpty()))
                             }
                         }
                         Text(
@@ -991,13 +1007,13 @@ private fun AccountServerCard(
                     IconButton(onClick = { onEditOpdsCatalog(catalog) }) {
                         Icon(
                             imageVector = Icons.Outlined.Edit,
-                            contentDescription = "Edit ${catalog.name}",
+                            contentDescription = stringResource(Res.string.settings_cd_edit_server, catalog.name),
                         )
                     }
                     IconButton(onClick = { onRemoveOpdsCatalog(catalog) }) {
                         Icon(
                             imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = "Remove ${catalog.name}",
+                            contentDescription = stringResource(Res.string.settings_cd_remove_server, catalog.name),
                             tint = MaterialTheme.colorScheme.error,
                         )
                     }
@@ -1044,7 +1060,7 @@ private fun AccountServerCard(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "Add Server")
+                    Text(text = stringResource(Res.string.settings_action_add_server))
                 }
             }
         }
@@ -1071,7 +1087,6 @@ private fun StatusBadge(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReaderDefaultsCard(
     uiState: SettingsUiState,
@@ -1090,26 +1105,10 @@ private fun ReaderDefaultsCard(
     onReaderContrastChanged: (Float) -> Unit = {},
     onTapZoneLayoutSelected: (TapZoneLayout) -> Unit = {},
     onInvertTapZonesChanged: (Boolean) -> Unit = {},
-    onOpenDictionaryCatalog: () -> Unit = {},
-    onDismissDictionaryCatalog: () -> Unit = {},
-    onDownloadDictionary: (DictionaryCatalogEntry) -> Unit = {},
-    onCancelDictionaryDownload: (String) -> Unit = {},
-    onImportDictionaryArchive: (String) -> Unit = {},
-    onSetDictionaryEnabled: (String, Boolean) -> Unit = { _, _ -> },
-    onRequestDeleteDictionary: (InstalledDictionary) -> Unit = {},
-    onDismissDeleteDictionaryDialog: () -> Unit = {},
-    onConfirmDeleteDictionary: () -> Unit = {},
-    onDictionaryOnlineFallbackChanged: (Boolean) -> Unit = {},
 ) {
-    val launchDictionaryPicker = rememberDictionaryArchivePicker(onArchivePicked = onImportDictionaryArchive)
     val prefs = uiState.preferences
-    SettingsCard {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsGroupCard(title = stringResource(Res.string.settings_reader_group_layout)) {
             SegmentedOptionGroup(
                 label = stringResource(Res.string.settings_reader_direction_label),
                 options = ReaderMode.entries,
@@ -1152,6 +1151,15 @@ private fun ReaderDefaultsCard(
                 },
             )
 
+            SwitchSettingRow(
+                title = stringResource(Res.string.settings_reader_cover_offset_title),
+                subtitle = stringResource(Res.string.settings_reader_cover_offset_subtitle),
+                checked = prefs.coverOffsetEnabled,
+                onCheckedChange = onCoverOffsetChanged,
+            )
+        }
+
+        SettingsGroupCard(title = stringResource(Res.string.settings_reader_group_display)) {
             SegmentedOptionGroup(
                 label = stringResource(Res.string.settings_reader_background_label),
                 options = ReaderBackground.entries,
@@ -1165,48 +1173,20 @@ private fun ReaderDefaultsCard(
                 },
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(Res.string.settings_reader_screen_timeout_label),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ReaderScreenTimeout.entries.forEach { option ->
-                        val label = when (option) {
-                            ReaderScreenTimeout.SYSTEM_DEFAULT -> stringResource(Res.string.settings_reader_screen_timeout_system)
-                            ReaderScreenTimeout.TWO_MINUTES -> stringResource(Res.string.settings_reader_screen_timeout_2m)
-                            ReaderScreenTimeout.FIVE_MINUTES -> stringResource(Res.string.settings_reader_screen_timeout_5m)
-                            ReaderScreenTimeout.TEN_MINUTES -> stringResource(Res.string.settings_reader_screen_timeout_10m)
-                            ReaderScreenTimeout.NEVER -> stringResource(Res.string.settings_reader_screen_timeout_never)
-                        }
-                        FilterChip(
-                            selected = prefs.readerScreenTimeout == option,
-                            onClick = { onReaderScreenTimeoutSelected(option) },
-                            label = { Text(text = label) },
-                        )
+            ChipOptionGroup(
+                label = stringResource(Res.string.settings_reader_screen_timeout_label),
+                options = ReaderScreenTimeout.entries,
+                selected = prefs.readerScreenTimeout,
+                onSelected = onReaderScreenTimeoutSelected,
+                labelProvider = { option ->
+                    when (option) {
+                        ReaderScreenTimeout.SYSTEM_DEFAULT -> stringResource(Res.string.settings_reader_screen_timeout_system)
+                        ReaderScreenTimeout.TWO_MINUTES -> stringResource(Res.string.settings_reader_screen_timeout_2m)
+                        ReaderScreenTimeout.FIVE_MINUTES -> stringResource(Res.string.settings_reader_screen_timeout_5m)
+                        ReaderScreenTimeout.TEN_MINUTES -> stringResource(Res.string.settings_reader_screen_timeout_10m)
+                        ReaderScreenTimeout.NEVER -> stringResource(Res.string.settings_reader_screen_timeout_never)
                     }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-            SwitchSettingRow(
-                title = stringResource(Res.string.settings_reader_cover_offset_title),
-                subtitle = stringResource(Res.string.settings_reader_cover_offset_subtitle),
-                checked = prefs.coverOffsetEnabled,
-                onCheckedChange = onCoverOffsetChanged,
-            )
-
-            SwitchSettingRow(
-                title = stringResource(Res.string.settings_reader_volume_keys_title),
-                subtitle = stringResource(Res.string.settings_reader_volume_keys_subtitle),
-                checked = prefs.volumeKeysEnabled,
-                onCheckedChange = onVolumeKeysChanged,
+                },
             )
 
             SwitchSettingRow(
@@ -1215,8 +1195,6 @@ private fun ReaderDefaultsCard(
                 checked = prefs.showPageCounterWhenHudHidden,
                 onCheckedChange = onShowPageCounterChanged,
             )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
             SwitchSettingRow(
                 title = stringResource(Res.string.settings_reader_auto_crop),
@@ -1259,33 +1237,21 @@ private fun ReaderDefaultsCard(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(Res.string.settings_reader_color_filter),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ReaderColorFilter.entries.forEach { filter ->
-                        val label = when (filter) {
-                            ReaderColorFilter.NONE -> stringResource(Res.string.settings_reader_color_filter_none)
-                            ReaderColorFilter.GRAYSCALE -> stringResource(Res.string.settings_reader_color_filter_grayscale)
-                            ReaderColorFilter.E_INK_HIGH_CONTRAST -> stringResource(Res.string.settings_reader_color_filter_eink)
-                            ReaderColorFilter.INVERT -> stringResource(Res.string.settings_reader_color_filter_invert)
-                            ReaderColorFilter.SEPIA -> stringResource(Res.string.settings_reader_color_filter_sepia)
-                        }
-                        FilterChip(
-                            selected = prefs.readerColorFilter == filter,
-                            onClick = { onReaderColorFilterSelected(filter) },
-                            label = { Text(text = label) },
-                        )
+            ChipOptionGroup(
+                label = stringResource(Res.string.settings_reader_color_filter),
+                options = ReaderColorFilter.entries,
+                selected = prefs.readerColorFilter,
+                onSelected = onReaderColorFilterSelected,
+                labelProvider = { filter ->
+                    when (filter) {
+                        ReaderColorFilter.NONE -> stringResource(Res.string.settings_reader_color_filter_none)
+                        ReaderColorFilter.GRAYSCALE -> stringResource(Res.string.settings_reader_color_filter_grayscale)
+                        ReaderColorFilter.E_INK_HIGH_CONTRAST -> stringResource(Res.string.settings_reader_color_filter_eink)
+                        ReaderColorFilter.INVERT -> stringResource(Res.string.settings_reader_color_filter_invert)
+                        ReaderColorFilter.SEPIA -> stringResource(Res.string.settings_reader_color_filter_sepia)
                     }
-                }
-            }
+                },
+            )
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
@@ -1312,36 +1278,24 @@ private fun ReaderDefaultsCard(
                     valueRange = 0.5f..2.0f,
                 )
             }
+        }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(Res.string.settings_reader_tap_zones),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TapZoneLayout.entries.forEach { layout ->
-                        val label = when (layout) {
-                            TapZoneLayout.DEFAULT -> stringResource(Res.string.settings_reader_tap_zone_default)
-                            TapZoneLayout.L_SHAPED -> stringResource(Res.string.settings_reader_tap_zone_l_shaped)
-                            TapZoneLayout.KINDLE -> stringResource(Res.string.settings_reader_tap_zone_kindle)
-                            TapZoneLayout.EDGE -> stringResource(Res.string.settings_reader_tap_zone_edge)
-                            TapZoneLayout.DISABLED -> stringResource(Res.string.settings_reader_tap_zone_disabled)
-                        }
-                        FilterChip(
-                            selected = prefs.tapZoneLayout == layout,
-                            onClick = { onTapZoneLayoutSelected(layout) },
-                            label = { Text(text = label) },
-                        )
+        SettingsGroupCard(title = stringResource(Res.string.settings_reader_group_controls)) {
+            ChipOptionGroup(
+                label = stringResource(Res.string.settings_reader_tap_zones),
+                options = TapZoneLayout.entries,
+                selected = prefs.tapZoneLayout,
+                onSelected = onTapZoneLayoutSelected,
+                labelProvider = { layout ->
+                    when (layout) {
+                        TapZoneLayout.DEFAULT -> stringResource(Res.string.settings_reader_tap_zone_default)
+                        TapZoneLayout.L_SHAPED -> stringResource(Res.string.settings_reader_tap_zone_l_shaped)
+                        TapZoneLayout.KINDLE -> stringResource(Res.string.settings_reader_tap_zone_kindle)
+                        TapZoneLayout.EDGE -> stringResource(Res.string.settings_reader_tap_zone_edge)
+                        TapZoneLayout.DISABLED -> stringResource(Res.string.settings_reader_tap_zone_disabled)
                     }
-                }
-            }
+                },
+            )
 
             SwitchSettingRow(
                 title = stringResource(Res.string.settings_reader_invert_tap_zones),
@@ -1349,11 +1303,40 @@ private fun ReaderDefaultsCard(
                 checked = prefs.invertTapZones,
                 onCheckedChange = onInvertTapZonesChanged,
             )
+
+            SwitchSettingRow(
+                title = stringResource(Res.string.settings_reader_volume_keys_title),
+                subtitle = stringResource(Res.string.settings_reader_volume_keys_subtitle),
+                checked = prefs.volumeKeysEnabled,
+                onCheckedChange = onVolumeKeysChanged,
+            )
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsGroupCard(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    SettingsCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            content()
+        }
+    }
+}
+
 @Composable
 private fun OfflineStorageCard(
     uiState: SettingsUiState,
@@ -1373,31 +1356,19 @@ private fun OfflineStorageCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(Res.string.settings_prefetch_scope_label),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PrefetchScope.entries.forEach { scope ->
-                        val label = when (scope) {
-                            PrefetchScope.ACTIVE_CHAPTER -> stringResource(Res.string.settings_prefetch_scope_active_chapter)
-                            PrefetchScope.NEXT_CHAPTER -> stringResource(Res.string.settings_prefetch_scope_next_chapter)
-                            PrefetchScope.CURRENT_VOLUME -> stringResource(Res.string.settings_prefetch_scope_current_volume)
-                        }
-                        FilterChip(
-                            selected = prefs.prefetchScope == scope,
-                            onClick = { onPrefetchScopeSelected(scope) },
-                            label = { Text(text = label) },
-                        )
+            ChipOptionGroup(
+                label = stringResource(Res.string.settings_prefetch_scope_label),
+                options = PrefetchScope.entries,
+                selected = prefs.prefetchScope,
+                onSelected = onPrefetchScopeSelected,
+                labelProvider = { scope ->
+                    when (scope) {
+                        PrefetchScope.ACTIVE_CHAPTER -> stringResource(Res.string.settings_prefetch_scope_active_chapter)
+                        PrefetchScope.NEXT_CHAPTER -> stringResource(Res.string.settings_prefetch_scope_next_chapter)
+                        PrefetchScope.CURRENT_VOLUME -> stringResource(Res.string.settings_prefetch_scope_current_volume)
                     }
-                }
-            }
+                },
+            )
 
             SwitchSettingRow(
                 title = stringResource(Res.string.settings_prefetch_wifi_only_title),
@@ -1598,6 +1569,8 @@ private fun <T> SegmentedOptionGroup(
                         index = index,
                         count = options.size,
                     ),
+                    // No checkmark: it squeezes labels like "512 MB" on phones; the selected fill shows the choice.
+                    icon = {},
                 ) {
                     Text(
                         text = labelProvider(option),
@@ -1609,6 +1582,71 @@ private fun <T> SegmentedOptionGroup(
         }
     }
 }
+
+/**
+ * Single-choice chips laid out as an even grid: every cell has the same width (sized to the
+ * widest label) and rows are balanced, so wrapping never leaves a stray chip on its own row.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> ChipOptionGroup(
+    label: String,
+    options: List<T>,
+    selected: T,
+    onSelected: (T) -> Unit,
+    labelProvider: @Composable (T) -> String,
+) {
+    val labels = options.map { labelProvider(it) }
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val textMeasurer = rememberTextMeasurer()
+    val widestLabelPx = remember(labels, labelStyle) {
+        labels.maxOfOrNull { textMeasurer.measure(it, labelStyle).size.width } ?: 0
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val density = LocalDensity.current
+            val spacing = 8.dp
+            val spacingPx = with(density) { spacing.roundToPx() }
+            val minCellPx = widestLabelPx + with(density) { ChipCellHorizontalPadding.roundToPx() }
+            val availablePx = constraints.maxWidth
+            val maxColumns = ((availablePx + spacingPx) / (minCellPx + spacingPx)).coerceIn(1, options.size.coerceAtLeast(1))
+            val rows = (options.size + maxColumns - 1) / maxColumns
+            val columns = (options.size + rows - 1) / rows.coerceAtLeast(1)
+            val cellWidth = with(density) { ((availablePx - spacingPx * (columns - 1)) / columns).toDp() }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                // Chips already reserve a 48dp touch target around their 32dp body, which leaves a visual row gap.
+                maxItemsInEachRow = columns,
+            ) {
+                options.forEachIndexed { index, option ->
+                    FilterChip(
+                        selected = option == selected,
+                        onClick = { onSelected(option) },
+                        label = {
+                            Text(
+                                text = labels[index],
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        },
+                        modifier = Modifier.width(cellWidth),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** FilterChip's 16dp label padding on each side, plus slack so labels never ellipsize. */
+private val ChipCellHorizontalPadding = 40.dp
 
 @Composable
 private fun SwitchSettingRow(
@@ -1735,14 +1773,20 @@ private fun SettingsOpdsCatalogDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text(if (editing != null) "Edit Server" else "Add OPDS Server") },
+        title = {
+            Text(
+                stringResource(
+                    if (editing != null) Res.string.settings_edit_server_title else Res.string.settings_opds_add_title,
+                ),
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Server Type",
+                    text = stringResource(Res.string.settings_opds_server_type_label),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1752,9 +1796,9 @@ private fun SettingsOpdsCatalogDialog(
                 ) {
                     OpdsServerType.entries.forEach { option ->
                         val label = when (option) {
-                            OpdsServerType.GENERIC -> "Generic OPDS"
-                            OpdsServerType.CALIBRE_WEB_AUTOMATED -> "Calibre-Web"
-                            OpdsServerType.KAVITA -> "Kavita OPDS"
+                            OpdsServerType.GENERIC -> stringResource(Res.string.settings_badge_generic_opds)
+                            OpdsServerType.CALIBRE_WEB_AUTOMATED -> stringResource(Res.string.settings_badge_calibre_web)
+                            OpdsServerType.KAVITA -> stringResource(Res.string.settings_badge_kavita_opds)
                         }
                         FilterChip(
                             selected = serverType == option,
@@ -1770,7 +1814,7 @@ private fun SettingsOpdsCatalogDialog(
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("Catalog URL") },
+                    label = { Text(stringResource(Res.string.settings_opds_catalog_url_label)) },
                     placeholder = {
                         Text(
                             when (serverType) {
@@ -1787,7 +1831,7 @@ private fun SettingsOpdsCatalogDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Name (optional)") },
+                    label = { Text(stringResource(Res.string.settings_opds_name_label)) },
                     singleLine = true,
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
@@ -1795,7 +1839,7 @@ private fun SettingsOpdsCatalogDialog(
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text("Username (optional)") },
+                    label = { Text(stringResource(Res.string.settings_opds_username_label)) },
                     singleLine = true,
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
@@ -1805,11 +1849,13 @@ private fun SettingsOpdsCatalogDialog(
                     onValueChange = { password = it },
                     label = {
                         Text(
-                            if (editing != null && editing.requiresAuth) {
-                                "Password (leave blank to keep existing)"
-                            } else {
-                                "Password (optional)"
-                            },
+                            stringResource(
+                                if (editing != null && editing.requiresAuth) {
+                                    Res.string.settings_opds_password_keep_label
+                                } else {
+                                    Res.string.settings_opds_password_label
+                                },
+                            ),
                         )
                     },
                     singleLine = true,
@@ -1819,12 +1865,12 @@ private fun SettingsOpdsCatalogDialog(
                 )
                 if (serverType != OpdsServerType.GENERIC) {
                     SwitchSettingRow(
-                        title = "Enable KOSync progress sync",
+                        title = stringResource(Res.string.settings_kosync_toggle_title),
                         subtitle = when (serverType) {
                             OpdsServerType.CALIBRE_WEB_AUTOMATED ->
-                                "Syncs books from this server to /kosync using your Calibre-Web credentials."
+                                stringResource(Res.string.settings_opds_kosync_cwa_subtitle)
                             OpdsServerType.KAVITA ->
-                                "Syncs books from this server to /api/koreader/<AuthKey>."
+                                stringResource(Res.string.settings_opds_kosync_kavita_subtitle)
                             OpdsServerType.GENERIC -> ""
                         },
                         checked = kosyncEnabled,
@@ -1834,12 +1880,12 @@ private fun SettingsOpdsCatalogDialog(
                         OutlinedTextField(
                             value = kosyncUrlOverride,
                             onValueChange = { kosyncUrlOverride = it },
-                            label = { Text("KOSync URL override (optional)") },
+                            label = { Text(stringResource(Res.string.settings_opds_kosync_override_label)) },
                             placeholder = {
                                 Text(
                                     when (serverType) {
-                                        OpdsServerType.CALIBRE_WEB_AUTOMATED -> "Auto-derived (<base>/kosync)"
-                                        OpdsServerType.KAVITA -> "Auto-derived (/api/koreader/<AuthKey>)"
+                                        OpdsServerType.CALIBRE_WEB_AUTOMATED -> stringResource(Res.string.settings_opds_kosync_auto_cwa)
+                                        OpdsServerType.KAVITA -> stringResource(Res.string.settings_opds_kosync_auto_kavita)
                                         OpdsServerType.GENERIC -> ""
                                     },
                                 )
@@ -1882,12 +1928,12 @@ private fun SettingsOpdsCatalogDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                 }
-                Text("Save")
+                Text(stringResource(Res.string.settings_action_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving) {
-                Text("Cancel")
+                Text(stringResource(Res.string.settings_action_cancel))
             }
         },
     )

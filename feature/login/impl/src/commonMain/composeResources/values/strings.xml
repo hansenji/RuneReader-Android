@@ -48,4 +48,22 @@
     <string name="login_error_ssl">SSL/TLS handshake failed. Check your server certificate or try http:// on a trusted LAN.</string>
     <string name="login_error_network">Unable to reach the server. Check your internet or local network connection.</string>
     <string name="login_error_generic">Unable to connect to Kavita. Check your server URL and credentials.</string>
+
+    <string name="login_server_type_label">Server Type</string>
+    <string name="login_server_type_kavita">Kavita</string>
+    <string name="login_server_type_cwa">Calibre-Web</string>
+    <string name="login_server_type_generic">Generic OPDS</string>
+    <string name="login_catalog_url_label">Catalog URL</string>
+    <string name="login_username_optional_label">Username (optional)</string>
+    <string name="login_password_optional_label">Password (optional)</string>
+    <string name="login_server_name_label">Server Name (optional)</string>
+    <string name="login_server_name_placeholder">Home Server</string>
+    <string name="login_kosync_title">Enable KOSync Progress Sync</string>
+    <string name="login_kosync_kavita_subtitle">Sync reading progress with KOReader / KOSync via /api/koreader.</string>
+    <string name="login_kosync_cwa_subtitle">Sync reading progress with /kosync using your Calibre-Web credentials.</string>
+    <string name="login_connect_cwa">Connect to Calibre-Web</string>
+    <string name="login_add_opds_catalog">Add OPDS Catalog</string>
+    <string name="login_add_server_title">Add Server</string>
+    <string name="login_cwa_subtitle">Browse your Calibre-Web OPDS catalog and sync reading progress via KOSync.</string>
+    <string name="login_opds_subtitle">Connect to any OPDS 1.2 or 2.0 catalog to browse and download books.</string>
 </resources>

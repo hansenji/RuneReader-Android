@@ -95,7 +95,7 @@ class SettingsScreenTest {
 
         composeRule.onNodeWithText(runBlocking { getString(Res.string.settings_action_reauthenticate) }).performClick()
         composeRule.onNodeWithText(runBlocking { getString(Res.string.settings_action_sync_progress) }).performClick()
-        composeRule.onNodeWithText(runBlocking { getString(Res.string.settings_action_disconnect) }).performClick()
+        composeRule.onNodeWithContentDescription(runBlocking { getString(Res.string.settings_cd_disconnect_server, "Home Kavita") }).performClick()
 
         assertEquals("default", reauthServerId)
         assertTrue(syncClicked)
