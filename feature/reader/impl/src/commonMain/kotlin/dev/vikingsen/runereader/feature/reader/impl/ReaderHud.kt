@@ -42,7 +42,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -369,7 +368,7 @@ private fun ReaderBottomBar(
                 if (maxPage > 0) {
                     val layoutDirection = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
                     CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
-                        Slider(
+                        ValueSlider(
                             value = sliderValue,
                             onValueChange = { next ->
                                 if (!isScrubbing) {

@@ -12,7 +12,8 @@ kotlin {
     sourceSets {
         jvmMain.dependencies {
             implementation(project(":composeApp"))
-            implementation(compose.desktop.currentOs)
+            implementation(libs.jetbrains.compose.ui)
+            implementation(libs.jetbrains.compose.foundation)
             implementation(libs.kotlinx.coroutines.swing)
         }
         jvmTest.dependencies {

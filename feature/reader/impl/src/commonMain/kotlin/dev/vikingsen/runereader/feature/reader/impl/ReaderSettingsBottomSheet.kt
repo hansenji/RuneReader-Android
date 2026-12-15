@@ -23,13 +23,13 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +70,10 @@ internal fun ReaderSettingsBottomSheet(
     onTapZoneLayoutChange: (TapZoneLayout) -> Unit = {},
     onInvertTapZonesChange: (Boolean) -> Unit = {},
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     val isVertical = settings.readerMode == ReaderMode.VERTICAL
 
     ModalBottomSheet(
@@ -317,7 +320,7 @@ internal fun ReaderSettingsBottomSheet(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    Slider(
+                    ValueSlider(
                         value = settings.customBrightness,
                         onValueChange = onCustomBrightnessChange,
                         valueRange = MIN_CUSTOM_BRIGHTNESS..MAX_CUSTOM_BRIGHTNESS,
@@ -366,7 +369,7 @@ internal fun ReaderSettingsBottomSheet(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                Slider(
+                ValueSlider(
                     value = settings.contrast,
                     onValueChange = onContrastChange,
                     valueRange = MIN_READER_CONTRAST..MAX_READER_CONTRAST,

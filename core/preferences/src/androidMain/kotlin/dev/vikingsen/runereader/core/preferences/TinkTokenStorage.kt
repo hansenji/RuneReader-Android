@@ -207,9 +207,8 @@ class TinkTokenStorage(context: Context) : TokenStorage {
             val builder = AndroidKeysetManager.Builder()
                 .withSharedPref(context, KEYSET_NAME, PREF_FILE_NAME)
                 .withKeyTemplate(KeyTemplates.get(KEY_TEMPLATE_NAME))
-            if (isRobolectricEnvironment()) {
-                builder.doNotUseKeystore()
-            } else {
+            // Robolectric has no Android Keystore: leaving the master key unset keeps the keyset unencrypted there.
+            if (!isRobolectricEnvironment()) {
                 builder.withMasterKeyUri(MASTER_KEY_URI)
             }
             return builder.build()

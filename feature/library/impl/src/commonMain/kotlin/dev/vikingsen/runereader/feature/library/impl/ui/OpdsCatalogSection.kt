@@ -2,6 +2,8 @@ package dev.vikingsen.runereader.feature.library.impl.ui
 
 import dev.vikingsen.runereader.feature.library.impl.resources.*
 import org.jetbrains.compose.resources.stringResource
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +55,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -68,7 +71,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -853,7 +855,7 @@ fun OpdsAddCatalogDialog(
     var name by remember(editing?.id) { mutableStateOf(editing?.name.orEmpty()) }
     var url by remember(editing?.id) { mutableStateOf(editing?.catalogUrl.orEmpty()) }
     var username by remember(editing?.id) { mutableStateOf(editing?.username.orEmpty()) }
-    var password by remember(editing?.id) { mutableStateOf("") }
+    val passwordState = remember(editing?.id) { TextFieldState() }
     var serverType by remember(editing?.id) { mutableStateOf(editing?.serverType ?: OpdsServerType.GENERIC) }
     var kosyncEnabled by remember(editing?.id) { mutableStateOf(editing?.kosyncEnabled ?: false) }
 
@@ -924,9 +926,8 @@ fun OpdsAddCatalogDialog(
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
+                OutlinedSecureTextField(
+                    state = passwordState,
                     label = {
                         Text(
                             stringResource(
@@ -938,8 +939,7 @@ fun OpdsAddCatalogDialog(
                             ),
                         )
                     },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    textObfuscationMode = TextObfuscationMode.Hidden,
                     enabled = !isSaving,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -982,7 +982,7 @@ fun OpdsAddCatalogDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(name, url, username, password, serverType, kosyncEnabled) },
+                onClick = { onSave(name, url, username, passwordState.text.toString(), serverType, kosyncEnabled) },
                 enabled = url.trim().isNotEmpty() && !isSaving,
             ) {
                 if (isSaving) {

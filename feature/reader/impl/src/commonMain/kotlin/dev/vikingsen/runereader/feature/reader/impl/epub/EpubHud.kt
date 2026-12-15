@@ -35,7 +35,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.vikingsen.runereader.feature.reader.impl.ReaderUiState
+import dev.vikingsen.runereader.feature.reader.impl.ValueSlider
 import dev.vikingsen.runereader.feature.reader.impl.resources.Res
 import dev.vikingsen.runereader.feature.reader.impl.resources.epub_chapter_fallback
 import dev.vikingsen.runereader.feature.reader.impl.resources.epub_chapter_progress
@@ -233,7 +233,7 @@ internal fun EpubHudOverlay(
                     }
 
                     if (maxSpine > 0) {
-                        Slider(
+                        ValueSlider(
                             value = sliderValue,
                             onValueChange = { sliderValue = it },
                             onValueChangeFinished = {

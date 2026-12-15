@@ -8,11 +8,11 @@ import androidx.datastore.core.okio.OkioSerializer
 import androidx.datastore.core.okio.OkioStorage
 import com.google.crypto.tink.Aead
 import com.google.crypto.tink.InsecureSecretKeyAccess
-import com.google.crypto.tink.KeyTemplates
 import com.google.crypto.tink.KeysetHandle
 import com.google.crypto.tink.RegistryConfiguration
 import com.google.crypto.tink.TinkJsonProtoKeysetFormat
 import com.google.crypto.tink.aead.AeadConfig
+import com.google.crypto.tink.aead.PredefinedAeadParameters
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -178,7 +178,6 @@ class JvmTinkTokenStorage(
     }
 
     companion object {
-        private const val KEY_TEMPLATE_NAME = "AES256_GCM"
         internal const val KEYSET_FILE_NAME = "runereader_tink_keyset.json"
         internal const val TOKENS_FILE_NAME = "secure_tokens.pb"
         private val ASSOCIATED_DATA = "runereader_auth_tokens".encodeToByteArray()
@@ -206,7 +205,11 @@ class JvmTinkTokenStorage(
             val handle = try {
                 if (keysetFile.exists()) {
                     val serialized = keysetFile.readText(Charsets.UTF_8)
-                    TinkJsonProtoKeysetFormat.parseKeyset(serialized, InsecureSecretKeyAccess.get())
+                    TinkJsonProtoKeysetFormat.parseKeyset(
+                        serialized,
+                        RegistryConfiguration.get(),
+                        InsecureSecretKeyAccess.get(),
+                    )
                 } else {
                     generateAndPersistKeyset(keysetFile)
                 }
@@ -223,9 +226,10 @@ class JvmTinkTokenStorage(
         }
 
         private fun generateAndPersistKeyset(keysetFile: File): KeysetHandle {
-            val handle = KeysetHandle.generateNew(KeyTemplates.get(KEY_TEMPLATE_NAME))
+            val handle = KeysetHandle.generateNew(PredefinedAeadParameters.AES256_GCM, RegistryConfiguration.get())
             val serialized = TinkJsonProtoKeysetFormat.serializeKeyset(
                 handle,
+                RegistryConfiguration.get(),
                 InsecureSecretKeyAccess.get(),
             )
             keysetFile.parentFile?.mkdirs()
