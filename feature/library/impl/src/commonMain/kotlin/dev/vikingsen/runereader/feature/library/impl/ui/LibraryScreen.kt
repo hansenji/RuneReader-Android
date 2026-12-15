@@ -88,6 +88,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -160,11 +161,13 @@ fun LibraryScreen(
     val launchCbzPicker = rememberCbzFilePicker(
         onFileSelected = { uri -> viewModel.importLocalComic(uri) },
     )
+    val latestOnOpenChapter by rememberUpdatedState(onOpenChapter)
+    val latestOnOpenLocalComic by rememberUpdatedState(onOpenLocalComic)
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is LibraryEvent.OpenChapter -> onOpenChapter(
+                is LibraryEvent.OpenChapter -> latestOnOpenChapter(
                     event.serverId,
                     event.chapterId,
                     event.seriesId,
@@ -188,7 +191,7 @@ fun LibraryScreen(
         opdsViewModel?.events?.collect { event ->
             when (event) {
                 is OpdsCatalogEvent.OpenDownloadedBook -> {
-                    onOpenLocalComic(event.localComicId)
+                    latestOnOpenLocalComic(event.localComicId)
                 }
                 is OpdsCatalogEvent.ShowMessage -> {
                     snackbarHostState.showSnackbar(event.message)

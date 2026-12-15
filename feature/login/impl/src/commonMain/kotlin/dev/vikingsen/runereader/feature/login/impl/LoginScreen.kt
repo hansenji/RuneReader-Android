@@ -64,6 +64,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -86,12 +87,14 @@ fun LoginRouteScreen(
     onNavigateBack: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val latestOnLoginSuccess by rememberUpdatedState(onLoginSuccess)
+    val latestOnLocalOnly by rememberUpdatedState(onLocalOnly)
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is LoginEvent.LoginSuccess -> onLoginSuccess(event.shouldPop)
-                LoginEvent.LocalOnlySelected -> onLocalOnly()
+                is LoginEvent.LoginSuccess -> latestOnLoginSuccess(event.shouldPop)
+                LoginEvent.LocalOnlySelected -> latestOnLocalOnly()
             }
         }
     }

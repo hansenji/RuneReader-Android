@@ -137,6 +137,7 @@ internal fun PagedComicReader(
     val latestOnOpenPreviousChapter by rememberUpdatedState(onOpenPreviousChapter)
     val latestOnOpenNextChapter by rememberUpdatedState(onOpenNextChapter)
     val latestOnSpreadSelected by rememberUpdatedState(onSpreadSelected)
+    val edgeHandoffThresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
 
     LaunchedEffect(targetPagerIndex, totalPagerItems, state.spreads.size, state.settings.readerMode) {
         val layoutChanged = lastSpreadCount != state.spreads.size || lastReaderMode != state.settings.readerMode
@@ -217,6 +218,7 @@ internal fun PagedComicReader(
                     invertTapZones = state.settings.invertTapZones,
                     resolvedPages = state.resolvedPages,
                     isSettledPage = isSettledActive,
+                    edgeHandoffThresholdPx = edgeHandoffThresholdPx,
                     onRequestPage = onRequestPage,
                     onZoomStateChanged = { isZoomed ->
                         if (pagerState.currentPage == pagerIndex) {
@@ -249,6 +251,7 @@ private fun ZoomablePagedSpread(
     invertTapZones: Boolean,
     resolvedPages: Map<Int, PageSource>,
     isSettledPage: Boolean,
+    edgeHandoffThresholdPx: Float,
     onRequestPage: (Int) -> Unit,
     onZoomStateChanged: (Boolean) -> Unit,
     onPreviousPage: () -> Unit,
@@ -264,7 +267,6 @@ private fun ZoomablePagedSpread(
         derivedStateOf { scaleAnim.value > ZOOM_ACTIVE_EPSILON }
     }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    val edgeHandoffThresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
 
     LaunchedEffect(isSettledPage) {
         if (!isSettledPage && (scaleAnim.value > MIN_ZOOM || offsetAnim.value != Offset.Zero)) {
@@ -588,6 +590,8 @@ internal fun VerticalWebtoonReader(
     val latestOnOpenPreviousChapter by rememberUpdatedState(onOpenPreviousChapter)
     val latestOnOpenNextChapter by rememberUpdatedState(onOpenNextChapter)
     val latestOnRequestPage by rememberUpdatedState(onRequestPage)
+    val latestCurrentPage by rememberUpdatedState(state.currentPage)
+    val latestOnVisiblePageChanged by rememberUpdatedState(onVisiblePageChanged)
 
     val overscrollConnection = remember(lazyListState, triggerThresholdPx, maxPullPx) {
         object : NestedScrollConnection {
@@ -696,9 +700,9 @@ internal fun VerticalWebtoonReader(
                         latestOnRequestPage(pageIndex)
                     }
                 }
-                if (visiblePage != null && visiblePage != state.currentPage) {
+                if (visiblePage != null && visiblePage != latestCurrentPage) {
                     lastProgrammaticTarget = visiblePage
-                    onVisiblePageChanged(visiblePage)
+                    latestOnVisiblePageChanged(visiblePage)
                 }
             }
     }

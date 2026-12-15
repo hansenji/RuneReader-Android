@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -105,11 +106,14 @@ private fun FootnoteBlockItem(
 ) {
     when (block) {
         is EpubBlock.Paragraph -> {
-            val (annotated, links) = EpubPaginator.buildAnnotatedText(
-                inlines = block.inlines,
-                palette = styleConfig.palette,
-                baseFontSizeSp = (styleConfig.fontSizeSp - 2).coerceAtLeast(12),
-            )
+            val baseFontSizeSp = (styleConfig.fontSizeSp - 2).coerceAtLeast(12)
+            val (annotated, links) = remember(block.inlines, styleConfig.palette, baseFontSizeSp) {
+                EpubPaginator.buildAnnotatedText(
+                    inlines = block.inlines,
+                    palette = styleConfig.palette,
+                    baseFontSizeSp = baseFontSizeSp,
+                )
+            }
             EpubInteractiveText(
                 text = annotated,
                 style = styleConfig.textStyleFor(EpubSliceStyle.PARAGRAPH),
@@ -118,11 +122,13 @@ private fun FootnoteBlockItem(
             )
         }
         is EpubBlock.Heading -> {
-            val (annotated, links) = EpubPaginator.buildAnnotatedText(
-                inlines = block.inlines,
-                palette = styleConfig.palette,
-                baseFontSizeSp = styleConfig.fontSizeSp,
-            )
+            val (annotated, links) = remember(block.inlines, styleConfig.palette, styleConfig.fontSizeSp) {
+                EpubPaginator.buildAnnotatedText(
+                    inlines = block.inlines,
+                    palette = styleConfig.palette,
+                    baseFontSizeSp = styleConfig.fontSizeSp,
+                )
+            }
             EpubInteractiveText(
                 text = annotated,
                 style = styleConfig.textStyleFor(EpubSliceStyle.HEADING_4),
@@ -143,11 +149,14 @@ private fun FootnoteBlockItem(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 block.items.forEachIndexed { idx, itemInlines ->
                     val prefix = if (block.ordered) "${idx + 1}. " else "• "
-                    val (annotated, links) = EpubPaginator.buildAnnotatedText(
-                        inlines = listOf(dev.vikingsen.runereader.core.epub.EpubInline.Text(prefix)) + itemInlines,
-                        palette = styleConfig.palette,
-                        baseFontSizeSp = (styleConfig.fontSizeSp - 2).coerceAtLeast(12),
-                    )
+                    val baseFontSizeSp = (styleConfig.fontSizeSp - 2).coerceAtLeast(12)
+                    val (annotated, links) = remember(itemInlines, prefix, styleConfig.palette, baseFontSizeSp) {
+                        EpubPaginator.buildAnnotatedText(
+                            inlines = listOf(dev.vikingsen.runereader.core.epub.EpubInline.Text(prefix)) + itemInlines,
+                            palette = styleConfig.palette,
+                            baseFontSizeSp = baseFontSizeSp,
+                        )
+                    }
                     EpubInteractiveText(
                         text = annotated,
                         style = styleConfig.textStyleFor(EpubSliceStyle.LIST_ITEM),
