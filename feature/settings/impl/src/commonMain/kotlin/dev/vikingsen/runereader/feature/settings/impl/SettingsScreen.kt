@@ -77,6 +77,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,11 +119,12 @@ fun SettingsRouteScreen(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val latestOnOpenLogin by rememberUpdatedState(onOpenLogin)
 
     LaunchedEffect(viewModel) {
         viewModel.navigationEvents.collect { event ->
             when (event) {
-                is SettingsNavigationEvent.OpenLogin -> onOpenLogin(
+                is SettingsNavigationEvent.OpenLogin -> latestOnOpenLogin(
                     event.isReauth,
                     event.reauthServerId,
                     event.isAddingServer,

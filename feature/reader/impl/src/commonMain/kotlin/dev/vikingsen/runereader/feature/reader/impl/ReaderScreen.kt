@@ -41,6 +41,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,12 +94,14 @@ internal fun ReaderRouteScreen(
     onOpenChapter: (ReaderRoute.KavitaChapter) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val latestOnNavigateBack by rememberUpdatedState(onNavigateBack)
+    val latestOnOpenChapter by rememberUpdatedState(onOpenChapter)
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
             when (effect) {
-                ReaderEffect.NavigateBack -> onNavigateBack()
-                is ReaderEffect.OpenChapter -> onOpenChapter(
+                ReaderEffect.NavigateBack -> latestOnNavigateBack()
+                is ReaderEffect.OpenChapter -> latestOnOpenChapter(
                     ReaderRoute.KavitaChapter(
                         chapterId = effect.chapterId,
                         seriesId = effect.seriesId,

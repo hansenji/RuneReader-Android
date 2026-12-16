@@ -27,7 +27,9 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -61,6 +63,7 @@ import dev.vikingsen.runereader.feature.settings.impl.navigation.settingsEntries
 import dev.vikingsen.runereader.theme.DarkBg
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
 import kotlinx.serialization.modules.subclass
@@ -136,30 +139,32 @@ fun RuneReaderAppShell(
 
     val backStack = rememberNavBackStack(RuneReaderSavedStateConfiguration, initialRoute)
     val snackbarHostState = remember { SnackbarHostState() }
+    val latestAuthState by rememberUpdatedState(authState)
 
-    LaunchedEffect(sessionExpiredEvents) {
-        sessionExpiredEvents.collect { expiredServerId ->
-            val currentAuth = authState
-            val shouldInterrupt = currentAuth !is AuthState.Authenticated ||
-                currentAuth.profiles.size <= 1 ||
-                currentAuth.activeServerId == expiredServerId
-            if (shouldInterrupt && backStack.lastOrNull() !is LoginRoute) {
-                backStack.add(LoginRoute(isReauth = true, reauthServerId = expiredServerId))
+    LaunchedEffect(sessionExpiredEvents, navEvents) {
+        launch {
+            sessionExpiredEvents.collect { expiredServerId ->
+                val currentAuth = latestAuthState
+                val shouldInterrupt = currentAuth !is AuthState.Authenticated ||
+                    currentAuth.profiles.size <= 1 ||
+                    currentAuth.activeServerId == expiredServerId
+                if (shouldInterrupt && backStack.lastOrNull() !is LoginRoute) {
+                    backStack.add(LoginRoute(isReauth = true, reauthServerId = expiredServerId))
+                }
             }
         }
-    }
-
-    LaunchedEffect(navEvents) {
-        navEvents.collect { event ->
-            when (event) {
-                is AppNavEvent.OpenLocalComic -> {
-                    if (backStack.lastOrNull() is ReaderRoute) {
-                        backStack.removeLastOrNull()
+        launch {
+            navEvents.collect { event ->
+                when (event) {
+                    is AppNavEvent.OpenLocalComic -> {
+                        if (backStack.lastOrNull() is ReaderRoute) {
+                            backStack.removeLastOrNull()
+                        }
+                        backStack.add(event.route)
                     }
-                    backStack.add(event.route)
-                }
-                is AppNavEvent.ShowError -> {
-                    snackbarHostState.showSnackbar(getString(event.messageRes))
+                    is AppNavEvent.ShowError -> {
+                        snackbarHostState.showSnackbar(getString(event.messageRes))
+                    }
                 }
             }
         }
@@ -186,9 +191,6 @@ fun RuneReaderNavHost(
         NavigationSuiteType.None
     }
 
-    val destinationLabels = TopLevelDestination.entries.associateWith { destination ->
-        stringResource(destination.labelRes)
-    }
     val navItemColors = NavigationSuiteDefaults.itemColors(
         navigationBarItemColors = NavigationBarItemDefaults.colors(
             selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -222,7 +224,6 @@ fun RuneReaderNavHost(
                     TopLevelDestination.LIBRARY -> rootRoute is LibraryRoute
                     TopLevelDestination.SETTINGS -> rootRoute == SettingsRoute
                 }
-                val label = destinationLabels.getValue(destination)
                 item(
                     selected = selected,
                     onClick = {
@@ -238,10 +239,10 @@ fun RuneReaderNavHost(
                     icon = {
                         Icon(
                             imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                            contentDescription = label,
+                            contentDescription = stringResource(destination.labelRes),
                         )
                     },
-                    label = { Text(text = label) },
+                    label = { Text(text = stringResource(destination.labelRes)) },
                     colors = navItemColors,
                 )
             }
