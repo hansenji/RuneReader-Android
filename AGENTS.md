@@ -67,6 +67,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - Do not make code changes directly in the primary working tree when starting a new feature, bug fix, or roadmap task.
 - Create a new worktree and branch from `main` (e.g., `git worktree add ../RuneReader-Android-<task> -b feat/<task> main`) and perform all edits, builds, and tests there.
 - Copy `local.properties` into the worktree if needed so Gradle can resolve the Android SDK and local test config.
+- Start Claude Code from the worktree's root when using the `compose-hot-reload` MCP server. `.mcp.json` runs the `./gradlew` of the folder Claude was started in, so the server only sees a Desktop app launched from that same checkout.
 - Keep commits scoped to the worktree's branch, and remove the worktree (`git worktree remove <path>`) once merged or no longer needed.
 
 ## 6. Prefer the Android CLI (`android`)
