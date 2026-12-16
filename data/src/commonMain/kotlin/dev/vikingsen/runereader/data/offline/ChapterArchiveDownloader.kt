@@ -8,6 +8,7 @@ import dev.vikingsen.runereader.core.network.KavitaHttpException
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.network.UnauthenticatedException
 import kotlinx.coroutines.CancellationException
+import okio.IOException
 import kotlin.time.Clock
 
 class EpubDownloadForbiddenException(
@@ -25,6 +26,10 @@ internal enum class ChapterArchiveDownloadOutcome {
     FALLBACK_TO_PAGES,
     STOPPED,
 }
+
+/** Errors worth retrying later: network problems, server errors and rate limiting. */
+internal fun Throwable.isTransientDownloadError(): Boolean =
+    this is IOException || (this is KavitaHttpException && (statusCode in 500..599 || statusCode == 429))
 
 internal class ChapterArchiveDownloader(
     private val offlineCacheDao: OfflineCacheDao,
@@ -169,6 +174,7 @@ internal class ChapterArchiveDownloader(
         seriesId: Int,
         volumeId: Int,
         isPinned: Boolean,
+        rethrowTransientErrors: Boolean = false,
         canContinue: () -> Boolean = { true },
         onProgress: (suspend (downloadedBytes: Long, totalBytes: Long?) -> Unit)? = null,
     ): ChapterArchiveDownloadOutcome {
@@ -272,8 +278,10 @@ internal class ChapterArchiveDownloader(
         } catch (_: InsufficientDiskSpaceException) {
             storageHelper.evictUnpinnedToLimit()
             ChapterArchiveDownloadOutcome.STOPPED
-        } catch (_: Throwable) {
-            if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
+        } catch (e: Throwable) {
+            if (rethrowTransientErrors && e.isTransientDownloadError()) {
+                throw e
+            } else if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
                 ChapterArchiveDownloadOutcome.STOPPED
             } else {
                 ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES
@@ -287,6 +295,7 @@ internal class ChapterArchiveDownloader(
         seriesId: Int,
         volumeId: Int,
         isPinned: Boolean,
+        rethrowTransientErrors: Boolean = false,
         canContinue: () -> Boolean = { true },
         onProgress: (suspend (downloadedBytes: Long, totalBytes: Long?) -> Unit)? = null,
     ): ChapterArchiveDownloadOutcome {
@@ -398,6 +407,8 @@ internal class ChapterArchiveDownloader(
         } catch (e: KavitaHttpException) {
             if (e.statusCode == 403) {
                 throw EpubDownloadForbiddenException(cause = e)
+            } else if (rethrowTransientErrors && e.isTransientDownloadError()) {
+                throw e
             } else if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
                 ChapterArchiveDownloadOutcome.STOPPED
             } else {
@@ -410,8 +421,10 @@ internal class ChapterArchiveDownloader(
         } catch (_: InsufficientDiskSpaceException) {
             storageHelper.evictUnpinnedToLimit()
             ChapterArchiveDownloadOutcome.STOPPED
-        } catch (_: Throwable) {
-            if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
+        } catch (e: Throwable) {
+            if (rethrowTransientErrors && e.isTransientDownloadError()) {
+                throw e
+            } else if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
                 ChapterArchiveDownloadOutcome.STOPPED
             } else {
                 ChapterArchiveDownloadOutcome.FALLBACK_TO_PAGES

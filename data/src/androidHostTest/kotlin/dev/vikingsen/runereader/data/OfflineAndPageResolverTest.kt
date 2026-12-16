@@ -352,7 +352,7 @@ class OfflineAndPageResolverTest {
         val job = launch {
             offlineRepo.pinChapter("default", 88, 8, 80)
         }
-        delay(50)
+        offlineRepo.observeDownloadStates("default").first { it[88] == DownloadStatus.DOWNLOADING }
         offlineRepo.cancelDownload("default", 88)
         job.join()
 

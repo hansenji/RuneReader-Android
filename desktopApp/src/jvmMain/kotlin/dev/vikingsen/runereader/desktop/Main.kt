@@ -46,7 +46,10 @@ fun main(args: Array<String>) {
         )
     }
 
-    koinApp.get<AppSyncCoordinator>().start()
+    koinApp.get<AppSyncCoordinator>().apply {
+        start()
+        onAppForegrounded() // Desktop has no foreground observer, so resume unfinished downloads and sync at launch.
+    }
 
     val initialFileArg = args.firstOrNull { it.isNotBlank() }?.let { raw ->
         val file = File(raw)

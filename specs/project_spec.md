@@ -81,7 +81,7 @@ Rune Reader mirrors Skald's Clean Architecture and multi-module Gradle structure
 - **Networking**: Ktor Client (OkHttp engine) with `kotlinx.serialization`.
 - **Dependency Injection**: Koin using the Koin Compiler Plugin DSL (**no annotations**).
 - **Local Caching & Persistence**: Room KMP + Paging 3 for large libraries + Tink-encrypted DataStore for credentials.
-- **Background Work**: WorkManager on Android for pinned/OPDS downloads (`PinnedDownloadWorker`, foreground `DATA_SYNC` service) and progress sync (`ProgressSyncWorker`). Desktop currently binds no-op `PinnedDownloadScheduler` / `ProgressSyncScheduler` implementations; progress flushing on Desktop relies on `AppSyncCoordinator`.
+- **Background Work**: WorkManager on Android for pinned/OPDS downloads (`PinnedDownloadWorker`, foreground `DATA_SYNC` service) and progress sync (`ProgressSyncWorker`). Desktop currently binds no-op `PinnedDownloadScheduler` / `ProgressSyncScheduler` implementations; pinned downloads run in-process in `PinnedDownloadManager`, and progress flushing on Desktop relies on `AppSyncCoordinator`.
 - **Image Loading**: **Coil 3** (`io.coil-kt.coil3:coil-compose` + `coil-network-ktor3`) with custom fetchers for Kavita and OPDS authenticated images, local CBZ archive pages, PDF pages, and EPUB resources.
 - **Localization**: All user-facing strings not originating from the server must live in string resources. Shared and feature modules use Compose Multiplatform resources (`src/commonMain/composeResources/values/strings.xml`, accessed via `Res.string.*`); Android-only code in `:app` / `androidMain` uses Android `res/values/strings.xml`. Hardcoded UI string literals are prohibited.
 
