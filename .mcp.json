@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "compose-hot-reload": {
+      "command": "./gradlew",
+      "args": [
+        "--no-daemon",
+        "--quiet",
+        "--console=plain",
+        "-Pcompose.reload.jbr.autoProvisioningEnabled=true",
+        ":desktopApp:hotMcpServerJvm"
+      ]
+    }
+  }
+}
