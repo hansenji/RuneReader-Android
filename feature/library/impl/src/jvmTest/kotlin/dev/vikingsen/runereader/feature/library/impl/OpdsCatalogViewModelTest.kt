@@ -18,6 +18,10 @@ import dev.vikingsen.runereader.domain.repository.OpdsRepository
 import dev.vikingsen.runereader.domain.repository.SourceRepository
 import dev.vikingsen.runereader.feature.library.impl.ui.OpdsCatalogEvent
 import dev.vikingsen.runereader.feature.library.impl.ui.OpdsCatalogViewModel
+import dev.vikingsen.runereader.feature.library.impl.ui.OpdsDownloadError
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -27,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -306,5 +311,60 @@ class OpdsCatalogViewModelTest {
 
         assertEquals(listOf(OpdsCatalogEvent.OpenDownloadedBook(88L, "Dune")), receivedEvents)
         assertEquals(null, vm.uiState.value.downloadingAcquisitionHref)
+    }
+
+    @Test
+    fun `failed download shows its error in the open entry sheet, or as a message once the sheet is closed`() = runTest(testDispatcher) {
+        val acquisition = OpdsAcquisition(
+            href = "https://standardebooks.org/ebooks/dune.epub",
+            mimeType = "application/epub+zip",
+            format = ContentFormat.EPUB,
+        )
+        val book = OpdsEntry(id = "book-1", title = "Dune", acquisitions = listOf(acquisition))
+        val downloadsFlow = MutableStateFlow<List<SourceDownloadItem>>(emptyList())
+        val sourceRepo = mockk<SourceRepository> {
+            every { observeDownloads() } returns downloadsFlow
+            coEvery { enqueueOpdsDownload(any(), any(), any()) } coAnswers {
+                downloadsFlow.value = listOf(
+                    SourceDownloadItem(
+                        id = "task1",
+                        kind = SourceDownloadKind.OPDS_ACQUISITION,
+                        sourceId = ContentSourceIds.opds("cat-1"),
+                        sourceName = "Standard Ebooks",
+                        title = "Dune",
+                        status = DownloadStatus.DOWNLOADING,
+                        acquisitionHref = acquisition.href,
+                    ),
+                )
+                Result.success("task1")
+            }
+        }
+        fun failDownload() {
+            downloadsFlow.value = downloadsFlow.value.map { it.copy(status = DownloadStatus.FAILED, errorMessage = "No connection") }
+        }
+        val vm = OpdsCatalogViewModel(FakeOpdsRepository(), sourceRepo)
+        val receivedEvents = mutableListOf<OpdsCatalogEvent>()
+        backgroundScope.launch { vm.events.collect { receivedEvents.add(it) } }
+        advanceUntilIdle()
+
+        vm.selectEntry(book)
+        vm.downloadAndOpen(book, acquisition)
+        advanceUntilIdle()
+        failDownload()
+        advanceUntilIdle()
+        runCurrent() // advanceUntilIdle() does not wait for the background event collector
+        assertEquals(OpdsDownloadError(acquisition.href, "No connection"), vm.uiState.value.downloadError)
+        assertEquals(emptyList<OpdsCatalogEvent>(), receivedEvents)
+
+        vm.downloadAndOpen(book, acquisition)
+        advanceUntilIdle()
+        assertEquals("A retry clears the error", null, vm.uiState.value.downloadError)
+
+        vm.selectEntry(null)
+        failDownload()
+        advanceUntilIdle()
+        runCurrent() // advanceUntilIdle() does not wait for the background event collector
+        assertEquals(null, vm.uiState.value.downloadError)
+        assertEquals(listOf(OpdsCatalogEvent.ShowMessage("No connection")), receivedEvents)
     }
 }

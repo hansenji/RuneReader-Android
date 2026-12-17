@@ -27,6 +27,7 @@ data class SettingsUiState(
     val installedDictionaries: List<InstalledDictionary> = emptyList(),
     val dictionaryCatalog: List<DictionaryCatalogEntry> = emptyList(),
     val dictionaryDownloadProgress: Map<String, DictionaryDownloadProgress> = emptyMap(),
+    val dictionaryDownloadErrors: Map<String, String> = emptyMap(),
     val showDictionaryCatalogDialog: Boolean = false,
     val removeTargetDictionary: InstalledDictionary? = null,
     val isSyncing: Boolean = false,

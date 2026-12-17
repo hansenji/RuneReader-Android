@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okio.Buffer
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -74,9 +75,10 @@ class DroppedConnectionTest {
         clientFactory.createOpdsClient().use { client ->
             val remote = OpdsRemoteDataSource(client, prefs, tokenStorage)
 
-            assertFailsWithIOException(
-                remote.downloadAcquisition("$baseUrl/book.cbz", Buffer()) { _, _ -> Thread.sleep(50L) },
-            )
+            val result = remote.downloadAcquisition("$baseUrl/book.cbz", Buffer()) { _, _ -> Thread.sleep(50L) }
+
+            assertFailsWithIOException(result)
+            assertEquals(READABLE_MESSAGE, result.exceptionOrNull()?.message)
         }
     }
 
@@ -85,12 +87,17 @@ class DroppedConnectionTest {
         clientFactory.createOpdsClient().use { client ->
             val remote = DictionaryRemoteDataSource(client, json)
 
-            assertFailsWithIOException(
-                remote.downloadArchive("$baseUrl/dictionary.zip", Buffer()) { _, _ -> Thread.sleep(50L) },
-            )
+            val result = remote.downloadArchive("$baseUrl/dictionary.zip", Buffer()) { _, _ -> Thread.sleep(50L) }
+
+            assertFailsWithIOException(result)
+            assertEquals(READABLE_MESSAGE, result.exceptionOrNull()?.message)
         }
     }
 
     private fun assertFailsWithIOException(result: Result<*>) =
         assertTrue("Expected an IOException, got $result", result.exceptionOrNull() is IOException)
+
+    private companion object {
+        const val READABLE_MESSAGE = "Download failed. Check your connection and try again."
+    }
 }

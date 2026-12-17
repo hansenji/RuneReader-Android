@@ -24,6 +24,7 @@ data class OpdsCatalogUiState(
     val selectedEntry: OpdsEntry? = null,
     val downloadingAcquisitionHref: String? = null,
     val downloadProgress: Float? = null,
+    val downloadError: OpdsDownloadError? = null,
     val showAddCatalogDialog: Boolean = false,
     val editingCatalog: OpdsCatalogProfile? = null,
     val isSavingCatalog: Boolean = false,
@@ -41,6 +42,13 @@ data class OpdsCatalogUiState(
     val rootSearchLink
         get() = currentFeed?.searchLink ?: feedStack.firstOrNull()?.feed?.searchLink
 }
+
+/** A failed download, shown in the entry sheet under the format it belongs to. */
+@Immutable
+data class OpdsDownloadError(
+    val acquisitionHref: String,
+    val message: String,
+)
 
 sealed interface OpdsCatalogEvent {
     data class OpenDownloadedBook(val localComicId: Long, val title: String) : OpdsCatalogEvent

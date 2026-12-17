@@ -134,7 +134,7 @@ class OpdsRemoteDataSource(
                 contentType = contentType,
             )
         }
-    }
+    }.withReadableConnectionError()
 
     internal suspend fun resolveCredentials(catalogId: String?): OpdsCredentials? {
         if (catalogId.isNullOrBlank()) return null

@@ -60,6 +60,7 @@ class SettingsViewModel(
         val isSavingOpdsCatalog: Boolean = false,
         val opdsCatalogDialogError: String? = null,
         val removeTargetOpdsCatalog: OpdsCatalogProfile? = null,
+        val dictionaryDownloadErrors: Map<String, String> = emptyMap(),
         val showDictionaryCatalogDialog: Boolean = false,
         val removeTargetDictionary: InstalledDictionary? = null,
         val statusMessage: SettingsStatusMessage? = null,
@@ -100,6 +101,7 @@ class SettingsViewModel(
             storageStats = storageStats,
             pinnedChapters = pinnedChapters,
             dictionaryCatalog = dictionaryRepository?.getCatalogEntries().orEmpty(),
+            dictionaryDownloadErrors = local.dictionaryDownloadErrors,
             showDictionaryCatalogDialog = local.showDictionaryCatalogDialog,
             removeTargetDictionary = local.removeTargetDictionary,
             isSyncing = local.isSyncing,
@@ -384,11 +386,12 @@ class SettingsViewModel(
     }
 
     fun onSetShowDictionaryCatalogDialog(visible: Boolean) {
-        localUiState.update { it.copy(showDictionaryCatalogDialog = visible) }
+        localUiState.update { it.copy(showDictionaryCatalogDialog = visible, dictionaryDownloadErrors = emptyMap()) }
     }
 
     fun onDownloadDictionary(entry: DictionaryCatalogEntry) {
         val repo = dictionaryRepository ?: return
+        localUiState.update { it.copy(dictionaryDownloadErrors = it.dictionaryDownloadErrors - entry.id) }
         viewModelScope.launch {
             val result = repo.downloadDictionary(entry)
             result.fold(
@@ -398,12 +401,14 @@ class SettingsViewModel(
                     }
                 },
                 onFailure = { err ->
+                    val reason = err.message ?: "Download failed"
                     localUiState.update {
-                        it.copy(
-                            statusMessage = SettingsStatusMessage.DictionaryInstallFailed(
-                                err.message ?: "Download failed",
-                            ),
-                        )
+                        // The open catalog dialog covers the snackbar, so show the error in the dialog itself.
+                        if (it.showDictionaryCatalogDialog) {
+                            it.copy(dictionaryDownloadErrors = it.dictionaryDownloadErrors + (entry.id to reason))
+                        } else {
+                            it.copy(statusMessage = SettingsStatusMessage.DictionaryInstallFailed(reason))
+                        }
                     }
                 },
             )
