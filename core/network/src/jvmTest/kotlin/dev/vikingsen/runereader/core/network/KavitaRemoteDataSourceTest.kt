@@ -17,6 +17,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -28,6 +30,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.concurrent.thread
 
 class KavitaRemoteDataSourceTest {
 
@@ -592,5 +598,39 @@ class KavitaRemoteDataSourceTest {
         assertEquals(pdfPayload.size.toLong(), total)
         assertEquals(pdfPayload.size.toLong(), reportedLength)
         assertEquals(pdfPayload.decodeToString(), collected.toByteArray().decodeToString())
+    }
+
+    /** Uses the real engine, because the mock engine cannot drop a connection. */
+    @Test
+    fun `downloads fail when the connection drops while chunks are still being processed`() = runBlocking {
+        ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { server ->
+            thread(isDaemon = true) {
+                repeat(2) {
+                    server.accept().use { socket ->
+                        socket.getInputStream().read(ByteArray(8_192))
+                        socket.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 500000\r\n\r\n".encodeToByteArray())
+                        socket.getOutputStream().write(ByteArray(200_000))
+                    }
+                }
+            }
+            val prefs = FakePreferencesManager(AppPreferences(serverUrl = "http://127.0.0.1:${server.localPort}"))
+            val tokenStorage = FakeTokenStorage(SecureTokens(accessToken = validJwt, refreshToken = "r", apiKey = "k"))
+            val client = HttpClientFactory(
+                json = json,
+                tokenStorage = tokenStorage,
+                preferencesManager = prefs,
+                authEventBus = AuthEventBus(),
+                nowEpochSeconds = { 1_500L },
+            ).create()
+            val remote = KavitaRemoteDataSource(client, json, prefs, tokenStorage)
+            val slowConsumer: suspend (ByteArray, Int) -> Unit = { _, _ -> delay(50L) }
+
+            val archive = runCatching { remote.downloadChapterArchive(DEFAULT_LEGACY_SERVER_ID, 404, slowConsumer) }
+            val pdf = runCatching { remote.downloadChapterPdf(DEFAULT_LEGACY_SERVER_ID, 404, onChunk = slowConsumer) }
+
+            client.close()
+            assertTrue("Archive: $archive", archive.exceptionOrNull() is IOException)
+            assertTrue("PDF: $pdf", pdf.exceptionOrNull() is IOException)
+        }
     }
 }

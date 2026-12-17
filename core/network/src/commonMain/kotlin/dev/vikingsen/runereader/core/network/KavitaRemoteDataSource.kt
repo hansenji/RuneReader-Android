@@ -484,6 +484,8 @@ class KavitaRemoteDataSource(
                     totalBytes += read
                 }
             }
+            // A dropped connection can also look like the end of the stream, leaving a truncated file.
+            channel.closedCause?.let { throw it }
         }
         return totalBytes
     }
@@ -522,6 +524,8 @@ class KavitaRemoteDataSource(
                     totalBytes += read
                 }
             }
+            // A dropped connection can also look like the end of the stream, leaving a truncated file.
+            channel.closedCause?.let { throw it }
         }
         return totalBytes
     }

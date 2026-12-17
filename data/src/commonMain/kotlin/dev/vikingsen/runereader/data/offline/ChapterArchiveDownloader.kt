@@ -174,7 +174,6 @@ internal class ChapterArchiveDownloader(
         seriesId: Int,
         volumeId: Int,
         isPinned: Boolean,
-        rethrowTransientErrors: Boolean = false,
         canContinue: () -> Boolean = { true },
         onProgress: (suspend (downloadedBytes: Long, totalBytes: Long?) -> Unit)? = null,
     ): ChapterArchiveDownloadOutcome {
@@ -279,7 +278,7 @@ internal class ChapterArchiveDownloader(
             storageHelper.evictUnpinnedToLimit()
             ChapterArchiveDownloadOutcome.STOPPED
         } catch (e: Throwable) {
-            if (rethrowTransientErrors && e.isTransientDownloadError()) {
+            if (isPinned && e.isTransientDownloadError()) {
                 throw e
             } else if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
                 ChapterArchiveDownloadOutcome.STOPPED
@@ -295,7 +294,6 @@ internal class ChapterArchiveDownloader(
         seriesId: Int,
         volumeId: Int,
         isPinned: Boolean,
-        rethrowTransientErrors: Boolean = false,
         canContinue: () -> Boolean = { true },
         onProgress: (suspend (downloadedBytes: Long, totalBytes: Long?) -> Unit)? = null,
     ): ChapterArchiveDownloadOutcome {
@@ -407,7 +405,7 @@ internal class ChapterArchiveDownloader(
         } catch (e: KavitaHttpException) {
             if (e.statusCode == 403) {
                 throw EpubDownloadForbiddenException(cause = e)
-            } else if (rethrowTransientErrors && e.isTransientDownloadError()) {
+            } else if (isPinned && e.isTransientDownloadError()) {
                 throw e
             } else if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
                 ChapterArchiveDownloadOutcome.STOPPED
@@ -422,7 +420,7 @@ internal class ChapterArchiveDownloader(
             storageHelper.evictUnpinnedToLimit()
             ChapterArchiveDownloadOutcome.STOPPED
         } catch (e: Throwable) {
-            if (rethrowTransientErrors && e.isTransientDownloadError()) {
+            if (isPinned && e.isTransientDownloadError()) {
                 throw e
             } else if (!isPinned && !storageHelper.hasSufficientFreeSpace()) {
                 ChapterArchiveDownloadOutcome.STOPPED

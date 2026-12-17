@@ -52,7 +52,7 @@ Each is loaded by a Coil 3 fetcher (`KavitaImageFetcher`, `LocalCbzPageFetcher`,
    - Users can explicitly download/pin individual **Chapters**, entire **Volumes**, or full **Series** for permanent offline reading (immune to automatic LRU cache eviction until removed by the user).
    - Pinning reuses any pages already fetched by the prefetch cache to avoid redundant network transfers.
    - Downloads are stored in app-private storage per server (`offline_pages/<serverId>/<chapterId>`); PDF and EPUB chapters are stored as a single document file (e.g., `chapter.pdf`) in the chapter directory. Both CBZ and CBR chapters from Kavita work offline without native RAR5 extraction on-device.
-   - On Android, a persistent Room-backed queue is executed by `PinnedDownloadWorker` (WorkManager, `DATA_SYNC` foreground service) with a cancel action, process-death resumption, progress notifications, and the optional `downloadsWifiOnly` constraint.
+   - On Android, a persistent Room-backed queue is executed by `PinnedDownloadWorker` (WorkManager, `DATA_SYNC` foreground service) with a cancel action, process-death resumption, progress notifications, and the optional `downloadsWifiOnly` constraint. Transient errors (network, 5xx, 429) keep the chapter queued, and WorkManager retries it with exponential backoff.
    - On Desktop, the same Room-backed queue is executed in-process by `PinnedDownloadManager`. Unfinished downloads resume at launch, and transient errors (network, 5xx, 429) are retried with a 30 s to 5 min exponential backoff.
    - When opening a chapter, the repository resolves pages in priority order: **Pinned Download → Persistent Prefetch Cache → Live Kavita Stream**.
 4. **OPDS Acquisitions (`OpdsDownloadManager`)**:
