@@ -26,6 +26,7 @@ dependencyResolutionManagement {
 rootProject.name = "RuneReader"
 
 include(":app")
+include(":baselineprofile")
 include(":composeApp")
 include(":desktopApp")
 include(":core:model")
