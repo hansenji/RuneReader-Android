@@ -126,6 +126,8 @@ class OpdsRemoteDataSource(
                 bytesWritten += read
                 onProgress(bytesWritten, totalBytes)
             }
+            // A dropped connection can also look like the end of the stream, leaving a truncated file.
+            channel.closedCause?.let { throw it }
             sink.flush()
             OpdsDownloadResult(
                 bytesWritten = bytesWritten,
