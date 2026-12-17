@@ -18,8 +18,10 @@ import dev.vikingsen.runereader.core.archive.CbzArchiveExtractor
 import dev.vikingsen.runereader.core.database.RuneReaderDatabase
 import dev.vikingsen.runereader.core.database.entity.ChapterDownloadEntity
 import dev.vikingsen.runereader.core.database.entity.OfflineChapterArchiveEntity
+import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.network.AuthEventBus
+import dev.vikingsen.runereader.core.network.KavitaHttpException
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.network.UnauthenticatedException
 import dev.vikingsen.runereader.core.network.dto.ChapterDto
@@ -366,6 +368,49 @@ class PinnedDownloadWorkerTest {
             DownloadStatus.FAILED.name,
             db.offlineCacheDao().getChapterDownload("default", 501)?.statusValue,
         )
+    }
+
+    @Test
+    fun `worker retries PDF and EPUB chapters after transient errors but not permanent ones`() = runTest {
+        val pdf = "%PDF-1.7".encodeToByteArray()
+        val epub = createTestCbz(pageCount = 1) // Any zip passes: no EPUB parser is configured here.
+        var error: Exception? = null
+        for ((chapterId, format) in listOf(511 to ContentFormat.PDF, 512 to ContentFormat.EPUB)) {
+            coEvery { remoteDataSource.getChapterInfo("default", chapterId, includeDimensions = false) } returns
+                ChapterInfoDto(seriesId = 5, volumeId = 50, seriesFormat = if (format == ContentFormat.PDF) 4 else 3, pages = 3)
+            coEvery { remoteDataSource.downloadChapterPdf("default", chapterId, any(), any()) } coAnswers {
+                error?.let { throw it }
+                arg<suspend (ByteArray, Int) -> Unit>(3)(pdf, pdf.size)
+                pdf.size.toLong()
+            }
+            coEvery { remoteDataSource.downloadChapterArchive("default", chapterId, any(), any()) } coAnswers {
+                error?.let { throw it }
+                arg<suspend (ByteArray, Int) -> Unit>(3)(epub, epub.size)
+                epub.size.toLong()
+            }
+            suspend fun status() = db.offlineCacheDao().getChapterDownload("default", chapterId)?.statusValue
+
+            error = KavitaHttpException(404, "Not found")
+            downloadManager.pinChapter("default", chapterId, 5, 50)
+            assertEquals("$format", ListenableWorker.Result.success(), buildWorker(mutableListOf()).doWork())
+            assertEquals("$format", DownloadStatus.FAILED.name, status())
+
+            downloadManager.pinChapter("default", chapterId, 5, 50)
+            val transientErrors = listOf(
+                KavitaHttpException(503, "Unavailable"),
+                KavitaHttpException(429, "Too many requests"),
+                IOException("Network down"),
+            )
+            for (transientError in transientErrors) {
+                error = transientError
+                assertEquals("$format $error", ListenableWorker.Result.retry(), buildWorker(mutableListOf()).doWork())
+                assertEquals("$format $error", DownloadStatus.QUEUED.name, status())
+            }
+
+            error = null
+            assertEquals("$format", ListenableWorker.Result.success(), buildWorker(mutableListOf()).doWork())
+            assertEquals("$format", DownloadStatus.DOWNLOADED.name, status())
+        }
     }
 
     @Test

@@ -694,7 +694,6 @@ internal class PinnedDownloadManager(
                 seriesId = downloadEntity.seriesId,
                 volumeId = downloadEntity.volumeId,
                 isPinned = true,
-                rethrowTransientErrors = executeInlineWhenNoScheduler,
                 onProgress = onArchiveProgress,
             )
             ContentFormat.EPUB -> archiveDownloader.downloadChapterEpub(
@@ -703,7 +702,6 @@ internal class PinnedDownloadManager(
                 seriesId = downloadEntity.seriesId,
                 volumeId = downloadEntity.volumeId,
                 isPinned = true,
-                rethrowTransientErrors = executeInlineWhenNoScheduler,
                 onProgress = onArchiveProgress,
             )
             else -> archiveDownloader.downloadChapterCbz(
