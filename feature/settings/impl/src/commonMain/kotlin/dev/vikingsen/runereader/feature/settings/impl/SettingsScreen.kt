@@ -325,6 +325,7 @@ fun SettingsScreen(
             catalog = uiState.dictionaryCatalog,
             installedIds = uiState.installedDictionaries.mapTo(HashSet()) { it.id },
             downloadProgress = uiState.dictionaryDownloadProgress,
+            downloadErrors = uiState.dictionaryDownloadErrors,
             onDownload = onDownloadDictionary,
             onCancelDownload = onCancelDictionaryDownload,
             onDismiss = onDismissDictionaryCatalog,

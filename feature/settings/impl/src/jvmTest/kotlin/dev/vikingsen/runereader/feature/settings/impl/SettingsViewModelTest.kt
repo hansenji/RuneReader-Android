@@ -2,6 +2,7 @@ package dev.vikingsen.runereader.feature.settings.impl
 
 import dev.vikingsen.runereader.core.model.AppPreferences
 import dev.vikingsen.runereader.core.model.AuthState
+import dev.vikingsen.runereader.core.model.DictionaryCatalogEntry
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.FitMode
@@ -17,9 +18,13 @@ import dev.vikingsen.runereader.core.model.ReadingProgress
 import dev.vikingsen.runereader.core.model.SeriesReaderOverride
 import dev.vikingsen.runereader.core.model.ServerProfile
 import dev.vikingsen.runereader.domain.repository.AuthRepository
+import dev.vikingsen.runereader.domain.repository.DictionaryRepository
 import dev.vikingsen.runereader.domain.repository.OfflineRepository
 import dev.vikingsen.runereader.domain.repository.ReaderRepository
 import dev.vikingsen.runereader.domain.repository.SettingsRepository
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -217,6 +223,37 @@ class SettingsViewModelTest {
         assertEquals(SettingsStatusMessage.DownloadCancelled, viewModel.uiState.value.statusMessage)
 
         collectorJob.cancel()
+    }
+
+    @Test
+    fun `failed dictionary download shows its error in the open dialog, or as a status message once it is closed`() = runTest {
+        val entry = DictionaryCatalogEntry(id = "it", name = "Italian", languageCode = "it", downloadUrl = "https://example.invalid/it.zip")
+        val dictionaryRepository = mockk<DictionaryRepository> {
+            every { observeInstalledDictionaries() } returns flowOf(emptyList())
+            every { observeDownloadProgress() } returns MutableStateFlow(emptyMap())
+            every { getCatalogEntries() } returns listOf(entry)
+            coEvery { downloadDictionary(entry) } returns Result.failure(IllegalStateException("No connection"))
+        }
+        val viewModel = SettingsViewModel(
+            authRepository = authRepository,
+            settingsRepository = settingsRepository,
+            offlineRepository = offlineRepository,
+            readerRepository = readerRepository,
+            dictionaryRepository = dictionaryRepository,
+        )
+        backgroundScope.launch { viewModel.uiState.collect {} }
+
+        viewModel.onSetShowDictionaryCatalogDialog(true)
+        viewModel.onDownloadDictionary(entry)
+        advanceUntilIdle()
+        assertEquals(mapOf("it" to "No connection"), viewModel.uiState.value.dictionaryDownloadErrors)
+        assertEquals(null, viewModel.uiState.value.statusMessage)
+
+        viewModel.onDownloadDictionary(entry)
+        viewModel.onSetShowDictionaryCatalogDialog(false)
+        advanceUntilIdle()
+        assertEquals(emptyMap<String, String>(), viewModel.uiState.value.dictionaryDownloadErrors)
+        assertEquals(SettingsStatusMessage.DictionaryInstallFailed("No connection"), viewModel.uiState.value.statusMessage)
     }
 
     @Test

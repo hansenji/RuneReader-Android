@@ -65,7 +65,7 @@ class DictionaryRemoteDataSource(
             sink.flush()
             totalWritten
         }
-    }
+    }.withReadableConnectionError()
 
     /**
      * Queries the Wikimedia REST API for Wiktionary definitions:

@@ -97,10 +97,9 @@ class OpdsCatalogViewModel(
                             }
                             DownloadStatus.FAILED -> {
                                 autoOpenTaskId = null
-                                _events.tryEmit(
-                                    OpdsCatalogEvent.ShowMessage(
-                                        tracked.errorMessage ?: "Failed to download ${tracked.title}",
-                                    ),
+                                reportDownloadFailure(
+                                    acquisitionHref = tracked.acquisitionHref,
+                                    message = tracked.errorMessage ?: "Failed to download ${tracked.title}",
                                 )
                             }
                             else -> Unit
@@ -254,11 +253,12 @@ class OpdsCatalogViewModel(
     }
 
     fun selectEntry(entry: OpdsEntry?) {
-        _uiState.update { it.copy(selectedEntry = entry) }
+        _uiState.update { it.copy(selectedEntry = entry, downloadError = null) }
     }
 
     fun downloadAndOpen(entry: OpdsEntry, acquisition: OpdsAcquisition) {
         val catalogId = _uiState.value.activeCatalog?.id ?: return
+        _uiState.update { it.copy(downloadError = null) }
         val unifiedRepo = sourceRepository
         if (unifiedRepo != null) {
             viewModelScope.launch {
@@ -271,9 +271,7 @@ class OpdsCatalogViewModel(
                         autoOpenTaskId = taskId
                     },
                     onFailure = { error ->
-                        _events.tryEmit(
-                            OpdsCatalogEvent.ShowMessage(error.message ?: "Failed to download ${entry.title}"),
-                        )
+                        reportDownloadFailure(acquisition.href, error.message ?: "Failed to download ${entry.title}")
                     },
                 )
             }
@@ -314,11 +312,19 @@ class OpdsCatalogViewModel(
                             downloadProgress = null,
                         )
                     }
-                    _events.tryEmit(
-                        OpdsCatalogEvent.ShowMessage(error.message ?: "Failed to download ${entry.title}"),
-                    )
+                    reportDownloadFailure(acquisition.href, error.message ?: "Failed to download ${entry.title}")
                 },
             )
+        }
+    }
+
+    /** The open entry sheet covers the snackbar, so failures for its entry are shown in the sheet itself. */
+    private fun reportDownloadFailure(acquisitionHref: String?, message: String) {
+        val openAcquisitions = _uiState.value.selectedEntry?.acquisitions.orEmpty()
+        if (acquisitionHref != null && openAcquisitions.any { it.href == acquisitionHref }) {
+            _uiState.update { it.copy(downloadError = OpdsDownloadError(acquisitionHref, message)) }
+        } else {
+            _events.tryEmit(OpdsCatalogEvent.ShowMessage(message))
         }
     }
 
