@@ -9,6 +9,7 @@ import dev.vikingsen.runereader.core.archive.PdfPageSize
 import dev.vikingsen.runereader.core.archive.coreArchiveModule
 import dev.vikingsen.runereader.core.database.RuneReaderDatabase
 import dev.vikingsen.runereader.core.database.di.coreDatabaseModule
+import dev.vikingsen.runereader.core.database.entity.ChapterDownloadEntity
 import dev.vikingsen.runereader.core.database.entity.ReadingProgressEntity
 import dev.vikingsen.runereader.core.epub.EpubBook
 import dev.vikingsen.runereader.core.epub.EpubChapterContent
@@ -24,6 +25,7 @@ import dev.vikingsen.runereader.core.network.HttpClientFactory
 import dev.vikingsen.runereader.core.network.KavitaRemoteDataSource
 import dev.vikingsen.runereader.core.network.createKavitaJson
 import dev.vikingsen.runereader.core.network.di.coreNetworkModule
+import dev.vikingsen.runereader.core.network.dto.ChapterDto
 import dev.vikingsen.runereader.core.network.dto.ProgressDto
 import dev.vikingsen.runereader.core.preferences.DataStorePreferencesManager
 import dev.vikingsen.runereader.core.preferences.JvmTinkTokenStorage
@@ -32,12 +34,15 @@ import dev.vikingsen.runereader.core.preferences.SecureTokens
 import dev.vikingsen.runereader.core.preferences.TokenStorage
 import dev.vikingsen.runereader.core.preferences.di.corePreferencesModule
 import dev.vikingsen.runereader.data.di.dataModule
+import dev.vikingsen.runereader.data.mapper.toEntity
 import dev.vikingsen.runereader.data.offline.AppStorageProvider
 import dev.vikingsen.runereader.data.offline.ChapterArchiveDownloader
 import dev.vikingsen.runereader.data.offline.EpubDownloadForbiddenException
 import dev.vikingsen.runereader.data.offline.JvmAppStorageProvider
+import dev.vikingsen.runereader.data.offline.NoOpPinnedDownloadScheduler
 import dev.vikingsen.runereader.data.offline.OfflineStorageHelper
 import dev.vikingsen.runereader.data.offline.PinnedDownloadManager
+import dev.vikingsen.runereader.data.offline.PinnedDownloadScheduler
 import dev.vikingsen.runereader.data.sync.ProgressSyncEngine
 import dev.vikingsen.runereader.domain.di.domainModule
 import dev.vikingsen.runereader.domain.repository.LocalComicRepository
@@ -49,8 +54,15 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okio.BufferedSource
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
@@ -59,6 +71,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -70,6 +83,7 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import java.io.File
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 
 class EpubReaderAndDownloadTest {
 
@@ -88,6 +102,10 @@ class EpubReaderAndDownloadTest {
     private var downloadStatusCode: HttpStatusCode = HttpStatusCode.OK
     private var downloadResponseBytes: ByteArray = fakeEpubZipBytes
     private var readerImageCalls = 0
+    private var seriesFormat = 3
+    private var forbiddenChapterId: Int? = null
+    private var downloadGate: CompletableDeferred<Unit>? = null
+    private val downloadCalls = ConcurrentHashMap<Int, Int>()
     private val capturedProgressDtos = mutableListOf<ProgressDto>()
 
     private val fakeEpubParser = object : EpubDocumentParser {
@@ -165,7 +183,7 @@ class EpubReaderAndDownloadTest {
                               "volumeNumber": "1",
                               "volumeId": 34,
                               "seriesName": "Dune",
-                              "seriesFormat": 3,
+                              "seriesFormat": $seriesFormat,
                               "seriesId": 12,
                               "libraryId": 1,
                               "libraryType": 2,
@@ -209,8 +227,13 @@ class EpubReaderAndDownloadTest {
                         status = HttpStatusCode.NotFound,
                     )
                 }
-                path.endsWith("/api/Download/chapter") -> {
-                    if (downloadStatusCode == HttpStatusCode.OK) {
+                path.endsWith("/api/Download/chapter") || path.endsWith("/api/Reader/pdf") -> {
+                    val chapterId = request.url.parameters["chapterId"]!!.toInt()
+                    downloadCalls.merge(chapterId, 1, Int::plus)
+                    downloadGate?.await()
+                    if (chapterId == forbiddenChapterId) {
+                        respond(content = "Forbidden", status = HttpStatusCode.Forbidden)
+                    } else if (downloadStatusCode == HttpStatusCode.OK) {
                         respond(
                             content = downloadResponseBytes,
                             status = HttpStatusCode.OK,
@@ -380,7 +403,164 @@ class EpubReaderAndDownloadTest {
     }
 
     @Test
-    fun `PinnedDownloadManager pins EPUB chapter without falling back to reader image API`() = runTest {
+    fun `desktop resumes a chapter download interrupted by app exit`() = runTest {
+        // Desktop wiring: dataModule includes the JVM platform module, which binds the no-op scheduler.
+        assertSame(NoOpPinnedDownloadScheduler, koin.get<PinnedDownloadScheduler>())
+        insertInterruptedDownload(503)
+        val manager: PinnedDownloadManager = koin.get()
+
+        manager.resumePendingDownloadsIfAny()
+
+        awaitDownloadStatus(503, DownloadStatus.DOWNLOADED)
+        assertNotNull(db.offlineCacheDao().getChapterArchive("default", 503))
+    }
+
+    @Test
+    fun `desktop keeps a chapter queued after a transient server error and finishes it on resume`() = runTest {
+        val manager: PinnedDownloadManager = koin.get()
+        downloadStatusCode = HttpStatusCode.ServiceUnavailable
+        val pin = backgroundScope.async(Dispatchers.IO) {
+            manager.pinChapter(serverId = "default", chapterId = 503, seriesId = 12, volumeId = 34)
+        }
+        awaitDownload { downloadCalls[503] == 1 && it[503] == DownloadStatus.QUEUED.name }
+
+        downloadStatusCode = HttpStatusCode.OK // server recovers
+        manager.resumePendingDownloadsIfAny()
+
+        awaitDownloadStatus(503, DownloadStatus.DOWNLOADED)
+        assertTrue(pin.await().isSuccess)
+    }
+
+    @Test
+    fun `desktop retries a transient server error without another trigger`() = runTest {
+        val manager = buildPinnedDownloadManager(initialRetryDelayMs = 20L)
+        val pdfBytes = "%PDF-1.7".encodeToByteArray()
+        for ((chapterId, format, bytes) in listOf(Triple(503, 3, fakeEpubZipBytes), Triple(504, 4, pdfBytes))) {
+            seriesFormat = format
+            downloadResponseBytes = bytes
+            downloadStatusCode = HttpStatusCode.ServiceUnavailable
+            val pin = backgroundScope.async(Dispatchers.IO) {
+                manager.pinChapter(serverId = "default", chapterId = chapterId, seriesId = 12, volumeId = 34)
+            }
+            awaitDownload { (downloadCalls[chapterId] ?: 0) >= 2 }
+
+            downloadStatusCode = HttpStatusCode.OK
+
+            awaitDownloadStatus(chapterId, DownloadStatus.DOWNLOADED)
+            assertTrue(pin.await().isSuccess)
+        }
+    }
+
+    @Test
+    fun `desktop reports a permanent error and still downloads the rest of the volume`() = runTest {
+        cacheVolumeChapters(601, 602)
+        forbiddenChapterId = 601
+        val manager: PinnedDownloadManager = koin.get()
+
+        val result = manager.pinVolume(serverId = "default", volumeId = 34, seriesId = 12)
+
+        assertTrue(result.isFailure)
+        awaitDownload {
+            it == mapOf(601 to DownloadStatus.FAILED.name, 602 to DownloadStatus.DOWNLOADED.name)
+        }
+    }
+
+    @Test
+    fun `desktop pin fails instead of waiting forever when signed out`() = runTest {
+        cacheVolumeChapters(601, 602)
+        tokenStorage.clearAll()
+        val manager: PinnedDownloadManager = koin.get()
+
+        val result = withContext(Dispatchers.IO) {
+            withTimeout(10_000L) { manager.pinVolume(serverId = "default", volumeId = 34, seriesId = 12) }
+        }
+
+        assertTrue(result.isFailure)
+        awaitDownload {
+            it == mapOf(601 to DownloadStatus.FAILED.name, 602 to DownloadStatus.QUEUED.name)
+        }
+    }
+
+    @Test
+    fun `desktop volume and series pins save every chapter and outlive their caller`() = runTest {
+        cacheVolumeChapters(601, 602, 603)
+        val manager: PinnedDownloadManager = koin.get()
+        val pins = listOf<suspend () -> Unit>(
+            { manager.pinVolume(serverId = "default", volumeId = 34, seriesId = 12) },
+            { manager.pinSeries(serverId = "default", seriesId = 12) },
+        )
+        for (pin in pins) {
+            val gate = CompletableDeferred<Unit>().also { downloadGate = it }
+            val caller = backgroundScope.launch(Dispatchers.IO) { pin() }
+            awaitDownload { it.size == 3 && it[601] == DownloadStatus.DOWNLOADING.name }
+
+            caller.cancelAndJoin() // what closing the window or leaving the screen does
+            gate.complete(Unit)
+
+            awaitDownload { it.size == 3 && it.values.all { status -> status == DownloadStatus.DOWNLOADED.name } }
+            manager.removeSeriesDownload("default", 12)
+        }
+    }
+
+    @Test
+    fun `desktop resume during a running pin does not download a chapter twice`() = runTest {
+        cacheVolumeChapters(601, 602)
+        val gate = CompletableDeferred<Unit>().also { downloadGate = it }
+        val manager: PinnedDownloadManager = koin.get()
+        val pin = backgroundScope.async(Dispatchers.IO) {
+            manager.pinVolume(serverId = "default", volumeId = 34, seriesId = 12)
+        }
+        awaitDownload { downloadCalls[601] == 1 }
+
+        manager.resumePendingDownloadsIfAny()
+        manager.reschedulePendingDownloads()
+        gate.complete(Unit)
+
+        assertTrue(pin.await().isSuccess)
+        assertEquals(mapOf(601 to 1, 602 to 1), downloadCalls.toMap())
+    }
+
+    @Test
+    fun `desktop cancelling one resumed chapter continues with the next`() = runTest {
+        insertInterruptedDownload(601)
+        insertInterruptedDownload(602)
+        val gate = CompletableDeferred<Unit>().also { downloadGate = it }
+        val manager: PinnedDownloadManager = koin.get()
+        manager.resumePendingDownloadsIfAny()
+        awaitDownload { downloadCalls[601] == 1 }
+
+        manager.cancelDownload("default", 601)
+        gate.complete(Unit)
+
+        awaitDownload { it == mapOf(602 to DownloadStatus.DOWNLOADED.name) }
+        assertEquals(1, downloadCalls[601])
+    }
+
+    @Test
+    fun `desktop removing a resumed volume or series stops all of its chapters`() = runTest {
+        // Many known chapters keep the removal busy between cancelling the first job and deleting the rows.
+        cacheVolumeChapters(*(601..700).toList().toIntArray())
+        downloadGate = CompletableDeferred()
+        val manager: PinnedDownloadManager = koin.get()
+        val removals = listOf<suspend () -> Unit>(
+            { manager.removeVolumeDownload("default", 34) },
+            { manager.removeSeriesDownload("default", 12) },
+        )
+        for ((remove, pendingIds) in removals.flatMap { listOf(it to listOf(601), it to listOf(601, 602, 603)) }) {
+            downloadCalls.clear()
+            pendingIds.forEach { insertInterruptedDownload(it) }
+            manager.resumePendingDownloadsIfAny()
+            awaitDownload { downloadCalls[601] == 1 }
+
+            remove()
+
+            // Returns only once the queue is idle, so nothing can bring a row back afterwards.
+            withContext(Dispatchers.IO) { withTimeout(10_000L) { manager.processPendingDownloads() } }
+            assertEquals(emptyList<ChapterDownloadEntity>(), db.offlineCacheDao().getDownloadsBySeriesId("default", 12))
+        }
+    }
+
+    private fun buildPinnedDownloadManager(initialRetryDelayMs: Long = 30_000L): PinnedDownloadManager {
         val storageProvider: AppStorageProvider = koin.get()
         val remoteDataSource: KavitaRemoteDataSource = koin.get()
         val storageHelper = OfflineStorageHelper(
@@ -396,7 +576,7 @@ class EpubReaderAndDownloadTest {
             pdfPageRenderer = nonPdfRenderer,
             epubParser = fakeEpubParser,
         )
-        val pinnedManager = PinnedDownloadManager(
+        return PinnedDownloadManager(
             offlineCacheDao = db.offlineCacheDao(),
             chapterDao = db.chapterDao(),
             seriesDao = db.seriesDao(),
@@ -404,7 +584,54 @@ class EpubReaderAndDownloadTest {
             storageHelper = storageHelper,
             archiveDownloader = downloader,
             preferencesManager = prefs,
+            initialRetryDelayMs = initialRetryDelayMs,
         )
+    }
+
+    private suspend fun insertInterruptedDownload(chapterId: Int) {
+        db.offlineCacheDao().upsertChapterDownload(
+            ChapterDownloadEntity(
+                serverId = "default",
+                chapterId = chapterId,
+                seriesId = 12,
+                volumeId = 34,
+                seriesName = "",
+                chapterTitle = "Chapter $chapterId",
+                statusValue = DownloadStatus.DOWNLOADING.name,
+                totalPages = 0,
+                downloadedPages = 0,
+                updatedAtEpochMs = 0L,
+            ),
+        )
+    }
+
+    private suspend fun cacheVolumeChapters(vararg chapterIds: Int) {
+        db.chapterDao().upsertAll(
+            chapterIds.map { ChapterDto(id = it, pages = 1).toEntity("default", fallbackVolumeId = 34, fallbackSeriesId = 12) },
+        )
+    }
+
+    private suspend fun awaitDownloadStatus(chapterId: Int, status: DownloadStatus) =
+        awaitDownload { it[chapterId] == status.name }
+
+    /** Polls in real time, because downloads run on Dispatchers.IO rather than the test scheduler. */
+    private suspend fun awaitDownload(condition: (statusByChapter: Map<Int, String>) -> Boolean) =
+        withContext(Dispatchers.IO) {
+            withTimeout(10_000L) {
+                while (
+                    !condition(
+                        db.offlineCacheDao().getDownloadsBySeriesId("default", 12)
+                            .associate { it.chapterId to it.statusValue },
+                    )
+                ) {
+                    delay(10L)
+                }
+            }
+        }
+
+    @Test
+    fun `PinnedDownloadManager pins EPUB chapter without falling back to reader image API`() = runTest {
+        val pinnedManager = buildPinnedDownloadManager()
 
         val pinResult = pinnedManager.pinChapter(serverId = "default", chapterId = 503, seriesId = 12, volumeId = 34)
         assertTrue(pinResult.isSuccess)

@@ -12,18 +12,26 @@ import dev.vikingsen.runereader.core.network.UnauthenticatedException
 import dev.vikingsen.runereader.core.preferences.PreferencesManager
 import dev.vikingsen.runereader.data.mapper.toEntity
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okio.IOException
 import kotlin.math.roundToInt
 import kotlin.time.Clock
@@ -54,44 +62,49 @@ internal class PinnedDownloadManager(
     private val executeInlineWhenNoScheduler: Boolean = downloadScheduler === NoOpPinnedDownloadScheduler,
     private val opdsDownloadManager: OpdsDownloadManager? = null,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val initialRetryDelayMs: Long = INITIAL_RETRY_DELAY_MS,
 ) {
+    /** Null on Desktop, where [OpdsDownloadManager] runs its own queue. */
+    private val scheduledOpdsDownloads = opdsDownloadManager.takeUnless { executeInlineWhenNoScheduler }
     private val jobsMutex = Mutex()
     private val activeJobs = mutableMapOf<Pair<String, Int>, Job>()
     private val userCancelledChapters = mutableSetOf<Pair<String, Int>>()
     private val queueMutex = Mutex()
+
+    /** Wakes the inline queue runner. Conflated, so triggers that arrive while it is busy collapse into one. */
+    private val inlineQueueSignal = Channel<Unit>(Channel.CONFLATED)
+    private val inlineQueueAuthFailures = MutableStateFlow(0)
+
+    init {
+        if (executeInlineWhenNoScheduler) {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runInlineQueue() }
+        }
+    }
 
     suspend fun pinChapter(
         serverId: String,
         chapterId: Int,
         seriesId: Int,
         volumeId: Int,
-    ): Result<Unit> {
-        if (executeInlineWhenNoScheduler) {
-            return executeChapterDownloadInline(
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val queued = enqueueChapter(
                 serverId = serverId,
                 chapterId = chapterId,
                 seriesId = seriesId,
                 volumeId = volumeId,
             )
-        }
-
-        return withContext(Dispatchers.IO) {
-            try {
-                val queued = enqueueChapter(
-                    serverId = serverId,
-                    chapterId = chapterId,
-                    seriesId = seriesId,
-                    volumeId = volumeId,
-                )
-                if (queued) {
-                    downloadScheduler.scheduleDownloads(wifiOnly = isDownloadsWifiOnly())
+            if (queued) {
+                startDownloads(serverId, setOf(chapterId))
+                if (executeInlineWhenNoScheduler && offlineCacheDao.getChapterDownload(serverId, chapterId) == null) {
+                    throw CancellationException("Download cancelled")
                 }
-                Result.success(Unit)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                Result.failure(t)
             }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
@@ -102,33 +115,21 @@ internal class PinnedDownloadManager(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val chapters = resolveChaptersForVolume(serverId = serverId, volumeId = volumeId, seriesId = seriesId)
-            if (executeInlineWhenNoScheduler) {
-                for (chapter in chapters) {
-                    currentCoroutineContext().ensureActive()
-                    executeChapterDownloadInline(
-                        serverId = serverId,
-                        chapterId = chapter.id,
-                        seriesId = seriesId,
-                        volumeId = volumeId,
-                    ).getOrThrow()
-                }
-            } else {
-                var enqueuedAny = false
-                for (chapter in chapters) {
-                    currentCoroutineContext().ensureActive()
-                    val queued = enqueueChapter(
-                        serverId = serverId,
-                        chapterId = chapter.id,
-                        seriesId = seriesId,
-                        volumeId = volumeId,
-                        fallbackTitle = chapter.title,
-                        fallbackPages = chapter.pages,
-                    )
-                    if (queued) enqueuedAny = true
-                }
-                if (enqueuedAny) {
-                    downloadScheduler.scheduleDownloads(wifiOnly = isDownloadsWifiOnly())
-                }
+            var enqueuedAny = false
+            for (chapter in chapters) {
+                currentCoroutineContext().ensureActive()
+                val queued = enqueueChapter(
+                    serverId = serverId,
+                    chapterId = chapter.id,
+                    seriesId = seriesId,
+                    volumeId = volumeId,
+                    fallbackTitle = chapter.title,
+                    fallbackPages = chapter.pages,
+                )
+                if (queued) enqueuedAny = true
+            }
+            if (enqueuedAny) {
+                startDownloads(serverId, chapters.mapTo(mutableSetOf()) { it.id })
             }
         }
     }
@@ -136,33 +137,21 @@ internal class PinnedDownloadManager(
     suspend fun pinSeries(serverId: String, seriesId: Int): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val chapters = resolveChaptersForSeries(serverId = serverId, seriesId = seriesId)
-            if (executeInlineWhenNoScheduler) {
-                for (chapter in chapters) {
-                    currentCoroutineContext().ensureActive()
-                    executeChapterDownloadInline(
-                        serverId = serverId,
-                        chapterId = chapter.id,
-                        seriesId = seriesId,
-                        volumeId = chapter.volumeId,
-                    ).getOrThrow()
-                }
-            } else {
-                var enqueuedAny = false
-                for (chapter in chapters) {
-                    currentCoroutineContext().ensureActive()
-                    val queued = enqueueChapter(
-                        serverId = serverId,
-                        chapterId = chapter.id,
-                        seriesId = seriesId,
-                        volumeId = chapter.volumeId,
-                        fallbackTitle = chapter.title,
-                        fallbackPages = chapter.pages,
-                    )
-                    if (queued) enqueuedAny = true
-                }
-                if (enqueuedAny) {
-                    downloadScheduler.scheduleDownloads(wifiOnly = isDownloadsWifiOnly())
-                }
+            var enqueuedAny = false
+            for (chapter in chapters) {
+                currentCoroutineContext().ensureActive()
+                val queued = enqueueChapter(
+                    serverId = serverId,
+                    chapterId = chapter.id,
+                    seriesId = seriesId,
+                    volumeId = chapter.volumeId,
+                    fallbackTitle = chapter.title,
+                    fallbackPages = chapter.pages,
+                )
+                if (queued) enqueuedAny = true
+            }
+            if (enqueuedAny) {
+                startDownloads(serverId, chapters.mapTo(mutableSetOf()) { it.id })
             }
         }
     }
@@ -171,14 +160,75 @@ internal class PinnedDownloadManager(
         offlineCacheDao.getPendingChapterDownloads().isNotEmpty() ||
             (opdsDownloadManager?.hasPendingDownloads() == true)
 
+    /**
+     * Starts the queue. Without a scheduler (Desktop) this also waits until [chapterIds] have left the queue, so the
+     * caller can report a failure. Cancelling that wait does not cancel the downloads.
+     */
+    private suspend fun startDownloads(serverId: String, chapterIds: Set<Int>) {
+        if (!executeInlineWhenNoScheduler) {
+            downloadScheduler.scheduleDownloads(wifiOnly = isDownloadsWifiOnly())
+            return
+        }
+        val authFailuresBefore = inlineQueueAuthFailures.value
+        inlineQueueSignal.trySend(Unit)
+        val (downloads, authFailures) = combine(
+            offlineCacheDao.observeChapterDownloadsByServerId(serverId),
+            inlineQueueAuthFailures,
+        ) { rows, failures ->
+            rows.filter { it.chapterId in chapterIds } to failures
+        }.first { (rows, failures) ->
+            failures != authFailuresBefore || rows.none {
+                it.statusValue == DownloadStatus.QUEUED.name || it.statusValue == DownloadStatus.DOWNLOADING.name
+            }
+        }
+        check(authFailures == authFailuresBefore) { "Not signed in" }
+        val failed = downloads.filter { it.statusValue == DownloadStatus.FAILED.name }.map { it.chapterId }
+        check(failed.isEmpty()) { "Failed to download chapters $failed" }
+    }
+
+    /** Desktop stand-in for WorkManager: the only place the queue runs, with the same retry rules as the worker. */
+    private suspend fun runInlineQueue() {
+        while (true) {
+            inlineQueueSignal.receive()
+            var retryDelayMs = initialRetryDelayMs
+            while (processInlineQueue() == DownloadQueueOutcome.RETRY) {
+                val triggered = withTimeoutOrNull(retryDelayMs) { inlineQueueSignal.receive() } != null
+                retryDelayMs = if (triggered) {
+                    initialRetryDelayMs
+                } else {
+                    (retryDelayMs * 2).coerceAtMost(MAX_RETRY_DELAY_MS)
+                }
+            }
+        }
+    }
+
+    private suspend fun processInlineQueue(): DownloadQueueOutcome {
+        val outcome = try {
+            processPendingDownloads()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // For example a database error. The runner must survive it, or downloads stop until the next launch.
+            DownloadQueueOutcome.RETRY
+        }
+        if (outcome == DownloadQueueOutcome.AUTH_FAILED) {
+            inlineQueueAuthFailures.value++
+        }
+        return outcome
+    }
+
     suspend fun resumePendingDownloadsIfAny() {
-        if (hasPendingDownloads()) {
+        if (executeInlineWhenNoScheduler) {
+            inlineQueueSignal.trySend(Unit)
+        } else if (hasPendingDownloads()) {
             downloadScheduler.scheduleDownloads(wifiOnly = isDownloadsWifiOnly())
         }
     }
 
     suspend fun reschedulePendingDownloads() {
-        if (hasPendingDownloads()) {
+        if (executeInlineWhenNoScheduler) {
+            inlineQueueSignal.trySend(Unit)
+        } else if (hasPendingDownloads()) {
             downloadScheduler.scheduleDownloads(
                 wifiOnly = isDownloadsWifiOnly(),
                 replaceExisting = true,
@@ -195,7 +245,7 @@ internal class PinnedDownloadManager(
         queueMutex.withLock {
             val initialPending = offlineCacheDao.getPendingChapterDownloads()
             if (initialPending.isEmpty()) {
-                return@withLock opdsDownloadManager?.processPendingDownloads(onProgressUpdate)
+                return@withLock scheduledOpdsDownloads?.processPendingDownloads(onProgressUpdate)
                     ?: DownloadQueueOutcome.COMPLETED
             }
 
@@ -206,7 +256,7 @@ internal class PinnedDownloadManager(
                 currentCoroutineContext().ensureActive()
                 val pending = offlineCacheDao.getPendingChapterDownloads()
                 if (pending.isEmpty()) {
-                    return@withLock opdsDownloadManager?.processPendingDownloads(onProgressUpdate)
+                    return@withLock scheduledOpdsDownloads?.processPendingDownloads(onProgressUpdate)
                         ?: DownloadQueueOutcome.COMPLETED
                 }
                 pending.forEach { seenChapterKeys.add(it.serverId to it.chapterId) }
@@ -245,7 +295,15 @@ internal class PinnedDownloadManager(
                         }
                         throw e
                     }
-                    jobsMutex.withLock { userCancelledChapters.remove(nextKey) }
+                    val wasUserCancelled = jobsMutex.withLock { userCancelledChapters.remove(nextKey) }
+                    if (wasUserCancelled) {
+                        // The remove*Download methods cancel the job before deleting the row, and a late progress
+                        // update can restore a deleted row. Either would make this loop download the chapter again.
+                        val latest = offlineCacheDao.getChapterDownload(next.serverId, next.chapterId)
+                        if (latest != null && latest.statusValue != DownloadStatus.DOWNLOADED.name) {
+                            offlineCacheDao.deleteChapterDownload(next.serverId, next.chapterId)
+                        }
+                    }
                     ChapterOutcome.SKIPPED_CANCELLED
                 }
 
@@ -449,68 +507,6 @@ internal class PinnedDownloadManager(
         val format: ContentFormat,
     )
 
-    private suspend fun executeChapterDownloadInline(
-        serverId: String,
-        chapterId: Int,
-        seriesId: Int,
-        volumeId: Int,
-    ): Result<Unit> {
-        val key = serverId to chapterId
-        val currentJob = currentCoroutineContext().job
-        val previousJob = jobsMutex.withLock {
-            userCancelledChapters.remove(key)
-            activeJobs.put(key, currentJob)
-        }
-        previousJob?.cancel()
-
-        return withContext(Dispatchers.IO) {
-            try {
-                val resolved = resolveChapterMetadata(
-                    serverId = serverId,
-                    chapterId = chapterId,
-                    seriesId = seriesId,
-                    volumeId = volumeId,
-                    existingEntity = offlineCacheDao.getChapterDownload(serverId, chapterId),
-                )
-                val outcome = downloadSingleChapterBody(
-                    initialEntity = resolved.entity,
-                    format = resolved.format,
-                    completedChapters = 0,
-                    totalChapters = 1,
-                    onProgressUpdate = {},
-                )
-                when (outcome) {
-                    ChapterOutcome.DOWNLOADED -> Result.success(Unit)
-                    ChapterOutcome.SKIPPED_CANCELLED -> throw CancellationException("Download cancelled")
-                    ChapterOutcome.PERMANENT_FAILURE,
-                    ChapterOutcome.TRANSIENT_FAILURE,
-                    ChapterOutcome.UNAUTHENTICATED,
-                    -> Result.failure(IllegalStateException("Failed to download chapter $chapterId"))
-                }
-            } catch (e: CancellationException) {
-                withContext(NonCancellable) {
-                    val current = offlineCacheDao.getChapterDownload(serverId, chapterId)
-                    if (current != null && current.statusValue != DownloadStatus.DOWNLOADED.name) {
-                        offlineCacheDao.deleteChapterDownload(serverId, chapterId)
-                    }
-                }
-                throw e
-            } catch (t: Throwable) {
-                markChapterFailed(serverId, chapterId)
-                Result.failure(t)
-            } finally {
-                withContext(NonCancellable) {
-                    jobsMutex.withLock {
-                        if (activeJobs[key] === currentJob) {
-                            activeJobs.remove(key)
-                        }
-                        userCancelledChapters.remove(key)
-                    }
-                }
-            }
-        }
-    }
-
     private suspend fun executeQueuedChapter(
         entity: ChapterDownloadEntity,
         completedChapters: Int,
@@ -553,7 +549,7 @@ internal class PinnedDownloadManager(
             requeueChapter(serverId, chapterId)
             ChapterOutcome.TRANSIENT_FAILURE
         } catch (e: KavitaHttpException) {
-            if (e.statusCode in 500..599 || e.statusCode == 429) {
+            if (e.isTransientDownloadError()) {
                 requeueChapter(serverId, chapterId)
                 ChapterOutcome.TRANSIENT_FAILURE
             } else {
@@ -698,6 +694,7 @@ internal class PinnedDownloadManager(
                 seriesId = downloadEntity.seriesId,
                 volumeId = downloadEntity.volumeId,
                 isPinned = true,
+                rethrowTransientErrors = executeInlineWhenNoScheduler,
                 onProgress = onArchiveProgress,
             )
             ContentFormat.EPUB -> archiveDownloader.downloadChapterEpub(
@@ -706,6 +703,7 @@ internal class PinnedDownloadManager(
                 seriesId = downloadEntity.seriesId,
                 volumeId = downloadEntity.volumeId,
                 isPinned = true,
+                rethrowTransientErrors = executeInlineWhenNoScheduler,
                 onProgress = onArchiveProgress,
             )
             else -> archiveDownloader.downloadChapterCbz(
@@ -858,5 +856,7 @@ internal class PinnedDownloadManager(
     companion object {
         private const val PROGRESS_THROTTLE_MS = 250L
         private const val PROGRESS_PERCENT_STEP = 5
+        private const val INITIAL_RETRY_DELAY_MS = 30_000L
+        private const val MAX_RETRY_DELAY_MS = 300_000L
     }
 }
