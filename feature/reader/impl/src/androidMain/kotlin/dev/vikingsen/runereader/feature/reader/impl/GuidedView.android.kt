@@ -16,8 +16,9 @@ internal actual fun readPanelImage(image: Image, maxWidth: Int): PanelImage? {
     } else {
         source
     }
+    // Nearest-neighbour, like the JVM path: filtering blurs thin panel borders into "gutters".
     val scaled = if (readable.width > maxWidth) {
-        readable.scale(maxWidth, (readable.height * maxWidth / readable.width).coerceAtLeast(1))
+        readable.scale(maxWidth, (readable.height * maxWidth / readable.width).coerceAtLeast(1), filter = false)
     } else {
         readable
     }

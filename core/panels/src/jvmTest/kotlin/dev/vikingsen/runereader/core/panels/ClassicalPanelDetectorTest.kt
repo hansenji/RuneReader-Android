@@ -178,6 +178,17 @@ class ClassicalPanelDetectorTest {
     }
 
     @Test
+    fun solidBarsAreNotPanels() {
+        val page = page(400, 600) {
+            fill(20, 20, 380, 280)
+            fill(20, 300, 380, 540)
+            flat(20, 555, 380, 585, BLACK) // a solid black strip under the last panel
+        }
+
+        assertEquals(2, detectPanels(page, PanelReadingDirection.LTR).size)
+    }
+
+    @Test
     fun singlePanelPageIsFullPage() {
         val page = page(400, 600) { fill(20, 20, 380, 580) }
 
@@ -235,14 +246,26 @@ class ClassicalPanelDetectorTest {
     private fun rect(l: Int, t: Int, r: Int, b: Int, w: Int = 400, h: Int = 600) =
         NormalizedRect(l / w.toFloat(), t / h.toFloat(), r / w.toFloat(), b / h.toFloat())
 
-    private class PageBuilder(val width: Int, val height: Int, background: Int, val panel: Int) {
+    private inner class PageBuilder(val width: Int, val height: Int, background: Int, val panel: Int) {
         val pixels = IntArray(width * height) { background }
-        fun set(x: Int, y: Int, color: Int = panel) {
+        // Panels get a light checker texture so they read as art, not flat fills.
+        fun set(x: Int, y: Int, color: Int = textured(x, y)) {
             pixels[y * width + x] = color
+        }
+        fun textured(x: Int, y: Int): Int = if ((x / 4 + y / 4) % 2 == 0) panel else shade(panel)
+        fun flat(l: Int, t: Int, r: Int, b: Int, color: Int) {
+            for (y in t until b) for (x in l until r) set(x, y, color)
         }
         fun fill(l: Int, t: Int, r: Int, b: Int) {
             for (y in t until b) for (x in l until r) set(x, y)
         }
+    }
+
+    private fun shade(color: Int): Int {
+        val r = ((color ushr 16) and 0xFF) - 60
+        val g = ((color ushr 8) and 0xFF) - 60
+        val b = (color and 0xFF) - 60
+        return (0xFF shl 24) or (r.coerceAtLeast(0) shl 16) or (g.coerceAtLeast(0) shl 8) or b.coerceAtLeast(0)
     }
 
     private fun page(

@@ -25,13 +25,13 @@ class ClassicalPanelDetector : PanelDetector {
 
         val cuts = mutableListOf<Box>()
         xyCut(mask, content, direction, depth = 0, out = cuts)
-        val xyPanels = filterPanels(cuts, content, MIN_PANEL_AREA_RATIO)
+        val xyPanels = filterPanels(mask, cuts, content, MIN_PANEL_AREA_RATIO)
         if (xyPanels.size >= 2) {
             return evaluate(xyPanels, content, mask, XY_CUT_CONFIDENCE)
         }
 
         // Components are the less reliable path: demand bigger, barely overlapping regions.
-        val components = filterPanels(connectedComponents(mask, content), content, MIN_COMPONENT_AREA_RATIO)
+        val components = filterPanels(mask, connectedComponents(mask, content), content, MIN_COMPONENT_AREA_RATIO)
         if (hasOverlap(components, MAX_COMPONENT_OVERLAP_RATIO)) return PanelLayout.FullPage
         return evaluate(orderByRows(components, direction), content, mask, COMPONENT_CONFIDENCE)
     }
@@ -159,11 +159,14 @@ class ClassicalPanelDetector : PanelDetector {
         }
     }
 
-    private fun filterPanels(boxes: List<Box>, content: Box, minAreaRatio: Float): List<Box> {
+    private fun filterPanels(mask: BackgroundMask, boxes: List<Box>, content: Box, minAreaRatio: Float): List<Box> {
         val minArea = content.area * minAreaRatio
         val minWidth = content.width * MIN_PANEL_SIDE_RATIO
         val minHeight = content.height * MIN_PANEL_SIDE_RATIO
-        return boxes.filter { it.area >= minArea && it.width >= minWidth && it.height >= minHeight }
+        // Flat blocks (solid bars, colour fills) have no art to read.
+        return boxes.filter {
+            it.area >= minArea && it.width >= minWidth && it.height >= minHeight && !mask.isFlat(it)
+        }
     }
 
     private fun evaluate(
@@ -248,7 +251,28 @@ internal class BackgroundMask private constructor(
     val width: Int,
     val height: Int,
     private val background: BooleanArray,
+    private val pixels: IntArray,
 ) {
+    /** True when [box] is close to a single flat colour (luminance spread below a small threshold). */
+    fun isFlat(box: Box): Boolean {
+        var sum = 0L
+        var sumSq = 0L
+        var count = 0
+        for (y in box.top until box.bottom) {
+            for (x in box.left until box.right) {
+                val p = pixels[y * width + x]
+                val luma = (((p ushr 16) and 0xFF) * 3 + ((p ushr 8) and 0xFF) * 6 + (p and 0xFF)) / 10
+                sum += luma
+                sumSq += luma * luma
+                count++
+            }
+        }
+        if (count == 0) return true
+        val mean = sum.toDouble() / count
+        val variance = sumSq.toDouble() / count - mean * mean
+        return variance < FLAT_LUMA_STDDEV * FLAT_LUMA_STDDEV
+    }
+
     fun isBackground(x: Int, y: Int): Boolean = background[y * width + x]
 
     fun isGutterRow(y: Int, left: Int, right: Int): Boolean {
@@ -288,6 +312,7 @@ internal class BackgroundMask private constructor(
         private const val COLOR_TOLERANCE = 32
         private const val MAX_GUTTER_CONTENT_RATIO = 0.02f
         private const val MIN_AGREEING_SAMPLES = 4
+        private const val FLAT_LUMA_STDDEV = 10.0
 
         fun build(image: PanelImage): BackgroundMask? {
             val scale = max(1f, image.width.toFloat() / ClassicalPanelDetector.WORKING_WIDTH)
@@ -302,7 +327,7 @@ internal class BackgroundMask private constructor(
             }
             val reference = detectBackgroundColor(sampled, w, h) ?: return null
             val background = BooleanArray(w * h) { colorsMatch(sampled[it], reference) }
-            return BackgroundMask(w, h, background)
+            return BackgroundMask(w, h, background, sampled)
         }
 
         private fun detectBackgroundColor(pixels: IntArray, w: Int, h: Int): Int? {
