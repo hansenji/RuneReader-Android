@@ -180,16 +180,6 @@ internal class ReaderViewModel(
         internalState.update { it.copy(kosyncPrompt = null) }
     }
 
-    fun cycleReadingMode() {
-        val current = internalState.value.settings.readerMode
-        val next = when (current) {
-            ReaderMode.LTR -> ReaderMode.RTL
-            ReaderMode.RTL -> ReaderMode.VERTICAL
-            ReaderMode.VERTICAL -> ReaderMode.LTR
-        }
-        setReaderMode(next)
-    }
-
     fun setReaderMode(mode: ReaderMode) {
         updateSeriesOverride { it.copy(readerMode = mode) }
     }

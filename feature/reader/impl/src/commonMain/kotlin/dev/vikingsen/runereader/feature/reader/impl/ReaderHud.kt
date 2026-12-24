@@ -3,6 +3,7 @@ package dev.vikingsen.runereader.feature.reader.impl
 import dev.vikingsen.runereader.feature.reader.impl.resources.*
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -32,13 +34,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
-import androidx.compose.material.icons.filled.CenterFocusStrong
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.ViewDay
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +50,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,15 +58,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import dev.vikingsen.runereader.core.model.GuidedViewMode
 import dev.vikingsen.runereader.core.model.ReaderMode
 import kotlin.math.roundToInt
 
@@ -76,9 +77,7 @@ internal fun ReaderHudOverlay(
     state: ReaderUiState.Reading,
     onBackClick: () -> Unit,
     onToggleHud: () -> Unit,
-    onCycleReadingMode: () -> Unit,
     onOpenSettings: () -> Unit,
-    onToggleGuidedView: () -> Unit,
     onScrubStart: () -> Unit,
     onScrubEnd: () -> Unit,
     onScrubToPage: (Int) -> Unit,
@@ -87,6 +86,14 @@ internal fun ReaderHudOverlay(
     onNextChapter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var bottomBarHeightPx by remember { mutableIntStateOf(0) }
+    val bottomInsetPx = WindowInsets.safeDrawing.getBottom(LocalDensity.current)
+    // With the HUD open, lift the page counter so it sits just above the bottom bar.
+    val pageCounterLiftPx by animateIntAsState(
+        targetValue = if (state.isHudVisible) (bottomBarHeightPx - bottomInsetPx).coerceAtLeast(0) else 0,
+        label = "pageCounterLift",
+    )
+
     Box(modifier = modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = state.isHudVisible,
@@ -97,9 +104,7 @@ internal fun ReaderHudOverlay(
             ReaderTopBar(
                 state = state,
                 onBackClick = onBackClick,
-                onCycleReadingMode = onCycleReadingMode,
                 onOpenSettings = onOpenSettings,
-                onToggleGuidedView = onToggleGuidedView,
             )
         }
 
@@ -107,7 +112,9 @@ internal fun ReaderHudOverlay(
             visible = state.isHudVisible,
             enter = fadeIn() + slideInVertically { it },
             exit = fadeOut() + slideOutVertically { it },
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .onSizeChanged { bottomBarHeightPx = it.height },
         ) {
             ReaderBottomBar(
                 state = state,
@@ -160,11 +167,12 @@ internal fun ReaderHudOverlay(
         }
 
         AnimatedVisibility(
-            visible = !state.isHudVisible && state.settings.showPageCounterWhenHudHidden,
+            visible = state.settings.showPageCounterWhenHudHidden,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
+                .offset { IntOffset(0, -pageCounterLiftPx) }
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(
                         WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
@@ -202,9 +210,7 @@ internal fun ReaderHudOverlay(
 private fun ReaderTopBar(
     state: ReaderUiState.Reading,
     onBackClick: () -> Unit,
-    onCycleReadingMode: () -> Unit,
     onOpenSettings: () -> Unit,
-    onToggleGuidedView: () -> Unit,
 ) {
     val barColor = ReaderColors.DarkSurface.copy(alpha = 0.88f)
     val info = state.chapterInfo
@@ -260,49 +266,6 @@ private fun ReaderTopBar(
                         color = ReaderColors.TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Surface(
-                color = ReaderColors.DarkSurfaceVariant.copy(alpha = 0.85f),
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(
-                    text = stringResource(
-                        Res.string.reader_page_counter,
-                        state.currentPage + 1,
-                        state.totalPages,
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = ReaderColors.TextPrimary,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                )
-            }
-
-            IconButton(onClick = onCycleReadingMode) {
-                val modeIcon = when (state.settings.readerMode) {
-                    ReaderMode.LTR -> Icons.AutoMirrored.Filled.MenuBook
-                    ReaderMode.RTL -> Icons.Default.SwapHoriz
-                    ReaderMode.VERTICAL -> Icons.Default.ViewDay
-                }
-                Icon(
-                    imageVector = modeIcon,
-                    contentDescription = stringResource(Res.string.reader_toggle_mode_cd),
-                    tint = ReaderColors.RuneCyan,
-                )
-            }
-
-            if (state.settings.readerMode != ReaderMode.VERTICAL) {
-                val guidedOn = state.settings.guidedViewMode == GuidedViewMode.PANEL
-                IconButton(onClick = onToggleGuidedView) {
-                    Icon(
-                        imageVector = Icons.Default.CenterFocusStrong,
-                        contentDescription = stringResource(
-                            if (guidedOn) Res.string.reader_guided_view_off_cd else Res.string.reader_guided_view_on_cd,
-                        ),
-                        tint = if (guidedOn) ReaderColors.RuneCyan else ReaderColors.TextPrimary,
                     )
                 }
             }

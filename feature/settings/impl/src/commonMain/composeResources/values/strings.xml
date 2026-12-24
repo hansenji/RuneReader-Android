@@ -67,7 +67,7 @@
     <string name="settings_reader_screen_timeout_never">Never</string>
 
     <string name="settings_reader_page_counter_title">Show Page Counter</string>
-    <string name="settings_reader_page_counter_subtitle">Display a subtle page indicator when the HUD is hidden</string>
+    <string name="settings_reader_page_counter_subtitle">Display a subtle page indicator in the corner of the reader</string>
 
     <string name="settings_prefetch_scope_label">Prefetch Scope</string>
     <string name="settings_prefetch_scope_active_chapter">Active Chapter</string>

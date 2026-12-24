@@ -142,7 +142,6 @@ internal fun ReaderRouteScreen(
         onToggleHud = viewModel::toggleHud,
         onSetHudVisible = viewModel::setHudVisible,
         onSetSettingsSheetVisible = viewModel::setSettingsSheetVisible,
-        onCycleReadingMode = viewModel::cycleReadingMode,
         onReaderModeChange = viewModel::setReaderMode,
         onDoublePageModeChange = viewModel::setDoublePageMode,
         onCoverOffsetChange = viewModel::setCoverOffsetEnabled,
@@ -209,7 +208,6 @@ internal fun ReaderScreen(
     onToggleHud: () -> Unit,
     onSetHudVisible: (Boolean) -> Unit,
     onSetSettingsSheetVisible: (Boolean) -> Unit,
-    onCycleReadingMode: () -> Unit,
     onReaderModeChange: (ReaderMode) -> Unit,
     onDoublePageModeChange: (DoublePageMode) -> Unit,
     onCoverOffsetChange: (Boolean) -> Unit,
@@ -510,19 +508,9 @@ internal fun ReaderScreen(
                     state = uiState,
                     onBackClick = onBackClick,
                     onToggleHud = onToggleHud,
-                    onCycleReadingMode = {
-                        hudInteractionTick++
-                        onCycleReadingMode()
-                    },
                     onOpenSettings = {
                         hudInteractionTick++
                         onSetSettingsSheetVisible(true)
-                    },
-                    onToggleGuidedView = {
-                        hudInteractionTick++
-                        onGuidedViewModeChange(
-                            if (uiState.settings.guidedViewMode == GuidedViewMode.PANEL) GuidedViewMode.OFF else GuidedViewMode.PANEL,
-                        )
                     },
                     onScrubStart = { isScrubbing = true },
                     onScrubEnd = {
