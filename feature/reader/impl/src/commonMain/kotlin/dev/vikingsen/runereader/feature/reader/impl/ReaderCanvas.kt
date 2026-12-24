@@ -985,6 +985,13 @@ internal fun ComicPageImage(
     }
     val contentDescription = stringResource(Res.string.reader_page_image_cd, pageIndex + 1)
 
+    // Also delivers an image that finished loading before a listener was attached.
+    val loadedImage = (imageState as? AsyncImagePainter.State.Success)?.result?.image
+    val latestOnImageLoaded by rememberUpdatedState(onImageLoaded)
+    LaunchedEffect(loadedImage, onImageLoaded != null) {
+        if (loadedImage != null) latestOnImageLoaded?.invoke(loadedImage)
+    }
+
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center,
@@ -996,10 +1003,7 @@ internal fun ComicPageImage(
                 contentScale = contentScale,
                 alignment = alignment,
                 colorFilter = colorFilter,
-                onState = { state ->
-                    imageState = state
-                    if (state is AsyncImagePainter.State.Success) onImageLoaded?.invoke(state.result.image)
-                },
+                onState = { state -> imageState = state },
                 modifier = Modifier.fillMaxSize(),
             )
         }

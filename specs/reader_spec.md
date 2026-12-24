@@ -109,6 +109,13 @@ All four reading modes can be configured globally in Settings or overridden per-
     - **Vertical (Webtoon) mode**: Deliberate overscroll/pull past the top of page 0 or bottom of the last page triggers the previous/next chapter so reading the first or last panel never jumps accidentally.
     - **Landing page & feedback**: Auto-advancing forward opens at page 0; auto-advancing backward opens at the last page/spread; arriving via auto-advance displays a brief (~2s) non-blocking pill banner with the new chapter title while keeping the HUD hidden.
 
+### C. Guided Panel View (paged LTR/RTL)
+- **Mode**: `GuidedViewMode` (`OFF`, `PANEL`). The global default lives in `AppPreferences.defaultGuidedViewMode`; a per-series override is stored in `series_reader_override.guidedViewModeValue` (Room v8) and cleared by the settings sheet's **Reset**. Toggled from the HUD (focus icon), the reader settings sheet, and global Settings. Not available in Vertical (Webtoon) mode.
+- **Detection**: `:core:panels` `ClassicalPanelDetector` runs on `Dispatchers.Default` over the Coil-decoded page (downscaled to ~560px wide; already margin-cropped when auto-crop is on). Results are cached per page source, crop flag and direction in `GuidedViewState`, and the neighbouring page is detected as soon as the pager composes it. Splash pages, borderless art and layouts with fewer than 2 or more than 12 panels or under 60% coverage fall back to the full page.
+- **Stepping**: Each page is a run of steps: one per panel in reading order (RTL for manga), then a full-page overview, then the page turns. Next/previous tap zones, arrow keys, Space/Page keys, volume keys and horizontal swipes all step. Stepping back from the first panel lands on the previous page's last panel.
+- **Presentation**: Animated zoom (~320ms) centres each panel with a little padding (clamped to 1x–4x and to the page edges); an optional **Panel Spotlight** (`AppPreferences.guidedSpotlight`) dims the page around the current panel. Guided view forces single-page spreads and Fit Screen rendering.
+- **Manual zoom**: A pinch or double-tap pauses guided zoom for free zooming/panning; the next step resumes it.
+
 ---
 
 ## 5. Visual Reading Enhancements
