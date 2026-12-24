@@ -20,15 +20,19 @@ class ClassicalPanelDetector : PanelDetector {
         if (image.width < MIN_DIMENSION || image.height < MIN_DIMENSION) return PanelLayout.FullPage
         val mask = BackgroundMask.build(image) ?: return PanelLayout.FullPage
         val content = mask.trim(Box(0, 0, mask.width, mask.height)) ?: return PanelLayout.FullPage
+        // Mostly blank pages (a lone logo or caption) are not panel layouts.
+        if (content.area < mask.width * mask.height * MIN_CONTENT_RATIO) return PanelLayout.FullPage
 
         val cuts = mutableListOf<Box>()
         xyCut(mask, content, direction, depth = 0, out = cuts)
-        val xyPanels = filterPanels(cuts, content)
+        val xyPanels = filterPanels(cuts, content, MIN_PANEL_AREA_RATIO)
         if (xyPanels.size >= 2) {
             return evaluate(xyPanels, content, mask, XY_CUT_CONFIDENCE)
         }
 
-        val components = filterPanels(connectedComponents(mask, content), content)
+        // Components are the less reliable path: demand bigger, barely overlapping regions.
+        val components = filterPanels(connectedComponents(mask, content), content, MIN_COMPONENT_AREA_RATIO)
+        if (hasOverlap(components, MAX_COMPONENT_OVERLAP_RATIO)) return PanelLayout.FullPage
         return evaluate(orderByRows(components, direction), content, mask, COMPONENT_CONFIDENCE)
     }
 
@@ -149,8 +153,14 @@ class ClassicalPanelDetector : PanelDetector {
         return tail + 1
     }
 
-    private fun filterPanels(boxes: List<Box>, content: Box): List<Box> {
-        val minArea = content.area * MIN_PANEL_AREA_RATIO
+    private fun hasOverlap(boxes: List<Box>, maxRatio: Float): Boolean = boxes.indices.any { i ->
+        (i + 1 until boxes.size).any { j ->
+            boxes[i].overlapArea(boxes[j]) > min(boxes[i].area, boxes[j].area) * maxRatio
+        }
+    }
+
+    private fun filterPanels(boxes: List<Box>, content: Box, minAreaRatio: Float): List<Box> {
+        val minArea = content.area * minAreaRatio
         val minWidth = content.width * MIN_PANEL_SIDE_RATIO
         val minHeight = content.height * MIN_PANEL_SIDE_RATIO
         return boxes.filter { it.area >= minArea && it.width >= minWidth && it.height >= minHeight }
@@ -187,8 +197,11 @@ class ClassicalPanelDetector : PanelDetector {
         private const val MAX_DEPTH = 8
         private const val MIN_GUTTER_PX = 2
         private const val MIN_GUTTER_RATIO = 0.004f
-        private const val MIN_PANEL_AREA_RATIO = 0.01f
-        private const val MIN_PANEL_SIDE_RATIO = 0.04f
+        private const val MIN_CONTENT_RATIO = 0.5f
+        private const val MIN_PANEL_AREA_RATIO = 0.025f
+        private const val MIN_PANEL_SIDE_RATIO = 0.06f
+        private const val MIN_COMPONENT_AREA_RATIO = 0.05f
+        private const val MAX_COMPONENT_OVERLAP_RATIO = 0.2f
         private const val NESTED_RATIO = 0.8f
         private const val MIN_PANELS = 2
         private const val MAX_PANELS = 12

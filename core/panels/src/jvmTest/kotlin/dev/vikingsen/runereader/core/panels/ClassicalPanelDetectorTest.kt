@@ -140,9 +140,8 @@ class ClassicalPanelDetectorTest {
         // Two panels split by a diagonal gutter: no straight full-length gutter exists.
         val page = page(400, 600) {
             for (y in 20 until 580) {
-                val split = 260 + (y - 20) * 80 / 560 // gutter drifts from y=260 to y=340
                 for (x in 20 until 380) {
-                    val gutterY = split + (x - 20) * 60 / 360 - 30
+                    val gutterY = 285 + (x - 20) * 30 / 360 // gutter rises 30px across the page
                     if (y < gutterY - 8 || y > gutterY + 8) set(x, y)
                 }
             }
@@ -153,6 +152,29 @@ class ClassicalPanelDetectorTest {
         assertEquals(2, panels.size)
         assertTrue(panels[0].rect.top < panels[1].rect.top)
         assertTrue(panels.all { it.confidence < 0.9f })
+    }
+
+    @Test
+    fun overlappingComponentsAreFullPage() {
+        // Two irregular shapes whose bounding boxes overlap heavily: not separable panels.
+        val page = page(400, 600) {
+            fill(20, 20, 380, 60)
+            fill(20, 60, 60, 580) // an L-shape...
+            fill(100, 100, 380, 580) // ...wrapped around a big block, touching neither edge
+        }
+
+        assertEquals(PanelLayout.FullPage, detector.detect(page, PanelReadingDirection.LTR))
+    }
+
+    @Test
+    fun mostlyBlankPageIsFullPage() {
+        // A small logo split by a gap must not become two panels.
+        val page = page(400, 600) {
+            fill(150, 280, 195, 320)
+            fill(205, 280, 250, 320)
+        }
+
+        assertEquals(PanelLayout.FullPage, detector.detect(page, PanelReadingDirection.LTR))
     }
 
     @Test
