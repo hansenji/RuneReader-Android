@@ -18,6 +18,7 @@ import dev.vikingsen.runereader.core.model.DEFAULT_LEGACY_SERVER_ID
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.GuidedViewMode
 import dev.vikingsen.runereader.core.model.Library
 import dev.vikingsen.runereader.core.model.LibraryType
 import dev.vikingsen.runereader.core.model.LocalComic
@@ -367,6 +368,7 @@ internal fun SeriesReaderOverrideEntity.toDomain(): SeriesReaderOverride = Serie
     fitMode = fitModeValue?.let { raw -> runCatching { FitMode.valueOf(raw) }.getOrNull() },
     doublePageMode = doublePageModeValue?.let { raw -> runCatching { DoublePageMode.valueOf(raw) }.getOrNull() },
     coverOffsetEnabled = coverOffsetEnabled,
+    guidedViewMode = guidedViewModeValue?.let { raw -> runCatching { GuidedViewMode.valueOf(raw) }.getOrNull() },
     updatedAtEpochMs = updatedAtEpochMs,
 )
 
@@ -389,6 +391,7 @@ internal fun SeriesReaderOverride.toEntity(
         fitModeValue = fitMode?.name,
         doublePageModeValue = doublePageMode?.name,
         coverOffsetEnabled = coverOffsetEnabled,
+        guidedViewModeValue = guidedViewMode?.name,
         updatedAtEpochMs = updatedAtOverride,
     )
 }

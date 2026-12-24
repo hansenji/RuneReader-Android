@@ -16,6 +16,7 @@ import dev.vikingsen.runereader.core.model.EpubLayoutMode
 import dev.vikingsen.runereader.core.model.EpubTextAlign
 import dev.vikingsen.runereader.core.model.EpubTheme
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.GuidedViewMode
 import dev.vikingsen.runereader.core.model.PageSource
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
@@ -205,6 +206,10 @@ internal class ReaderViewModel(
         updateSeriesOverride { it.copy(fitMode = mode) }
     }
 
+    fun setGuidedViewMode(mode: GuidedViewMode) {
+        updateSeriesOverride { it.copy(guidedViewMode = mode) }
+    }
+
     fun resetSeriesOverrides() {
         var targetToClear: Pair<Int?, Long?>? = null
         internalState.update { state ->
@@ -323,6 +328,13 @@ internal class ReaderViewModel(
         updateVisualPreference(
             updateSession = { it.copy(invertTapZones = invert) },
             updatePrefs = { it.copy(invertTapZones = invert) },
+        )
+    }
+
+    fun setGuidedSpotlight(enabled: Boolean) {
+        updateVisualPreference(
+            updateSession = { it.copy(guidedSpotlight = enabled) },
+            updatePrefs = { it.copy(guidedSpotlight = enabled) },
         )
     }
 
@@ -1433,6 +1445,7 @@ internal class ReaderViewModel(
             readerMode = settings.readerMode,
             doublePageMode = settings.doublePageMode,
             isContainerWide = isContainerWide,
+            guidedViewActive = settings.isGuidedViewActive,
         )
         val spreads = computeSpreads(info, settings, isContainerWide)
         val clampedPage = currentPage.coerceIn(0, info.pageCount - 1)
@@ -1559,6 +1572,8 @@ internal class ReaderViewModel(
         contrast = if (preserveSessionPrefs) existingSettings.contrast else prefs.readerContrast,
         tapZoneLayout = if (preserveSessionPrefs) existingSettings.tapZoneLayout else prefs.tapZoneLayout,
         invertTapZones = if (preserveSessionPrefs) existingSettings.invertTapZones else prefs.invertTapZones,
+        guidedViewMode = override?.guidedViewMode ?: prefs.defaultGuidedViewMode,
+        guidedSpotlight = if (preserveSessionPrefs) existingSettings.guidedSpotlight else prefs.guidedSpotlight,
     )
 
     private fun computeSpreads(
@@ -1573,6 +1588,7 @@ internal class ReaderViewModel(
             readerMode = settings.readerMode,
             doublePageMode = settings.doublePageMode,
             isContainerWide = isContainerWide,
+            guidedViewActive = settings.isGuidedViewActive,
         ),
         coverOffsetEnabled = settings.coverOffsetEnabled,
         doublePairs = info.doublePairs,
@@ -1582,8 +1598,11 @@ internal class ReaderViewModel(
         readerMode: ReaderMode,
         doublePageMode: DoublePageMode,
         isContainerWide: Boolean,
+        guidedViewActive: Boolean,
     ): Boolean {
         if (readerMode == ReaderMode.VERTICAL) return false
+        // Guided panel view steps through one page at a time.
+        if (guidedViewActive) return false
         return when (doublePageMode) {
             DoublePageMode.AUTO -> isContainerWide
             DoublePageMode.ALWAYS -> true

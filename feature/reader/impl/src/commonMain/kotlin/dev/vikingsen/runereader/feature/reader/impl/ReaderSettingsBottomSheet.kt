@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.GuidedViewMode
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderColorFilter
 import dev.vikingsen.runereader.core.model.ReaderMode
@@ -57,6 +58,8 @@ internal fun ReaderSettingsBottomSheet(
     onDoublePageModeChange: (DoublePageMode) -> Unit,
     onCoverOffsetChange: (Boolean) -> Unit,
     onFitModeChange: (FitMode) -> Unit,
+    onGuidedViewModeChange: (GuidedViewMode) -> Unit = {},
+    onGuidedSpotlightChange: (Boolean) -> Unit = {},
     onResetSeriesOverrides: () -> Unit = {},
     onBackgroundChange: (ReaderBackground) -> Unit,
     onScreenTimeoutChange: (ReaderScreenTimeout) -> Unit,
@@ -232,6 +235,39 @@ internal fun ReaderSettingsBottomSheet(
                     onClick = { onFitModeChange(FitMode.HEIGHT) },
                 )
             }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SettingSectionTitle(text = stringResource(Res.string.reader_setting_guided_view))
+                Text(
+                    text = stringResource(
+                        if (isVertical) Res.string.reader_guided_view_vertical_hint else Res.string.reader_guided_view_desc,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ReaderColors.TextMuted,
+                )
+                ChipRow {
+                    ReaderChip(
+                        selected = settings.guidedViewMode == GuidedViewMode.OFF,
+                        enabled = !isVertical,
+                        label = stringResource(Res.string.reader_guided_view_off),
+                        onClick = { onGuidedViewModeChange(GuidedViewMode.OFF) },
+                    )
+                    ReaderChip(
+                        selected = settings.guidedViewMode == GuidedViewMode.PANEL,
+                        enabled = !isVertical,
+                        label = stringResource(Res.string.reader_guided_view_panel),
+                        onClick = { onGuidedViewModeChange(GuidedViewMode.PANEL) },
+                    )
+                }
+            }
+
+            SettingToggleRow(
+                title = stringResource(Res.string.reader_setting_guided_spotlight),
+                subtitle = stringResource(Res.string.reader_setting_guided_spotlight_desc),
+                checked = settings.guidedSpotlight,
+                enabled = settings.isGuidedViewActive,
+                onCheckedChange = onGuidedSpotlightChange,
+            )
 
             SettingSectionTitle(text = stringResource(Res.string.reader_setting_background))
             ChipRow {

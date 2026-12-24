@@ -10,6 +10,7 @@ import dev.vikingsen.runereader.core.model.ContentFormat
 import dev.vikingsen.runereader.core.model.DictionaryLookupResult
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.GuidedViewMode
 import dev.vikingsen.runereader.core.model.PageSource
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderChapterInfo
@@ -37,7 +38,13 @@ internal data class ReaderSessionSettings(
     val contrast: Float = 1.0f,
     val tapZoneLayout: TapZoneLayout = TapZoneLayout.DEFAULT,
     val invertTapZones: Boolean = false,
-)
+    val guidedViewMode: GuidedViewMode = GuidedViewMode.OFF,
+    val guidedSpotlight: Boolean = true,
+) {
+    /** Guided panel view only applies to the paged (LTR/RTL) comic reader. */
+    val isGuidedViewActive: Boolean
+        get() = guidedViewMode == GuidedViewMode.PANEL && readerMode != ReaderMode.VERTICAL
+}
 
 @Immutable
 internal data class EpubFootnoteState(

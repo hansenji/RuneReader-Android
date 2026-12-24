@@ -138,6 +138,7 @@ class RuneReaderDatabaseMigrationTest {
                 RuneReaderDatabase.MIGRATION_4_5,
                 RuneReaderDatabase.MIGRATION_5_6,
                 RuneReaderDatabase.MIGRATION_6_7,
+                RuneReaderDatabase.MIGRATION_7_8,
             )
             .allowMainThreadQueries()
             .build()
@@ -214,6 +215,7 @@ class RuneReaderDatabaseMigrationTest {
                 RuneReaderDatabase.MIGRATION_4_5,
                 RuneReaderDatabase.MIGRATION_5_6,
                 RuneReaderDatabase.MIGRATION_6_7,
+                RuneReaderDatabase.MIGRATION_7_8,
             )
             .allowMainThreadQueries()
             .build()
@@ -263,6 +265,7 @@ class RuneReaderDatabaseMigrationTest {
                 RuneReaderDatabase.MIGRATION_4_5,
                 RuneReaderDatabase.MIGRATION_5_6,
                 RuneReaderDatabase.MIGRATION_6_7,
+                RuneReaderDatabase.MIGRATION_7_8,
             )
             .allowMainThreadQueries()
             .build()
@@ -361,6 +364,7 @@ class RuneReaderDatabaseMigrationTest {
                 RuneReaderDatabase.MIGRATION_4_5,
                 RuneReaderDatabase.MIGRATION_5_6,
                 RuneReaderDatabase.MIGRATION_6_7,
+                RuneReaderDatabase.MIGRATION_7_8,
             )
             .allowMainThreadQueries()
             .build()
@@ -400,6 +404,7 @@ class RuneReaderDatabaseMigrationTest {
             .addMigrations(
                 RuneReaderDatabase.MIGRATION_5_6,
                 RuneReaderDatabase.MIGRATION_6_7,
+                RuneReaderDatabase.MIGRATION_7_8,
             )
             .allowMainThreadQueries()
             .build()
@@ -433,7 +438,7 @@ class RuneReaderDatabaseMigrationTest {
         }
 
         val migratedDb = Room.databaseBuilder(context, RuneReaderDatabase::class.java, dbName)
-            .addMigrations(RuneReaderDatabase.MIGRATION_6_7)
+            .addMigrations(RuneReaderDatabase.MIGRATION_6_7, RuneReaderDatabase.MIGRATION_7_8)
             .allowMainThreadQueries()
             .build()
 
@@ -457,6 +462,39 @@ class RuneReaderDatabaseMigrationTest {
             assertNotNull(loaded)
             assertEquals("English (Wiktionary)", loaded?.name)
             assertEquals(120000, loaded?.wordCount)
+        } finally {
+            migratedDb.close()
+        }
+    }
+
+    @Test
+    fun `migrate 7 to 8 adds guidedViewModeValue and preserves series overrides`() = runTest {
+        val dbName = "migration_test_7_to_8.db"
+        createDatabaseFromSchema(dbName, version = 7) { db ->
+            db.execSQL(
+                """
+                INSERT INTO series_reader_override (
+                    id, serverId, seriesId, localComicId, readerModeValue, fitModeValue,
+                    doublePageModeValue, coverOffsetEnabled, updatedAtEpochMs
+                ) VALUES (
+                    'local_42', NULL, NULL, 42, 'RTL', NULL, 'OFF', NULL, 1700000030000
+                )
+                """.trimIndent(),
+            )
+        }
+
+        val migratedDb = Room.databaseBuilder(context, RuneReaderDatabase::class.java, dbName)
+            .addMigrations(RuneReaderDatabase.MIGRATION_7_8)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val existing = migratedDb.seriesReaderOverrideDao().getByLocalComicId(42L)
+            assertEquals("RTL", existing?.readerModeValue)
+            assertEquals(null, existing?.guidedViewModeValue)
+
+            migratedDb.seriesReaderOverrideDao().upsert(existing!!.copy(guidedViewModeValue = "PANEL"))
+            assertEquals("PANEL", migratedDb.seriesReaderOverrideDao().getByLocalComicId(42L)?.guidedViewModeValue)
         } finally {
             migratedDb.close()
         }

@@ -13,6 +13,7 @@ import dev.vikingsen.runereader.core.model.EpubLayoutMode
 import dev.vikingsen.runereader.core.model.EpubTextAlign
 import dev.vikingsen.runereader.core.model.EpubTheme
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.GuidedViewMode
 import dev.vikingsen.runereader.core.model.KosyncConfig
 import dev.vikingsen.runereader.core.model.KosyncDocumentMatchMode
 import dev.vikingsen.runereader.core.model.KosyncServerType
@@ -166,6 +167,8 @@ class DataStorePreferencesManager(
         val defaultReaderMode: ReaderMode = ReaderMode.LTR,
         val defaultFitMode: FitMode = FitMode.SCREEN,
         val defaultDoublePageMode: DoublePageMode = DoublePageMode.AUTO,
+        val defaultGuidedViewMode: GuidedViewMode = GuidedViewMode.OFF,
+        val guidedSpotlight: Boolean = true,
         val coverOffsetEnabled: Boolean = true,
         val volumeKeysEnabled: Boolean = false,
         val readerBackground: ReaderBackground = ReaderBackground.PURE_BLACK,
@@ -208,6 +211,8 @@ class DataStorePreferencesManager(
             defaultReaderMode = defaultReaderMode,
             defaultFitMode = defaultFitMode,
             defaultDoublePageMode = defaultDoublePageMode,
+            defaultGuidedViewMode = defaultGuidedViewMode,
+            guidedSpotlight = guidedSpotlight,
             coverOffsetEnabled = coverOffsetEnabled,
             volumeKeysEnabled = volumeKeysEnabled,
             readerBackground = readerBackground,
@@ -310,6 +315,8 @@ class DataStorePreferencesManager(
             defaultReaderMode = defaultReaderMode,
             defaultFitMode = defaultFitMode,
             defaultDoublePageMode = defaultDoublePageMode,
+            defaultGuidedViewMode = defaultGuidedViewMode,
+            guidedSpotlight = guidedSpotlight,
             coverOffsetEnabled = coverOffsetEnabled,
             volumeKeysEnabled = volumeKeysEnabled,
             readerBackground = readerBackground,

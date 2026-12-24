@@ -102,6 +102,7 @@ class ReaderCanvasZoomAndOverscrollTest {
                     onToggleHud = {},
                     onNextPage = {},
                     onPreviousPage = {},
+                    guidedState = GuidedViewState(),
                     onOpenNextChapter = {},
                     onOpenPreviousChapter = {},
                 )

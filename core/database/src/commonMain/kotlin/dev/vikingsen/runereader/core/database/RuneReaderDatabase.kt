@@ -55,7 +55,7 @@ import dev.vikingsen.runereader.core.database.entity.VolumeEntity
         ReadingListItemEntity::class,
         InstalledDictionaryEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 @ConstructedBy(RuneReaderDatabaseConstructor::class)
@@ -714,6 +714,14 @@ abstract class RuneReaderDatabase : RoomDatabase() {
                 connection.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_installed_dictionaries_isEnabled_priority` " +
                         "ON `installed_dictionaries` (`isEnabled`, `priority`)",
+                )
+            }
+        }
+
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    "ALTER TABLE `series_reader_override` ADD COLUMN `guidedViewModeValue` TEXT",
                 )
             }
         }

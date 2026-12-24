@@ -33,6 +33,7 @@ kotlin {
             implementation(project(":core:model"))
             implementation(project(":core:epub"))
             implementation(project(":core:dictionary"))
+            implementation(project(":core:panels"))
 
             implementation(libs.jetbrains.compose.runtime)
             implementation(libs.jetbrains.compose.foundation)

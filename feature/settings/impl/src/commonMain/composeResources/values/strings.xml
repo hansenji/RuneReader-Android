@@ -46,6 +46,11 @@
 
     <string name="settings_reader_cover_offset_title">Cover Page Offset</string>
     <string name="settings_reader_cover_offset_subtitle">Keep the first page as a solo cover in double-page mode</string>
+    <string name="settings_reader_guided_view_label">Guided view (default)</string>
+    <string name="settings_reader_guided_view_off">Off</string>
+    <string name="settings_reader_guided_view_panel">Panel by panel</string>
+    <string name="settings_reader_guided_spotlight_title">Panel spotlight</string>
+    <string name="settings_reader_guided_spotlight_subtitle">Dim the page around the current panel in guided view</string>
 
     <string name="settings_reader_volume_keys_title">Volume Keys Navigation</string>
     <string name="settings_reader_volume_keys_subtitle">Use hardware volume buttons to turn pages</string>

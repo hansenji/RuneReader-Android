@@ -21,6 +21,7 @@ data class SeriesReaderOverrideEntity(
     val fitModeValue: String? = null,
     val doublePageModeValue: String? = null,
     val coverOffsetEnabled: Boolean? = null,
+    val guidedViewModeValue: String? = null,
     val updatedAtEpochMs: Long,
 ) {
     companion object {

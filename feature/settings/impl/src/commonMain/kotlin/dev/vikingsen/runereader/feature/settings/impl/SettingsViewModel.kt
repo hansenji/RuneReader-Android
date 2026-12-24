@@ -8,6 +8,7 @@ import dev.vikingsen.runereader.core.model.DictionaryDownloadProgress
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.GuidedViewMode
 import dev.vikingsen.runereader.core.model.InstalledDictionary
 import dev.vikingsen.runereader.core.model.OpdsCatalogProfile
 import dev.vikingsen.runereader.core.model.OpdsServerType
@@ -247,6 +248,18 @@ class SettingsViewModel(
     fun onDoublePageModeSelected(mode: DoublePageMode) {
         viewModelScope.launch {
             settingsRepository.updatePreferences { it.copy(defaultDoublePageMode = mode) }
+        }
+    }
+
+    fun onGuidedViewModeSelected(mode: GuidedViewMode) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(defaultGuidedViewMode = mode) }
+        }
+    }
+
+    fun onGuidedSpotlightChanged(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updatePreferences { it.copy(guidedSpotlight = enabled) }
         }
     }
 

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
@@ -63,7 +64,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -79,6 +83,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import coil3.Image
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
@@ -98,6 +103,8 @@ private const val MIN_ZOOM = 1f
 private const val MAX_ZOOM = 4f
 private const val DOUBLE_TAP_ZOOM = 2.2f
 private const val ZOOM_ACTIVE_EPSILON = 1.01f
+private const val GUIDED_ANIMATION_MS = 320
+private const val GUIDED_SPOTLIGHT_ALPHA = 0.6f
 
 @Composable
 internal fun PagedComicReader(
@@ -107,11 +114,13 @@ internal fun PagedComicReader(
     onToggleHud: () -> Unit,
     onNextPage: () -> Unit,
     onPreviousPage: () -> Unit,
+    guidedState: GuidedViewState,
     onOpenNextChapter: () -> Unit,
     onOpenPreviousChapter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isRtl = state.settings.readerMode == ReaderMode.RTL
+    val guided = guidedState.takeIf { state.settings.isGuidedViewActive }
     val hasPrevSlot = state.chapterInfo.prevChapterId != null
     val hasNextSlot = state.chapterInfo.nextChapterId != null
     val prevOffset = if (hasPrevSlot) 1 else 0
@@ -184,7 +193,8 @@ internal fun PagedComicReader(
         state = pagerState,
         modifier = modifier.fillMaxSize(),
         reverseLayout = isRtl,
-        userScrollEnabled = !isCurrentPageZoomed,
+        // Guided view handles swipes itself so they step through panels.
+        userScrollEnabled = !isCurrentPageZoomed && guided == null,
         beyondViewportPageCount = 1,
     ) { pagerIndex ->
         when {
@@ -217,6 +227,8 @@ internal fun PagedComicReader(
                     tapZoneLayout = state.settings.tapZoneLayout,
                     invertTapZones = state.settings.invertTapZones,
                     resolvedPages = state.resolvedPages,
+                    guided = guided,
+                    guidedSpotlight = state.settings.guidedSpotlight,
                     isSettledPage = isSettledActive,
                     edgeHandoffThresholdPx = edgeHandoffThresholdPx,
                     onRequestPage = onRequestPage,
@@ -250,6 +262,8 @@ private fun ZoomablePagedSpread(
     tapZoneLayout: TapZoneLayout,
     invertTapZones: Boolean,
     resolvedPages: Map<Int, PageSource>,
+    guided: GuidedViewState?,
+    guidedSpotlight: Boolean,
     isSettledPage: Boolean,
     edgeHandoffThresholdPx: Float,
     onRequestPage: (Int) -> Unit,
@@ -267,6 +281,41 @@ private fun ZoomablePagedSpread(
         derivedStateOf { scaleAnim.value > ZOOM_ACTIVE_EPSILON }
     }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val guidedKey = if (guided != null && spread is ReaderSpread.Single) {
+        resolvedPages[spread.pageIndex]?.let { GuidedPageKey(it, autoCropMargins, isRtl) }
+    } else {
+        null
+    }
+    val guidedPage = guided?.pageFor(guidedKey)
+    val guidedStep = if (guided != null && guidedKey != null && guided.currentKey == guidedKey) guided.step else null
+    val guidedPanel = guidedStep?.let { guidedPage?.panels?.getOrNull(it) }
+    val isGuidedPaused = guided?.isPaused == true
+
+    LaunchedEffect(isSettledPage, guidedKey) {
+        if (isSettledPage && guidedKey != null) guided?.onPageSettled(guidedKey)
+    }
+
+    LaunchedEffect(guidedPage, guidedStep, isGuidedPaused, containerSize, isSettledPage) {
+        if (!isSettledPage || isGuidedPaused || guidedPage == null || guidedStep == null) return@LaunchedEffect
+        val target = if (guidedPanel == null) {
+            GuidedTransform.Identity
+        } else {
+            guidedTransformFor(guidedPanel, guidedPage.imageWidth, guidedPage.imageHeight, containerSize, MAX_ZOOM)
+        }
+        onZoomStateChanged(target.scale > ZOOM_ACTIVE_EPSILON)
+        launch { scaleAnim.animateTo(target.scale, tween(GUIDED_ANIMATION_MS)) }
+        launch { offsetAnim.animateTo(target.offset, tween(GUIDED_ANIMATION_MS)) }
+    }
+
+    // Turning guided view off returns to the whole page.
+    LaunchedEffect(guided == null) {
+        if (guided == null && (scaleAnim.value > MIN_ZOOM || offsetAnim.value != Offset.Zero)) {
+            onZoomStateChanged(false)
+            launch { scaleAnim.animateTo(MIN_ZOOM, tween(GUIDED_ANIMATION_MS)) }
+            launch { offsetAnim.animateTo(Offset.Zero, tween(GUIDED_ANIMATION_MS)) }
+        }
+    }
 
     LaunchedEffect(isSettledPage) {
         if (!isSettledPage && (scaleAnim.value > MIN_ZOOM || offsetAnim.value != Offset.Zero)) {
@@ -291,7 +340,7 @@ private fun ZoomablePagedSpread(
             .fillMaxSize()
             .clipToBounds()
             .onSizeChanged { containerSize = it }
-            .pointerInput(isRtl, containerSize, tapZoneLayout, invertTapZones) {
+            .pointerInput(isRtl, containerSize, tapZoneLayout, invertTapZones, guided) {
                 detectTapGestures(
                     onTap = { tapOffset ->
                         val width = containerSize.width.coerceAtLeast(1)
@@ -310,6 +359,7 @@ private fun ZoomablePagedSpread(
                         }
                     },
                     onDoubleTap = { tapOffset ->
+                        guided?.pause()
                         coroutineScope.launch {
                             if (scaleAnim.value > 1.05f) {
                                 launch { scaleAnim.animateTo(MIN_ZOOM, tween(220)) }
@@ -331,16 +381,27 @@ private fun ZoomablePagedSpread(
                     },
                 )
             }
-            .pointerInput(isRtl, containerSize, edgeHandoffThresholdPx) {
+            .pointerInput(isRtl, containerSize, edgeHandoffThresholdPx, guided) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     var overscrollX = 0f
+                    var guidedSwipeX = 0f
+                    var isGuidedSwipe = false
                     while (true) {
                         val event = awaitPointerEvent()
                         val pressedCount = event.changes.count { it.pressed }
-                        if (pressedCount == 0) break
+                        if (pressedCount == 0) {
+                            if (isGuidedSwipe && guidedSwipeX > edgeHandoffThresholdPx) {
+                                onSwipePastLeftEdge()
+                            } else if (isGuidedSwipe && guidedSwipeX < -edgeHandoffThresholdPx) {
+                                onSwipePastRightEdge()
+                            }
+                            break
+                        }
 
                         if (pressedCount >= 2) {
+                            guided?.pause()
+                            isGuidedSwipe = false
                             val zoomChange = event.calculateZoom()
                             val panChange = event.calculatePan()
                             val newScale = (scaleAnim.value * zoomChange).coerceIn(MIN_ZOOM, MAX_ZOOM)
@@ -355,6 +416,13 @@ private fun ZoomablePagedSpread(
                             }
                             onZoomStateChanged(newScale > ZOOM_ACTIVE_EPSILON)
                             event.changes.forEach { it.consume() }
+                        } else if (guided != null && !guided.isPaused) {
+                            // Guided view: a horizontal swipe steps a panel instead of panning.
+                            isGuidedSwipe = true
+                            guidedSwipeX += event.calculatePan().x
+                            event.changes.forEach { change ->
+                                if (change.positionChanged()) change.consume()
+                            }
                         } else if (scaleAnim.value > ZOOM_ACTIVE_EPSILON) {
                             val panChange = event.calculatePan()
                             val maxX = maxHorizontalPan(scaleAnim.value, containerSize)
@@ -422,10 +490,20 @@ private fun ZoomablePagedSpread(
                 SinglePageContent(
                     pageIndex = spread.pageIndex,
                     pageSource = source,
-                    fitMode = fitMode,
+                    // Panel coordinates assume the whole page is fitted on screen.
+                    fitMode = if (guided != null) FitMode.SCREEN else fitMode,
                     isZoomed = isZoomed,
                     autoCropMargins = autoCropMargins,
                     colorFilter = colorFilter,
+                    onImageLoaded = if (guided != null && guidedKey != null) {
+                        { image ->
+                            if (!guided.hasPage(guidedKey)) {
+                                coroutineScope.launch { guided.detect(guidedKey, image) }
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     modifier = zoomModifier,
                 )
             }
@@ -472,6 +550,22 @@ private fun ZoomablePagedSpread(
                 }
             }
         }
+
+        if (guidedSpotlight && guidedPage != null && guidedPanel != null && !isGuidedPaused) {
+            val panelRect = panelScreenRect(guidedPanel, guidedPage.imageWidth, guidedPage.imageHeight, containerSize)
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val r = panelRect.transformed(scaleAnim.value, offsetAnim.value, containerSize)
+                        val dim = Color.Black.copy(alpha = GUIDED_SPOTLIGHT_ALPHA)
+                        drawRect(dim, Offset.Zero, Size(size.width, r.top.coerceAtLeast(0f)))
+                        drawRect(dim, Offset(0f, r.bottom), Size(size.width, (size.height - r.bottom).coerceAtLeast(0f)))
+                        drawRect(dim, Offset(0f, r.top), Size(r.left.coerceAtLeast(0f), r.height))
+                        drawRect(dim, Offset(r.right, r.top), Size((size.width - r.right).coerceAtLeast(0f), r.height))
+                    },
+            )
+        }
     }
 }
 
@@ -483,6 +577,7 @@ private fun SinglePageContent(
     isZoomed: Boolean,
     autoCropMargins: Boolean,
     colorFilter: ColorFilter?,
+    onImageLoaded: ((Image) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     when (fitMode) {
@@ -498,6 +593,7 @@ private fun SinglePageContent(
                     alignment = Alignment.Center,
                     autoCropMargins = autoCropMargins,
                     colorFilter = colorFilter,
+                    onImageLoaded = onImageLoaded,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -517,6 +613,7 @@ private fun SinglePageContent(
                     alignment = Alignment.Center,
                     autoCropMargins = autoCropMargins,
                     colorFilter = colorFilter,
+                    onImageLoaded = onImageLoaded,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -533,6 +630,7 @@ private fun SinglePageContent(
                     alignment = Alignment.Center,
                     autoCropMargins = autoCropMargins,
                     colorFilter = colorFilter,
+                    onImageLoaded = onImageLoaded,
                     modifier = Modifier.fillMaxHeight(),
                 )
             }
@@ -867,6 +965,7 @@ internal fun ComicPageImage(
     alignment: Alignment,
     autoCropMargins: Boolean = false,
     colorFilter: ColorFilter? = null,
+    onImageLoaded: ((Image) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val platformContext = LocalPlatformContext.current
@@ -897,7 +996,10 @@ internal fun ComicPageImage(
                 contentScale = contentScale,
                 alignment = alignment,
                 colorFilter = colorFilter,
-                onState = { state -> imageState = state },
+                onState = { state ->
+                    imageState = state
+                    if (state is AsyncImagePainter.State.Success) onImageLoaded?.invoke(state.result.image)
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         }
