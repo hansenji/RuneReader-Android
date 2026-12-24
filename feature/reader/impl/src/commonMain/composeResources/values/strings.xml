@@ -147,4 +147,6 @@
     <string name="reader_guided_view_panel">Panel by panel</string>
     <string name="reader_setting_guided_spotlight">Panel Spotlight</string>
     <string name="reader_setting_guided_spotlight_desc">Dim the page around the current panel</string>
+    <string name="reader_guided_view_on_cd">Turn on guided view</string>
+    <string name="reader_guided_view_off_cd">Turn off guided view</string>
 </resources>

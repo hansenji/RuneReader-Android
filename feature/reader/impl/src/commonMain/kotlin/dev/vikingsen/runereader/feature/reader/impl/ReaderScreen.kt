@@ -512,6 +512,12 @@ internal fun ReaderScreen(
                         hudInteractionTick++
                         onSetSettingsSheetVisible(true)
                     },
+                    onToggleGuidedView = {
+                        hudInteractionTick++
+                        onGuidedViewModeChange(
+                            if (uiState.settings.guidedViewMode == GuidedViewMode.PANEL) GuidedViewMode.OFF else GuidedViewMode.PANEL,
+                        )
+                    },
                     onScrubStart = { isScrubbing = true },
                     onScrubEnd = {
                         isScrubbing = false

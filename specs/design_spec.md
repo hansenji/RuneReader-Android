@@ -118,7 +118,7 @@ Echoes Skald's immersive blurred cover aesthetic:
 - **Canvas**: Edge-to-edge full screen with system bars hidden during active reading. Default background is `PureBlack` (`#000000`) for OLED contrast (configurable to `DarkBg` `#0B0F19` in reader settings).
 - **HUD Overlay (Toggled by Center Tap)**:
   - Smooth fade/slide-in translucent top and bottom bars using `DarkSurface` at `0.88f` alpha with `1.dp` `Color(0x1EFFFFFF)` borders.
-  - **Top Bar**: Back button, Series + Chapter title, and the Reader Settings action. Reading mode and guided view are changed from the Reader Settings sheet.
+  - **Top Bar**: Back button, Series + Chapter title, the Guided View toggle (focus icon, highlighted when on; hidden in Vertical mode), and the Reader Settings action. Reading mode is changed from the Reader Settings sheet.
   - **Bottom Bar**: Interactive page scrubber slider (`RuneCyan` active track) with live page preview indicator, plus Previous Chapter / Next Chapter buttons.
   - **Subtle Page Counter (Optional)**: Unobtrusive `11.sp` translucent pill (`14 / 32`) in the bottom corner, shown in both HUD states when enabled; with the HUD open it rises to sit just above the bottom bar.
 

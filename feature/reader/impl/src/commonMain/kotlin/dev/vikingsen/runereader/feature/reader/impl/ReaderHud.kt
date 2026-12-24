@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.vikingsen.runereader.core.model.GuidedViewMode
 import dev.vikingsen.runereader.core.model.ReaderMode
 import kotlin.math.roundToInt
 
@@ -78,6 +80,7 @@ internal fun ReaderHudOverlay(
     onBackClick: () -> Unit,
     onToggleHud: () -> Unit,
     onOpenSettings: () -> Unit,
+    onToggleGuidedView: () -> Unit,
     onScrubStart: () -> Unit,
     onScrubEnd: () -> Unit,
     onScrubToPage: (Int) -> Unit,
@@ -105,6 +108,7 @@ internal fun ReaderHudOverlay(
                 state = state,
                 onBackClick = onBackClick,
                 onOpenSettings = onOpenSettings,
+                onToggleGuidedView = onToggleGuidedView,
             )
         }
 
@@ -211,6 +215,7 @@ private fun ReaderTopBar(
     state: ReaderUiState.Reading,
     onBackClick: () -> Unit,
     onOpenSettings: () -> Unit,
+    onToggleGuidedView: () -> Unit,
 ) {
     val barColor = ReaderColors.DarkSurface.copy(alpha = 0.88f)
     val info = state.chapterInfo
@@ -266,6 +271,19 @@ private fun ReaderTopBar(
                         color = ReaderColors.TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (state.settings.readerMode != ReaderMode.VERTICAL) {
+                val guidedOn = state.settings.guidedViewMode == GuidedViewMode.PANEL
+                IconButton(onClick = onToggleGuidedView) {
+                    Icon(
+                        imageVector = Icons.Default.CenterFocusStrong,
+                        contentDescription = stringResource(
+                            if (guidedOn) Res.string.reader_guided_view_off_cd else Res.string.reader_guided_view_on_cd,
+                        ),
+                        tint = if (guidedOn) ReaderColors.RuneCyan else ReaderColors.TextPrimary,
                     )
                 }
             }
