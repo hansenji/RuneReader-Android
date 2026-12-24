@@ -17,7 +17,6 @@
 
     <string name="reader_page_counter">%1$d / %2$d</string>
     <string name="reader_preview_page">Page %1$d</string>
-    <string name="reader_toggle_mode_cd">Switch reading mode</string>
     <string name="reader_settings_cd">Reader settings</string>
     <string name="reader_page_image_cd">Comic page %1$d</string>
     <string name="reader_thumbnail_preview_cd">Preview of page %1$d</string>
@@ -62,7 +61,7 @@
     <string name="reader_setting_volume_keys">Volume Keys Navigation</string>
     <string name="reader_setting_volume_keys_desc">Turn pages with volume buttons</string>
     <string name="reader_setting_page_counter">Show Page Counter</string>
-    <string name="reader_setting_page_counter_desc">Display subtle page indicator when HUD is hidden</string>
+    <string name="reader_setting_page_counter_desc">Display a subtle page indicator in the corner</string>
 
     <!-- EPUB / Light Novel Reader -->
     <string name="epub_toc_title">Table of Contents</string>
@@ -141,4 +140,13 @@
     <string name="reader_tap_zone_disabled">Disabled</string>
     <string name="reader_setting_invert_tap_zones">Invert Tap Zones</string>
     <string name="reader_setting_invert_tap_zones_desc">Swap previous and next page tap areas</string>
+    <string name="reader_setting_guided_view">Guided View</string>
+    <string name="reader_guided_view_desc">Zoom panel by panel. Saved for this series.</string>
+    <string name="reader_guided_view_vertical_hint">Not available in vertical scroll mode</string>
+    <string name="reader_guided_view_off">Off</string>
+    <string name="reader_guided_view_panel">Panel by panel</string>
+    <string name="reader_setting_guided_spotlight">Panel Spotlight</string>
+    <string name="reader_setting_guided_spotlight_desc">Dim the page around the current panel</string>
+    <string name="reader_guided_view_on_cd">Turn on guided view</string>
+    <string name="reader_guided_view_off_cd">Turn off guided view</string>
 </resources>

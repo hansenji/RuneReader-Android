@@ -99,6 +99,7 @@ import dev.vikingsen.runereader.core.model.DictionaryCatalogEntry
 import dev.vikingsen.runereader.core.model.DoublePageMode
 import dev.vikingsen.runereader.core.model.DownloadStatus
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.GuidedViewMode
 import dev.vikingsen.runereader.core.model.InstalledDictionary
 import dev.vikingsen.runereader.core.model.ReaderColorFilter
 import dev.vikingsen.runereader.core.model.TapZoneLayout
@@ -150,6 +151,8 @@ fun SettingsRouteScreen(
         onReaderModeSelected = viewModel::onReaderModeSelected,
         onFitModeSelected = viewModel::onFitModeSelected,
         onDoublePageModeSelected = viewModel::onDoublePageModeSelected,
+        onGuidedViewModeSelected = viewModel::onGuidedViewModeSelected,
+        onGuidedSpotlightChanged = viewModel::onGuidedSpotlightChanged,
         onCoverOffsetChanged = viewModel::onCoverOffsetChanged,
         onVolumeKeysChanged = viewModel::onVolumeKeysChanged,
         onReaderBackgroundSelected = viewModel::onReaderBackgroundSelected,
@@ -206,6 +209,8 @@ fun SettingsScreen(
     onReaderModeSelected: (ReaderMode) -> Unit,
     onFitModeSelected: (FitMode) -> Unit,
     onDoublePageModeSelected: (DoublePageMode) -> Unit,
+    onGuidedViewModeSelected: (GuidedViewMode) -> Unit = {},
+    onGuidedSpotlightChanged: (Boolean) -> Unit = {},
     onCoverOffsetChanged: (Boolean) -> Unit,
     onVolumeKeysChanged: (Boolean) -> Unit,
     onReaderBackgroundSelected: (ReaderBackground) -> Unit,
@@ -471,6 +476,8 @@ fun SettingsScreen(
                         onReaderModeSelected = onReaderModeSelected,
                         onFitModeSelected = onFitModeSelected,
                         onDoublePageModeSelected = onDoublePageModeSelected,
+                        onGuidedViewModeSelected = onGuidedViewModeSelected,
+                        onGuidedSpotlightChanged = onGuidedSpotlightChanged,
                         onCoverOffsetChanged = onCoverOffsetChanged,
                         onVolumeKeysChanged = onVolumeKeysChanged,
                         onReaderBackgroundSelected = onReaderBackgroundSelected,
@@ -1100,6 +1107,8 @@ private fun ReaderDefaultsCard(
     onReaderModeSelected: (ReaderMode) -> Unit,
     onFitModeSelected: (FitMode) -> Unit,
     onDoublePageModeSelected: (DoublePageMode) -> Unit,
+    onGuidedViewModeSelected: (GuidedViewMode) -> Unit = {},
+    onGuidedSpotlightChanged: (Boolean) -> Unit = {},
     onCoverOffsetChanged: (Boolean) -> Unit,
     onVolumeKeysChanged: (Boolean) -> Unit,
     onReaderBackgroundSelected: (ReaderBackground) -> Unit,
@@ -1163,6 +1172,26 @@ private fun ReaderDefaultsCard(
                 subtitle = stringResource(Res.string.settings_reader_cover_offset_subtitle),
                 checked = prefs.coverOffsetEnabled,
                 onCheckedChange = onCoverOffsetChanged,
+            )
+
+            SegmentedOptionGroup(
+                label = stringResource(Res.string.settings_reader_guided_view_label),
+                options = GuidedViewMode.entries,
+                selected = prefs.defaultGuidedViewMode,
+                onSelected = onGuidedViewModeSelected,
+                labelProvider = { mode ->
+                    when (mode) {
+                        GuidedViewMode.OFF -> stringResource(Res.string.settings_reader_guided_view_off)
+                        GuidedViewMode.PANEL -> stringResource(Res.string.settings_reader_guided_view_panel)
+                    }
+                },
+            )
+
+            SwitchSettingRow(
+                title = stringResource(Res.string.settings_reader_guided_spotlight_title),
+                subtitle = stringResource(Res.string.settings_reader_guided_spotlight_subtitle),
+                checked = prefs.guidedSpotlight,
+                onCheckedChange = onGuidedSpotlightChanged,
             )
         }
 

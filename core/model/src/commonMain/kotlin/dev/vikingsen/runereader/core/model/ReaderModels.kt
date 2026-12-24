@@ -25,13 +25,15 @@ data class SeriesReaderOverride(
     val fitMode: FitMode? = null,
     val doublePageMode: DoublePageMode? = null,
     val coverOffsetEnabled: Boolean? = null,
+    val guidedViewMode: GuidedViewMode? = null,
     val updatedAtEpochMs: Long = 0L,
 ) {
     val hasAnyOverride: Boolean
         get() = readerMode != null ||
             fitMode != null ||
             doublePageMode != null ||
-            coverOffsetEnabled != null
+            coverOffsetEnabled != null ||
+            guidedViewMode != null
 }
 
 data class PageDimension(

@@ -48,6 +48,11 @@ enum class DoublePageMode {
     OFF,
 }
 
+enum class GuidedViewMode {
+    OFF,
+    PANEL,
+}
+
 enum class FitMode {
     SCREEN,
     WIDTH,

@@ -14,6 +14,8 @@ data class AppPreferences(
     val defaultReaderMode: ReaderMode = ReaderMode.LTR,
     val defaultFitMode: FitMode = FitMode.SCREEN,
     val defaultDoublePageMode: DoublePageMode = DoublePageMode.AUTO,
+    val defaultGuidedViewMode: GuidedViewMode = GuidedViewMode.OFF,
+    val guidedSpotlight: Boolean = true,
     val coverOffsetEnabled: Boolean = true,
     val volumeKeysEnabled: Boolean = false,
     val readerBackground: ReaderBackground = ReaderBackground.PURE_BLACK,

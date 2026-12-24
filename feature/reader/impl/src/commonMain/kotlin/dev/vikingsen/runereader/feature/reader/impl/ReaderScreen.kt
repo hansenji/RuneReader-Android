@@ -73,6 +73,7 @@ import dev.vikingsen.runereader.core.model.EpubLayoutMode
 import dev.vikingsen.runereader.core.model.EpubTextAlign
 import dev.vikingsen.runereader.core.model.EpubTheme
 import dev.vikingsen.runereader.core.model.FitMode
+import dev.vikingsen.runereader.core.model.GuidedViewMode
 import dev.vikingsen.runereader.core.model.ReaderBackground
 import dev.vikingsen.runereader.core.model.ReaderColorFilter
 import dev.vikingsen.runereader.core.model.ReaderMode
@@ -141,11 +142,12 @@ internal fun ReaderRouteScreen(
         onToggleHud = viewModel::toggleHud,
         onSetHudVisible = viewModel::setHudVisible,
         onSetSettingsSheetVisible = viewModel::setSettingsSheetVisible,
-        onCycleReadingMode = viewModel::cycleReadingMode,
         onReaderModeChange = viewModel::setReaderMode,
         onDoublePageModeChange = viewModel::setDoublePageMode,
         onCoverOffsetChange = viewModel::setCoverOffsetEnabled,
         onFitModeChange = viewModel::setFitMode,
+        onGuidedViewModeChange = viewModel::setGuidedViewMode,
+        onGuidedSpotlightChange = viewModel::setGuidedSpotlight,
         onResetSeriesOverrides = viewModel::resetSeriesOverrides,
         onBackgroundChange = viewModel::setBackground,
         onScreenTimeoutChange = viewModel::setScreenTimeout,
@@ -206,11 +208,12 @@ internal fun ReaderScreen(
     onToggleHud: () -> Unit,
     onSetHudVisible: (Boolean) -> Unit,
     onSetSettingsSheetVisible: (Boolean) -> Unit,
-    onCycleReadingMode: () -> Unit,
     onReaderModeChange: (ReaderMode) -> Unit,
     onDoublePageModeChange: (DoublePageMode) -> Unit,
     onCoverOffsetChange: (Boolean) -> Unit,
     onFitModeChange: (FitMode) -> Unit,
+    onGuidedViewModeChange: (GuidedViewMode) -> Unit = {},
+    onGuidedSpotlightChange: (Boolean) -> Unit = {},
     onResetSeriesOverrides: () -> Unit = {},
     onBackgroundChange: (ReaderBackground) -> Unit,
     onScreenTimeoutChange: (ReaderScreenTimeout) -> Unit = {},
@@ -261,6 +264,15 @@ internal fun ReaderScreen(
 ) {
     val readingState = uiState as? ReaderUiState.Reading
     val epubState = uiState as? ReaderUiState.EpubReading
+    val guidedState = remember { GuidedViewState() }
+    val isGuidedViewActive = readingState?.settings?.isGuidedViewActive == true
+    // In guided view, next/previous step through panels before turning the page.
+    val onNextStep: () -> Unit = {
+        if (!(isGuidedViewActive && guidedState.next())) onNextPage()
+    }
+    val onPreviousStep: () -> Unit = {
+        if (!(isGuidedViewActive && guidedState.previous())) onPreviousPage()
+    }
     val hideSystemBars = when {
         readingState != null -> !readingState.isHudVisible && !readingState.isSettingsSheetVisible
         epubState != null -> !epubState.isHudVisible &&
@@ -380,7 +392,7 @@ internal fun ReaderScreen(
                 when (keyEvent.key) {
                     Key.VolumeUp -> {
                         if (readingState.settings.volumeKeysEnabled) {
-                            onPreviousPage()
+                            onPreviousStep()
                             true
                         } else {
                             false
@@ -388,30 +400,30 @@ internal fun ReaderScreen(
                     }
                     Key.VolumeDown -> {
                         if (readingState.settings.volumeKeysEnabled) {
-                            onNextPage()
+                            onNextStep()
                             true
                         } else {
                             false
                         }
                     }
                     Key.DirectionLeft -> {
-                        if (isRtl) onNextPage() else onPreviousPage()
+                        if (isRtl) onNextStep() else onPreviousStep()
                         true
                     }
                     Key.DirectionRight -> {
-                        if (isRtl) onPreviousPage() else onNextPage()
+                        if (isRtl) onPreviousStep() else onNextStep()
                         true
                     }
                     Key.Spacebar -> {
-                        if (keyEvent.isShiftPressed) onPreviousPage() else onNextPage()
+                        if (keyEvent.isShiftPressed) onPreviousStep() else onNextStep()
                         true
                     }
                     Key.PageDown -> {
-                        onNextPage()
+                        onNextStep()
                         true
                     }
                     Key.PageUp -> {
-                        onPreviousPage()
+                        onPreviousStep()
                         true
                     }
                     Key.MoveHome -> {
@@ -485,8 +497,9 @@ internal fun ReaderScreen(
                     onVerticalVisiblePageChanged = onVerticalVisiblePageChanged,
                     onRequestPage = onRequestPage,
                     onToggleHud = onToggleHud,
-                    onNextPage = onNextPage,
-                    onPreviousPage = onPreviousPage,
+                    onNextPage = onNextStep,
+                    onPreviousPage = onPreviousStep,
+                    guidedState = guidedState,
                     onOpenNextChapter = onAutoAdvanceNextChapter,
                     onOpenPreviousChapter = onAutoAdvancePreviousChapter,
                 )
@@ -495,13 +508,15 @@ internal fun ReaderScreen(
                     state = uiState,
                     onBackClick = onBackClick,
                     onToggleHud = onToggleHud,
-                    onCycleReadingMode = {
-                        hudInteractionTick++
-                        onCycleReadingMode()
-                    },
                     onOpenSettings = {
                         hudInteractionTick++
                         onSetSettingsSheetVisible(true)
+                    },
+                    onToggleGuidedView = {
+                        hudInteractionTick++
+                        onGuidedViewModeChange(
+                            if (uiState.settings.guidedViewMode == GuidedViewMode.PANEL) GuidedViewMode.OFF else GuidedViewMode.PANEL,
+                        )
                     },
                     onScrubStart = { isScrubbing = true },
                     onScrubEnd = {
@@ -530,6 +545,8 @@ internal fun ReaderScreen(
                         onDoublePageModeChange = onDoublePageModeChange,
                         onCoverOffsetChange = onCoverOffsetChange,
                         onFitModeChange = onFitModeChange,
+                        onGuidedViewModeChange = onGuidedViewModeChange,
+                        onGuidedSpotlightChange = onGuidedSpotlightChange,
                         onResetSeriesOverrides = onResetSeriesOverrides,
                         onBackgroundChange = onBackgroundChange,
                         onScreenTimeoutChange = onScreenTimeoutChange,
@@ -638,6 +655,7 @@ private fun KeyedReadingBody(
     onToggleHud: () -> Unit,
     onNextPage: () -> Unit,
     onPreviousPage: () -> Unit,
+    guidedState: GuidedViewState,
     onOpenNextChapter: () -> Unit,
     onOpenPreviousChapter: () -> Unit,
 ) {
@@ -659,6 +677,7 @@ private fun KeyedReadingBody(
                 onToggleHud = onToggleHud,
                 onNextPage = onNextPage,
                 onPreviousPage = onPreviousPage,
+                guidedState = guidedState,
                 onOpenNextChapter = onOpenNextChapter,
                 onOpenPreviousChapter = onOpenPreviousChapter,
             )

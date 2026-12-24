@@ -73,6 +73,7 @@ Rune Reader mirrors Skald's Clean Architecture and multi-module Gradle structure
     - `:core:epub`: EPUB parsing (OPF, NAV/NCX TOC, XHTML chapters via Ksoup), Okio ZIP resource access, locator encoding, and the Coil 3 `EpubResourceFetcher`.
     - `:core:opds`: OPDS 1.2 / 2.0 feed parsing, OpenSearch descriptions, RFC 3986 URL resolution, and acquisition format classification.
     - `:core:dictionary`: StarDict dictionary engine (`.ifo`/`.idx`/`.syn`/`.dict.dz`, per-dictionary SQLite index, word normalization, definition formatting).
+    - `:core:panels`: Pure-Kotlin comic/manga panel detection behind the `PanelDetector` interface (`ClassicalPanelDetector`: background/gutter mask, recursive XY-cut with LTR/RTL reading order, connected-component fallback, full-page fallback for low-confidence layouts).
 - **Language**: Kotlin with explicit backing properties and guarded `when` clauses enabled where supported.
 - **UI Framework**: Compose Multiplatform with Material Design 3 (Jetpack Compose on Android). Repositories, entities, DTOs, and data sources must never be referenced directly in Composables; screens consume immutable UI state models and emit events to ViewModels.
 - **Shared Overlay Components**: Reusable sheets/dialogs (e.g., item action sheets, download options, reader settings sheet) are self-contained components driven by their own state/ViewModel or lightweight parameters.
